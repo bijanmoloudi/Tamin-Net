@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="1.0"
+        android:scaleY="1.0"
+        android:pivotX="54"
+        android:pivotY="54">
+        <!-- Central Hub Ring & Core -->
+        <path
+            android:fillColor="#83F6E7"
+            android:pathData="M54,46 C49.58,46 46,49.58 46,54 C46,58.42 49.58,62 54,62 C58.42,62 62,58.42 62,54 C62,49.58 58.42,46 54,46 Z" />
+        <path
+            android:fillColor="#002444"
+            android:pathData="M54,50 C51.79,50 50,51.79 50,54 C50,56.21 51.79,58 54,58 C56.21,58 58,56.21 58,54 C58,51.79 56.21,50 54,50 Z" />
+        
+        <!-- Connecting Network Traces -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#83F6E7"
+            android:strokeWidth="3.2"
+            android:strokeLineCap="round"
+            android:pathData="M54,46 L54,34 M54,62 L54,74 M46,54 L34,54 M62,54 L74,54 M48.34,48.34 L39.86,39.86 M59.66,59.66 L68.14,68.14 M48.34,59.66 L39.86,68.14 M59.66,48.34 L68.14,39.86" />
+
+        <!-- Surrounding Satellite Nodes (Hardware & Devices) -->
+        <!-- Top Node (Server / Database) -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M54,26 C57.31,26 60,28.69 60,32 C60,35.31 57.31,38 54,38 C50.69,38 48,35.31 48,32 C48,28.69 50.69,26 54,26 Z" />
+        <!-- Bottom Node (Workstation) -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M54,70 C57.31,70 60,72.69 60,76 C60,79.31 57.31,82 54,82 C50.69,82 48,79.31 48,76 C48,72.69 50.69,70 54,70 Z" />
+        <!-- Left Node (Printer / Peripheral) -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M26,54 C26,50.69 28.69,48 32,48 C35.31,48 38,50.69 38,54 C38,57.31 35.31,60 32,60 C28.69,60 26,57.31 26,54 Z" />
+        <!-- Right Node (Router / Infrastructure) -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M70,54 C70,50.69 72.69,48 76,48 C79.31,48 82,50.69 82,54 C82,57.31 79.31,60 76,60 C72.69,60 70,57.31 70,54 Z" />
+            
+        <!-- Diagonal Corner Micro Nodes -->
+        <path
+            android:fillColor="#83F6E7"
+            android:pathData="M37,37 C37,34.79 38.79,33 41,33 C43.21,33 45,34.79 45,37 C45,39.21 43.21,41 41,41 C38.79,41 37,39.21 37,37 Z" />
+        <path
+            android:fillColor="#83F6E7"
+            android:pathData="M63,63 C63,60.79 64.79,59 67,59 C69.21,59 71,60.79 71,63 C71,65.21 69.21,67 67,67 C64.79,67 63,65.21 63,63 Z" />
+        <path
+            android:fillColor="#83F6E7"
+            android:pathData="M37,63 C37,60.79 38.79,59 41,59 C43.21,59 45,60.79 45,63 C45,65.21 43.21,67 41,67 C38.79,67 37,65.21 37,63 Z" />
+        <path
+            android:fillColor="#83F6E7"
+            android:pathData="M63,37 C63,34.79 64.79,33 67,33 C69.21,33 71,34.79 71,37 C71,39.21 69.21,41 67,41 C64.79,41 63,39.21 63,37 Z" />
+    </group>
+</vector>

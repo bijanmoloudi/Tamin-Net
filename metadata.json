@@ -1,0 +1,6 @@
+{
+  "name": "نت تأمین",
+  "description": "سامانه مدیریت دارایی‌ها، تجهیزات، نودهای شبکه و نگهداری و تعمیرات شعبه",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
