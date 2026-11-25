@@ -1,14 +1,14 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -18,8 +18,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import com.example.R
 import com.example.ui.theme.BrandNavyPrimary
 import com.example.ui.theme.BrandTealSecondary
+import com.example.ui.theme.CardBorderStroke
+import com.example.utils.DateUtils
 import com.example.viewmodel.ScreenTab
 
 data class NavItem(
@@ -28,49 +33,157 @@ data class NavItem(
     val label: String
 )
 
+private val primaryNavItems = listOf(
+    NavItem(ScreenTab.Dashboard, Icons.Default.Dashboard, "داشبورد"),
+    NavItem(ScreenTab.AssetCatalog, Icons.Default.Inventory2, "اموال"),
+    NavItem(ScreenTab.NetworkAndNodes, Icons.Default.Lan, "شبکه"),
+    NavItem(ScreenTab.Maintenance, Icons.Default.BuildCircle, "تعمیرات"),
+    NavItem(ScreenTab.MoreMenu, Icons.Default.GridView, "بیشتر")
+)
+
+private fun isNavItemSelected(itemTab: ScreenTab, currentTab: ScreenTab): Boolean {
+    return currentTab == itemTab || (
+        itemTab == ScreenTab.MoreMenu && currentTab in listOf(
+            ScreenTab.Employees,
+            ScreenTab.Locations,
+            ScreenTab.Consumables,
+            ScreenTab.Reports,
+            ScreenTab.PresetsManager,
+            ScreenTab.UsbSync,
+            ScreenTab.Settings
+        )
+    )
+}
+
 @Composable
 fun BottomNavBar(
     currentTab: ScreenTab,
+    openTicketCount: Int = 0,
     onTabSelected: (ScreenTab) -> Unit
 ) {
-    val items = listOf(
-        NavItem(ScreenTab.Dashboard, Icons.Default.Dashboard, "داشبورد"),
-        NavItem(ScreenTab.AssetCatalog, Icons.Default.Inventory2, "اموال"),
-        NavItem(ScreenTab.NetworkAndNodes, Icons.Default.Lan, "شبکه و نود"),
-        NavItem(ScreenTab.Maintenance, Icons.Default.BuildCircle, "تعمیرات"),
-        NavItem(ScreenTab.MoreMenu, Icons.Default.MenuOpen, "بیشتر")
-    )
-
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(elevation = 12.dp, shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp), spotColor = Color(0x22002444))
-            .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)),
-        color = Color.White,
-        border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+            .shadow(
+                elevation = 10.dp,
+                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                spotColor = Color(0x22002444)
+            )
+            .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         NavigationBar(
-            containerColor = Color.White,
-            tonalElevation = 0.dp
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
+            windowInsets = WindowInsets.navigationBars
         ) {
-            items.forEach { item ->
-                val isSelected = currentTab == item.tab ||
-                        (item.tab == ScreenTab.MoreMenu && currentTab in listOf(
-                            ScreenTab.Employees,
-                            ScreenTab.Locations,
-                            ScreenTab.Reports,
-                            ScreenTab.Settings
-                        ))
-
+            primaryNavItems.forEach { item ->
+                val isSelected = isNavItemSelected(item.tab, currentTab)
                 NavigationBarItem(
                     selected = isSelected,
                     onClick = { onTabSelected(item.tab) },
                     icon = {
-                        Icon(
-                            imageVector = item.icon,
-                            contentDescription = item.label,
-                            modifier = Modifier.size(24.dp)
+                        BadgedBox(
+                            badge = {
+                                if (item.tab == ScreenTab.Maintenance && openTicketCount > 0) {
+                                    Badge(containerColor = Color(0xFFDC2626)) {
+                                        Text(
+                                            text = DateUtils.formatNumber(openTicketCount),
+                                            fontSize = 9.sp,
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = item.label,
+                                modifier = Modifier.size(23.dp)
+                            )
+                        }
+                    },
+                    label = {
+                        Text(
+                            text = item.label,
+                            fontSize = 11.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1
                         )
+                    },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
+                    modifier = Modifier.testTag("nav_item_${item.tab.route}")
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Adaptive NavigationRail for Tablets & Wide/Landscape Screens.
+ */
+@Composable
+fun SideNavRail(
+    currentTab: ScreenTab,
+    openTicketCount: Int = 0,
+    onTabSelected: (ScreenTab) -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 4.dp,
+        modifier = Modifier.fillMaxHeight()
+    ) {
+        NavigationRail(
+            containerColor = MaterialTheme.colorScheme.surface,
+            modifier = Modifier
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(vertical = 12.dp)
+        ) {
+            // Compact brand crest at top of rail
+            Image(
+                painter = painterResource(id = R.drawable.ic_nettamin_icon_art),
+                contentDescription = "تأمین نت",
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(14.dp))
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            primaryNavItems.forEach { item ->
+                val isSelected = isNavItemSelected(item.tab, currentTab)
+                NavigationRailItem(
+                    selected = isSelected,
+                    onClick = { onTabSelected(item.tab) },
+                    icon = {
+                        BadgedBox(
+                            badge = {
+                                if (item.tab == ScreenTab.Maintenance && openTicketCount > 0) {
+                                    Badge(containerColor = Color(0xFFDC2626)) {
+                                        Text(
+                                            text = DateUtils.formatNumber(openTicketCount),
+                                            fontSize = 9.sp,
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = item.label,
+                                modifier = Modifier.size(23.dp)
+                            )
+                        }
                     },
                     label = {
                         Text(
@@ -79,14 +192,56 @@ fun BottomNavBar(
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                         )
                     },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = BrandNavyPrimary,
-                        selectedTextColor = BrandNavyPrimary,
-                        indicatorColor = Color(0xFFE2EDFC),
-                        unselectedIconColor = Color(0xFF64748B),
-                        unselectedTextColor = Color(0xFF64748B)
+                    colors = NavigationRailItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                     ),
-                    modifier = Modifier.testTag("nav_item_${item.tab.route}")
+                    modifier = Modifier
+                        .padding(vertical = 2.dp)
+                        .testTag("rail_item_${item.tab.route}")
+                )
+            }
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            // Quick shortcuts for tablet productivity
+            HorizontalDivider(modifier = Modifier.width(40.dp).padding(vertical = 8.dp))
+
+            val quickSubItems = listOf(
+                NavItem(ScreenTab.Employees, Icons.Default.People, "پرسنل"),
+                NavItem(ScreenTab.Consumables, Icons.Default.Inventory, "مصرفی"),
+                NavItem(ScreenTab.Reports, Icons.Default.Assessment, "گزارش")
+            )
+            quickSubItems.forEach { sub ->
+                val isSelected = currentTab == sub.tab
+                NavigationRailItem(
+                    selected = isSelected,
+                    onClick = { onTabSelected(sub.tab) },
+                    icon = {
+                        Icon(
+                            imageVector = sub.icon,
+                            contentDescription = sub.label,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = sub.label,
+                            fontSize = 10.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                        )
+                    },
+                    colors = NavigationRailItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.secondary,
+                        selectedTextColor = MaterialTheme.colorScheme.secondary,
+                        indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
+                    modifier = Modifier.testTag("rail_sub_${sub.tab.route}")
                 )
             }
         }

@@ -1,340 +1,411 @@
 package com.example.ui.dialogs
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import com.example.data.local.entities.AssetEntity
-import com.example.ui.theme.BrandTealSecondary
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.local.entities.Assets
+import com.example.ui.components.ConfirmActionDialog
+import com.example.ui.components.GraphicalTimelineItem
+import com.example.ui.components.ModernRtlDialog
+import com.example.ui.theme.*
 import com.example.utils.DateUtils
 import com.example.viewmodel.AppViewModel
 
 @Composable
 fun AssetDetailAndTimelineDialog(
-    asset: AssetEntity,
+    asset: Assets,
     viewModel: AppViewModel,
     onDismiss: () -> Unit
 ) {
-    val logs by viewModel.getAssetLogs(asset.id).collectAsState(initial = emptyList())
+    val logs by remember(asset.id) { viewModel.getAssetLogs(asset.id) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val tickets by remember(asset.id) { viewModel.getAssetTickets(asset.id) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val maintenanceLogs by remember(asset.id) { viewModel.getAssetMaintenanceLogs(asset.id) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    var confirmDelete by remember { mutableStateOf(false) }
+    var showQuickLogField by remember { mutableStateOf(false) }
+    var quickLogNote by remember { mutableStateOf("") }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(
+    val isPcCase = asset.category == "کامپیوتر" && asset.computerType == "کیس"
+    val isComputerFamily = asset.category == "کامپیوتر" || asset.category == "تبلت و لپ‌تاپ"
+
+    val headerTitle = if (isPcCase) {
+        listOfNotNull("کیس کامپیوتر", asset.caseName.takeIf { it.isNotBlank() }).joinToString(" | ")
+    } else {
+        "${asset.category} ${asset.brand} ${asset.model}".trim()
+    }
+
+    ModernRtlDialog(onDismissRequest = onDismiss) {
+        Card(
             modifier = Modifier
                 .fillMaxWidth(0.95f)
-                .fillMaxHeight(0.92f),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface
+                .widthIn(max = 600.dp)
+                .fillMaxHeight(0.91f),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            elevation = CardDefaults.cardElevation(defaultElevation = 10.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(18.dp)
-            ) {
+            Column(modifier = Modifier.fillMaxSize()) {
                 // Header
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(BrandNavyPrimary)
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "${asset.category}: ${asset.brand} ${asset.model}",
+                            text = headerTitle,
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
                         )
                         Text(
-                            text = "شناسنامه اموال و تایم‌لاین گردش دستگاه",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = "کد اموال: ${asset.assetCode} | ${asset.status}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            color = BrandTealContainer
                         )
                     }
-
                     IconButton(onClick = onDismiss) {
-                        Icon(imageVector = Icons.Default.Close, contentDescription = "بستن")
+                        Icon(Icons.Rounded.Close, contentDescription = "بستن", tint = Color.White)
                     }
                 }
 
-                Divider(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.padding(vertical = 8.dp))
-
                 LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // Identity card box
+                    // Technical Identity Card (#14, #18: strictly category-gated specs!)
                     item {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+                        Surface(
                             shape = RoundedCornerShape(16.dp),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                            color = LightSurfaceContainerLow,
+                            border = BorderStroke(1.dp, LightOutlineVariant)
                         ) {
                             Column(
                                 modifier = Modifier.padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
-                                        shape = RoundedCornerShape(6.dp)
-                                    ) {
-                                        Text(
-                                            text = asset.assetCode,
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                        )
-                                    }
-
-                                    Surface(
-                                        color = if (asset.status.contains("فعال")) Color(0xFFECFDF5) else Color(0xFFFEF3C7),
-                                        shape = RoundedCornerShape(10.dp)
-                                    ) {
-                                        Text(
-                                            text = asset.status,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (asset.status.contains("فعال")) Color(0xFF047857) else Color(0xFFB45309),
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                        )
-                                    }
-                                }
-
                                 Text(
-                                    text = "تحویل‌گیرنده فعلی: ${asset.currentEmployeeName.ifBlank { "فاقد تخصیص (موجود در انبار)" }}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold
+                                    text = "شناسنامه فنی و استقرار",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = BrandNavyPrimary
                                 )
+                                DetailPair("کد اموال", asset.assetCode, mono = true)
+                                DetailPair("شماره سریال", asset.serialNumber.ifBlank { "---" }, mono = true)
+                                DetailPair("تحویل‌گیرنده", asset.currentEmployeeName.ifBlank { "موجود در انبار" })
+                                DetailPair("واحد استقرار", asset.currentLocationName)
+                                if (asset.computerType.isNotBlank()) DetailPair("زیرگروه", asset.computerType)
 
-                                Text(
-                                    text = "محل استقرار: واحد ${asset.currentLocationName}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-
-                                if (asset.networkNode.isNotBlank() || asset.ipBranch1.isNotBlank()) {
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                        shape = RoundedCornerShape(8.dp)
-                                    ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            if (asset.networkNode.isNotBlank()) {
-                                                Text(
-                                                    text = "نود شبکه: ${asset.networkNode}",
-                                                    fontFamily = JetBrainsMonoFontFamily,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.primary
-                                                )
-                                            }
-                                            if (asset.ipBranch1.isNotBlank()) {
-                                                Text(
-                                                    text = "IP شعبه ۱: ${asset.ipBranch1}",
-                                                    fontFamily = JetBrainsMonoFontFamily,
-                                                    fontSize = 11.sp,
-                                                    color = BrandTealSecondary
-                                                )
-                                            }
-                                            if (asset.ipBranch2.isNotBlank()) {
-                                                Text(
-                                                    text = "IP شعبه ۲: ${asset.ipBranch2}",
-                                                    fontFamily = JetBrainsMonoFontFamily,
-                                                    fontSize = 11.sp,
-                                                    color = MaterialTheme.colorScheme.outline
-                                                )
-                                            }
-                                        }
-                                    }
+                                // Category-gated technical specs (#18 fixes Core i3 on Printer!)
+                                if (isPcCase) {
+                                    if (asset.caseName.isNotBlank()) DetailPair("نام کیس", asset.caseName)
+                                    if (asset.motherboard.isNotBlank()) DetailPair("مادربورد", asset.motherboard)
+                                }
+                                if (isComputerFamily) {
+                                    if (asset.cpuType.isNotBlank()) DetailPair("پردازنده", "${asset.cpuType} ${asset.cpuSeries}".trim())
+                                    if (asset.ramSize.isNotBlank()) DetailPair("حافظه RAM", asset.ramSize)
+                                    if (asset.storageDetails.isNotBlank()) DetailPair("ذخیره‌سازی", asset.storageDetails)
+                                }
+                                if (asset.category == "مانیتور" && asset.screenSize.isNotBlank()) {
+                                    DetailPair("ابعاد نمایشگر", asset.screenSize)
+                                }
+                                if (asset.category == "UPS" && asset.powerRating.isNotBlank()) {
+                                    DetailPair("توان برق / UPS", asset.powerRating)
+                                }
+                                if (asset.category == "تلفن VoIP" && asset.voipExtension.isNotBlank()) {
+                                    DetailPair("داخلی VoIP", DateUtils.toPersianDigits(asset.voipExtension))
                                 }
 
-                                if (asset.notes.isNotBlank()) {
-                                    Text(
-                                        text = "یادداشت: ${asset.notes}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.outline
-                                    )
-                                }
+                                if (asset.networkNode.isNotBlank()) DetailPair("نود شبکه", asset.networkNode, mono = true)
+                                if (asset.ipAddress.isNotBlank()) DetailPair("آدرس IP", asset.ipAddress, mono = true)
+                                if (asset.macAddress.isNotBlank()) DetailPair("آدرس MAC", asset.macAddress, mono = true)
+                                if (asset.notes.isNotBlank()) DetailPair("یادداشت", asset.notes)
                             }
                         }
                     }
 
-                    // Timeline Title
+                    // Quick Action Strip
                     item {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(top = 8.dp)
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Timeline,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = "تایم‌لاین گردش و سوابق جابجایی اموال",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Button(
+                                onClick = {
+                                    onDismiss()
+                                    viewModel.showTransferDialog.value = asset
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 46.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = BrandNavyPrimary),
+                                contentPadding = PaddingValues(horizontal = 8.dp)
+                            ) {
+                                Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("انتقال", style = MaterialTheme.typography.labelMedium)
+                            }
+                            Button(
+                                onClick = {
+                                    onDismiss()
+                                    viewModel.showAddTicketDialog.value = asset
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 46.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = StatusWarning),
+                                contentPadding = PaddingValues(horizontal = 8.dp)
+                            ) {
+                                Icon(Icons.Rounded.Build, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("ثبت خرابی", style = MaterialTheme.typography.labelMedium)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    onDismiss()
+                                    viewModel.showAddEditAssetDialog.value = asset
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 46.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp)
+                            ) {
+                                Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("ویرایش", style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                     }
 
-                    // Timeline List Items
-                    if (logs.isEmpty()) {
+                    // 1. Graphical Timeline: Maintenance Tickets (#27)
+                    item {
+                        Text(
+                            text = "تایم‌لاین تعمیرات و خرابی (${DateUtils.formatNumber(tickets.size)})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = BrandNavyPrimary
+                        )
+                    }
+                    if (tickets.isEmpty()) {
                         item {
                             Text(
-                                text = "سابقه‌ای برای این دارایی ثبت نشده است.",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.outline
+                                text = "هیچ تیکت خرابی برای این تجهیز ثبت نشده است.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = LightOnSurfaceVariant
                             )
                         }
                     } else {
-                        items(logs, key = { it.id }) { log ->
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
-                                shape = RoundedCornerShape(12.dp),
-                                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                        itemsIndexed(tickets, key = { _, tk -> "tk_${tk.id}" }) { idx, tk ->
+                            val accent = if (tk.status == "تکمیل شده") StatusSuccess else StatusWarning
+                            GraphicalTimelineItem(
+                                title = "${tk.ticketNumber} | ${tk.status}",
+                                subtitle = tk.issueDescription,
+                                dateText = DateUtils.formatShamsiDate(tk.sentDate),
+                                icon = if (tk.status == "تکمیل شده") Icons.Rounded.Check else Icons.Rounded.Build,
+                                accentColor = accent,
+                                isFirst = idx == 0,
+                                isLast = idx == tickets.lastIndex,
+                                badgeText = "${tk.repairType} | اولویت ${tk.priority}",
+                                footerText = tk.solutionNotes.takeIf { it.isNotBlank() }?.let { "اقدام انجام‌شده: $it" }
+                            )
+                        }
+                    }
+
+                    // 2. Graphical Timeline: Granular MaintenanceLogs (#27)
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "تایم‌لاین سرویس و نگهداری (${DateUtils.formatNumber(maintenanceLogs.size)})",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = BrandNavyPrimary
+                            )
+                            TextButton(
+                                onClick = { showQuickLogField = !showQuickLogField },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.Top
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("ثبت لاگ سرویس", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                    if (showQuickLogField) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = quickLogNote,
+                                    onValueChange = { quickLogNote = it },
+                                    placeholder = { Text("شرح سرویس دوره‌ای / اقدام فنی...", style = MaterialTheme.typography.bodySmall) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                Button(
+                                    onClick = {
+                                        if (quickLogNote.isNotBlank()) {
+                                            viewModel.addMaintenanceLog(
+                                                asset = asset,
+                                                actionTitle = "سرویس و نگهداری ثبت‌شده",
+                                                notes = quickLogNote
+                                            )
+                                            quickLogNote = ""
+                                            showQuickLogField = false
+                                        }
+                                    },
+                                    enabled = quickLogNote.isNotBlank(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = BrandTealSecondary)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(32.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.SwapHoriz,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = log.transferReason,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            Text(
-                                                text = DateUtils.formatShamsiDate(log.transferDate),
-                                                fontFamily = JetBrainsMonoFontFamily,
-                                                fontSize = 11.sp,
-                                                color = MaterialTheme.colorScheme.outline
-                                            )
-                                        }
-
-                                        Spacer(modifier = Modifier.height(4.dp))
-
-                                        Text(
-                                            text = "از: ${log.fromLocation} (${log.fromEmployeeName ?: "انبار"})",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Text(
-                                            text = "به: ${log.toLocation} (${log.toEmployeeName ?: "انبار"})",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = BrandTealSecondary,
-                                            fontWeight = FontWeight.Medium
-                                        )
-
-                                        if (log.documentNumber.isNotBlank()) {
-                                            Text(
-                                                text = "شماره سند: ${log.documentNumber}",
-                                                fontFamily = JetBrainsMonoFontFamily,
-                                                fontSize = 10.sp,
-                                                color = MaterialTheme.colorScheme.outline,
-                                                modifier = Modifier.padding(top = 2.dp)
-                                            )
-                                        }
-                                    }
+                                    Text("ثبت")
                                 }
                             }
+                        }
+                    }
+                    if (maintenanceLogs.isEmpty()) {
+                        item {
+                            Text(
+                                text = "هنوز لاگ سرویس یا تعمیراتی ثبت نشده است.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = LightOnSurfaceVariant
+                            )
+                        }
+                    } else {
+                        itemsIndexed(maintenanceLogs, key = { _, mLog -> "ml_${mLog.id}" }) { idx, mLog ->
+                            val metaFooter = listOfNotNull(
+                                mLog.technicianName.takeIf { it.isNotBlank() }?.let { "تکنسین: $it" },
+                                mLog.partsUsed.takeIf { it.isNotBlank() }?.let { "قطعات: $it" }
+                            ).joinToString(" | ").takeIf { it.isNotBlank() }
+
+                            GraphicalTimelineItem(
+                                title = mLog.actionTitle,
+                                subtitle = mLog.notes,
+                                dateText = DateUtils.formatShamsiDate(mLog.loggedAt),
+                                icon = Icons.Rounded.Handyman,
+                                accentColor = BrandNavyPrimary,
+                                isFirst = idx == 0,
+                                isLast = idx == maintenanceLogs.lastIndex,
+                                footerText = metaFooter
+                            )
+                        }
+                    }
+
+                    // 3. Graphical Timeline: Transfer History (#27)
+                    item {
+                        Text(
+                            text = "تایم‌لاین نقل‌وانتقال و تحویل (${DateUtils.formatNumber(logs.size)})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = BrandNavyPrimary
+                        )
+                    }
+                    if (logs.isEmpty()) {
+                        item {
+                            Text(
+                                text = "سابقه‌ای برای انتقال ثبت نشده است.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = LightOnSurfaceVariant
+                            )
+                        }
+                    } else {
+                        itemsIndexed(logs, key = { _, lg -> "lg_${lg.id}" }) { idx, log ->
+                            GraphicalTimelineItem(
+                                title = log.transferReason,
+                                subtitle = "از: ${log.fromLocation} (${log.fromEmployeeName ?: "انبار"})  ←  به: ${log.toLocation} (${log.toEmployeeName ?: "انبار"})",
+                                dateText = DateUtils.formatShamsiDate(log.transferDate),
+                                icon = Icons.Rounded.SwapHoriz,
+                                accentColor = BrandTealSecondary,
+                                isFirst = idx == 0,
+                                isLast = idx == logs.lastIndex,
+                                footerText = log.documentNumber.takeIf { it.isNotBlank() }?.let { "شماره سند: ${DateUtils.toPersianDigits(it)}" }
+                            )
                         }
                     }
                 }
 
-                // Action Buttons Footer
+                HorizontalDivider(color = LightOutlineVariant)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Button(
-                        onClick = {
-                            viewModel.showTransferDialog.value = asset
-                            onDismiss()
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = BrandTealSecondary),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1.2f)
+                    TextButton(
+                        onClick = { confirmDelete = true },
+                        colors = ButtonDefaults.textButtonColors(contentColor = StatusError)
                     ) {
-                        Icon(imageVector = Icons.Default.Transform, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(text = "انتقال اموال", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("حذف دارایی", fontWeight = FontWeight.Bold)
                     }
-
-                    OutlinedButton(
-                        onClick = {
-                            viewModel.showAddEditAssetDialog.value = asset
-                            onDismiss()
-                        },
+                    Button(
+                        onClick = onDismiss,
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
+                        colors = ButtonDefaults.buttonColors(containerColor = BrandNavyPrimary)
                     ) {
-                        Text(text = "ویرایش", fontSize = 12.sp)
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            viewModel.deleteAsset(asset)
-                        },
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(imageVector = Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text("بستن")
                     }
                 }
             }
         }
+    }
+
+    if (confirmDelete) {
+        ConfirmActionDialog(
+            title = "حذف دارایی ${asset.assetCode}",
+            message = "آیا از حذف کامل این تجهیز از اموال شعبه اطمینان دارید؟ در صورت اتصال به پچ‌پنل، پورت شبکه آن آزاد می‌شود و این عملیات قابل بازگشت نیست.",
+            confirmText = "حذف قطعی",
+            onConfirm = { viewModel.deleteAsset(asset) },
+            onDismiss = { confirmDelete = false }
+        )
+    }
+}
+
+@Composable
+private fun DetailPair(label: String, value: String, mono: Boolean = false) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text = label, style = MaterialTheme.typography.bodySmall, color = LightOnSurfaceVariant)
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = if (mono) JetBrainsMonoFontFamily else IranSansFontFamily,
+            color = LightOnSurface
+        )
     }
 }

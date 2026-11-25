@@ -1,22 +1,29 @@
 package com.example.ui.dialogs
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.data.local.entities.AssetEntity
-import com.example.ui.theme.BrandTealSecondary
+import com.example.ui.components.BranchIpLastOctetInput
+import com.example.ui.components.ModernRtlDialog
+import com.example.ui.components.SearchableEmployeePicker
+import com.example.ui.theme.*
+import com.example.utils.BranchPresets
+import com.example.utils.DateUtils
 import com.example.viewmodel.AppViewModel
 
 @Composable
@@ -25,230 +32,253 @@ fun AssetTransferDialog(
     viewModel: AppViewModel,
     onDismiss: () -> Unit
 ) {
-    val employees by viewModel.allEmployees.collectAsState()
-    val locations by viewModel.allLocations.collectAsState()
+    val activeBranch by viewModel.activeBranch.collectAsState()
+    val allEmployees by viewModel.allEmployees.collectAsState()
+    val allLocations by viewModel.allLocations.collectAsState()
+    val allNodes by viewModel.allBranchNodes.collectAsState()
+    val allOptions by viewModel.allOptions.collectAsState()
 
-    var selectedEmployeeId by remember { mutableStateOf<Long?>(null) }
-    var selectedLocationName by remember { mutableStateOf(asset.currentLocationName) }
-    var transferReason by remember { mutableStateOf("جابجایی پرسنل و تغییر اتاق") }
-    var documentNumber by remember { mutableStateOf("TRF-${System.currentTimeMillis() % 10000}") }
+    val reasonOptions = remember(allOptions) {
+        val dbReasons = allOptions
+            .filter { it.category == BranchPresets.OPT_TRANSFER_REASON }
+            .map { it.optionValue }
+            .distinct()
+        if (dbReasons.isNotEmpty()) dbReasons else BranchPresets.transferReasons
+    }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(
+    var selectedEmployeeId by remember { mutableStateOf(asset.currentEmployeeId) }
+    var selectedEmployeeName by remember { mutableStateOf(asset.currentEmployeeName) }
+    var newLocation by remember { mutableStateOf(asset.currentLocationName) }
+    var reason by remember { mutableStateOf(reasonOptions.firstOrNull() ?: "تخصیص به همکار") }
+    var docNumber by remember { mutableStateOf("") }
+    var newNetworkNode by remember { mutableStateOf(asset.networkNode) }
+    var newIpAddress by remember { mutableStateOf(asset.ipAddress) }
+
+    val freeNodes = remember(allNodes, asset.networkNode) {
+        allNodes.filter { it.status == "idle" || it.nodeCode == asset.networkNode }
+    }
+
+    val assetDisplayTitle = remember(asset) {
+        if (asset.category == "کامپیوتر" && asset.computerType == "کیس") {
+            "کیس ${asset.caseName.ifBlank { asset.cpuType }}".trim()
+        } else {
+            "${asset.brand} ${asset.model}".trim()
+        }
+    }
+
+    ModernRtlDialog(onDismissRequest = onDismiss) {
+        Card(
             modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .wrapContentHeight(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface
+                .fillMaxWidth(0.95f)
+                .widthIn(max = 560.dp)
+                .fillMaxHeight(0.88f),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
-            Column(
-                modifier = Modifier
-                    .padding(18.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Header
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = "انتقال و چرخش اموال",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "دستگاه: ${asset.brand} ${asset.model} (${asset.assetCode})",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    IconButton(onClick = onDismiss) {
-                        Icon(imageVector = Icons.Default.Close, contentDescription = "بستن")
-                    }
-                }
-
-                Divider(color = MaterialTheme.colorScheme.surfaceContainer)
-
-                // Current Owner & Location Status
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = "تحویل‌گیرنده فعلی: ${asset.currentEmployeeName.ifBlank { "موجود در انبار" }}",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "محل استقرار فعلی: واحد ${asset.currentLocationName}",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.outline
-                        )
-                    }
-                }
-
-                // Select Target Employee
-                Text(text = "تحویل‌گیرنده جدید:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                var empDropdownExpanded by remember { mutableStateOf(false) }
-                val targetEmployee = employees.find { it.id == selectedEmployeeId }
-
-                Box {
-                    OutlinedButton(
-                        onClick = { empDropdownExpanded = true },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = targetEmployee?.let { "${it.fullName} (کد: ${it.personnelNumber})" } ?: "ارسال به انبار (سلب مالکیت)",
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-
-                    DropdownMenu(
-                        expanded = empDropdownExpanded,
-                        onDismissRequest = { empDropdownExpanded = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("ارسال به انبار خدمات (فاقد تحویل‌گیرنده شخص)") },
-                            onClick = {
-                                selectedEmployeeId = null
-                                selectedLocationName = "انبار خدمات"
-                                empDropdownExpanded = false
-                            }
-                        )
-                        employees.forEach { emp ->
-                            DropdownMenuItem(
-                                text = { Text("${emp.fullName} • واحد ${emp.defaultLocation}") },
-                                onClick = {
-                                    selectedEmployeeId = emp.id
-                                    selectedLocationName = emp.defaultLocation
-                                    empDropdownExpanded = false
-                                }
-                            )
-                        }
-                    }
-                }
-
-                // Select Target Location
-                Text(text = "محل استقرار جدید:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                var locDropdownExpanded by remember { mutableStateOf(false) }
-
-                Box {
-                    OutlinedButton(
-                        onClick = { locDropdownExpanded = true },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "محل جدید: $selectedLocationName",
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-
-                    DropdownMenu(
-                        expanded = locDropdownExpanded,
-                        onDismissRequest = { locDropdownExpanded = false }
-                    ) {
-                        locations.forEach { loc ->
-                            DropdownMenuItem(
-                                text = { Text("${loc.name} (${loc.floor})") },
-                                onClick = {
-                                    selectedLocationName = loc.name
-                                    locDropdownExpanded = false
-                                }
-                            )
-                        }
-                    }
-                }
-
-                // Transfer Reason
-                Text(text = "علت انتقال:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("تغییر پست سازمانی", "نیاز فوری واحد", "ارجاع به انبار", "جابجایی فیزیکی").forEach { r ->
-                        val isSelected = transferReason == r
-                        Surface(
-                            onClick = { transferReason = r },
-                            color = if (isSelected) BrandTealSecondary else MaterialTheme.colorScheme.surfaceContainerLow,
-                            contentColor = if (isSelected) androidx.compose.ui.graphics.Color.White else MaterialTheme.colorScheme.onSurface,
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text(text = r, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
-                        }
-                    }
-                }
-                OutlinedTextField(
-                    value = transferReason,
-                    onValueChange = { transferReason = it },
-                    label = { Text("علت یا شرح انتقال") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = documentNumber,
-                    onValueChange = { documentNumber = it },
-                    label = { Text("شماره صورتجلسه / سند تحویل") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                // Actions
+            Column(modifier = Modifier.fillMaxSize()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 10.dp),
+                        .background(MaterialTheme.colorScheme.primary)
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "انتقال و تحویل دارایی",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Text(
+                            text = "${asset.assetCode} | $assetDisplayTitle",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "بستن", tint = MaterialTheme.colorScheme.onPrimary)
+                    }
+                }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    item {
+                        Text("علت جابجایی:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(reasonOptions) { r ->
+                                FilterChip(
+                                    selected = reason == r,
+                                    onClick = {
+                                        reason = r
+                                        if (r.contains("انبار")) {
+                                            selectedEmployeeId = null
+                                            selectedEmployeeName = ""
+                                            newLocation = allLocations.firstOrNull { it.isStorage }?.name ?: "انبار فناوری اطلاعات"
+                                            newNetworkNode = ""
+                                        }
+                                    },
+                                    label = { Text(r, style = MaterialTheme.typography.labelSmall) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    // #12: Searchable Employee Picker (replaces horizontal scroll for 200+ staff)
+                    item {
+                        Text("تحویل‌گیرنده جدید:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        SearchableEmployeePicker(
+                            employees = allEmployees,
+                            selectedEmployeeId = selectedEmployeeId,
+                            selectedEmployeeName = selectedEmployeeName,
+                            allowStorageOption = true,
+                            storageOptionLabel = "عودت به انبار فناوری اطلاعات",
+                            onEmployeeSelected = { emp ->
+                                if (emp == null) {
+                                    selectedEmployeeId = null
+                                    selectedEmployeeName = ""
+                                    newLocation = allLocations.firstOrNull { it.isStorage }?.name ?: "انبار فناوری اطلاعات"
+                                    newNetworkNode = ""
+                                } else {
+                                    selectedEmployeeId = emp.id
+                                    selectedEmployeeName = emp.fullName
+                                    if (emp.defaultLocation.isNotBlank()) {
+                                        newLocation = emp.defaultLocation
+                                    }
+                                }
+                            }
+                        )
+                    }
+
+                    item {
+                        Text("واحد مقصد:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        if (allLocations.isNotEmpty()) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(allLocations) { loc ->
+                                    FilterChip(
+                                        selected = newLocation == loc.name,
+                                        onClick = { newLocation = loc.name },
+                                        label = { Text(loc.name, style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                        }
+                        OutlinedTextField(
+                            value = newLocation,
+                            onValueChange = { newLocation = it },
+                            label = { Text("نام واحد مقصد") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+
+                    if (asset.isNetworkEnabled || asset.networkNode.isNotBlank() || asset.ipAddress.isNotBlank()) {
+                        item {
+                            Text("به‌روزرسانی نود و IP پس از جابجایی:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = BrandNavyPrimary)
+                            Spacer(modifier = Modifier.height(8.dp))
+                            BranchIpLastOctetInput(
+                                subnetPrefix = activeBranch?.subnetPrefix ?: "172.31.",
+                                ipAddress = newIpAddress,
+                                onIpAddressChange = { newIpAddress = it }
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = newNetworkNode,
+                                onValueChange = { newNetworkNode = DateUtils.toEnglishDigits(it).uppercase() },
+                                label = { Text("نود / پورت شبکه جدید") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            if (freeNodes.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    item {
+                                        FilterChip(
+                                            selected = newNetworkNode.isBlank(),
+                                            onClick = { newNetworkNode = "" },
+                                            label = { Text("قطع از پورت") }
+                                        )
+                                    }
+                                    items(freeNodes.take(12)) { node ->
+                                        FilterChip(
+                                            selected = newNetworkNode == node.nodeCode,
+                                            onClick = { newNetworkNode = node.nodeCode },
+                                            label = { Text(node.nodeCode, fontFamily = JetBrainsMonoFontFamily) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        OutlinedTextField(
+                            value = docNumber,
+                            onValueChange = { docNumber = DateUtils.toEnglishDigits(it) },
+                            label = { Text("شماره صورتجلسه / نامه") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OutlinedButton(
                         onClick = onDismiss,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp)
                     ) {
                         Text("انصراف")
                     }
-
                     Button(
                         onClick = {
-                            val newEmpName = targetEmployee?.fullName ?: ""
                             viewModel.transferAsset(
                                 asset = asset,
                                 newEmployeeId = selectedEmployeeId,
-                                newEmployeeName = newEmpName,
-                                newLocation = selectedLocationName,
-                                reason = transferReason,
-                                docNum = documentNumber
+                                newEmployeeName = selectedEmployeeName,
+                                newLocation = newLocation.trim().ifBlank { asset.currentLocationName },
+                                reason = reason,
+                                docNum = docNumber.trim(),
+                                newNetworkNode = newNetworkNode.trim(),
+                                newIpAddress = newIpAddress.trim()
                             )
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        modifier = Modifier
+                            .weight(1.3f)
+                            .heightIn(min = 48.dp),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                     ) {
-                        Text("ثبت انتقال قطعی", fontWeight = FontWeight.Bold)
+                        Icon(Icons.Rounded.SwapHoriz, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("ثبت انتقال")
                     }
                 }
             }

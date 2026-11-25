@@ -2,15 +2,29 @@ package com.example.viewmodel
 
 import android.app.Application
 import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.AppDatabase
 import com.example.data.local.entities.*
 import com.example.data.repository.AssetRepository
+import android.os.Build
+import com.example.ui.theme.AppDarkMode
+import com.example.ui.theme.AppFontScale
+import com.example.ui.theme.AppThemePalette
+import com.example.utils.BranchBackupHelper
+import com.example.utils.BranchPresets
+import com.example.utils.EmployeeImportHelper
 import com.example.utils.ExcelExportHelper
+import com.example.utils.UsbSyncConflictPolicy
+import com.example.utils.UsbSyncReport
+import com.example.utils.UsbSyncServer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
-import java.io.File
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 sealed class ScreenTab(val route: String, val title: String) {
     data object Dashboard : ScreenTab("dashboard", "داشبورد")
@@ -21,54 +35,190 @@ sealed class ScreenTab(val route: String, val title: String) {
 
     // Sub-screens under MoreMenu
     data object Employees : ScreenTab("employees", "پرسنل")
-    data object Locations : ScreenTab("locations", "مکان‌ها")
+    data object Locations : ScreenTab("locations", "واحدها و اتاق‌ها")
+    data object Consumables : ScreenTab("consumables", "قطعات مصرفی")
     data object Reports : ScreenTab("reports", "گزارش‌ها")
-    data object Settings : ScreenTab("settings", "تنظیمات")
+    data object PresetsManager : ScreenTab("presets_manager", "مدیریت انتخاب‌های سریع")
+    data object UsbSync : ScreenTab("usb_sync", "همگام‌سازی USB ویندوز")
+    data object Settings : ScreenTab("settings", "تنظیمات و شعب")
 }
 
+enum class AssetSortOption(val label: String) {
+    NEWEST("جدیدترین"),
+    ASSET_CODE("کد اموال"),
+    STATUS("وضعیت"),
+    LOCATION("واحد استقرار"),
+    CATEGORY("نوع تجهیز")
+}
+
+data class IpConflict(
+    val ipAddress: String,
+    val assetCodes: List<String>
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
 class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private val db = AppDatabase.getDatabase(application)
     val repository = AssetRepository(db)
 
-    // Branch Settings (Persistent via SharedPreferences)
-    private val prefs = application.getSharedPreferences("branch_settings", Context.MODE_PRIVATE)
+    private val prefs = application.getSharedPreferences("nettamin_prefs", Context.MODE_PRIVATE)
 
-    private val _branchName = MutableStateFlow(prefs.getString("branch_name", "شعبه ۱۴") ?: "شعبه ۱۴")
-    val branchName: StateFlow<String> = _branchName.asStateFlow()
-
-    private val _orgName = MutableStateFlow(
-        prefs.getString("org_name", "سازمان تأمین اجتماعی جمهوری اسلامی ایران")
-            ?: "سازمان تأمین اجتماعی جمهوری اسلامی ایران"
+    // ==================== APP APPEARANCE SETTINGS (THEME, DARK MODE, FONT SCALE) ====================
+    private val _themePalette = MutableStateFlow(
+        AppThemePalette.fromKey(prefs.getString("app_theme_palette", AppThemePalette.TAMIN_BLUE.key))
     )
-    val orgName: StateFlow<String> = _orgName.asStateFlow()
+    val themePalette: StateFlow<AppThemePalette> = _themePalette.asStateFlow()
 
-    private val _branchSubtitle = MutableStateFlow(
-        prefs.getString("branch_subtitle", "مرکز پایش دارایی و زیرساخت")
-            ?: "مرکز پایش دارایی و زیرساخت"
+    private val _darkMode = MutableStateFlow(
+        AppDarkMode.fromKey(prefs.getString("app_dark_mode", AppDarkMode.LIGHT.key))
     )
-    val branchSubtitle: StateFlow<String> = _branchSubtitle.asStateFlow()
+    val darkMode: StateFlow<AppDarkMode> = _darkMode.asStateFlow()
 
-    private val _itAdminName = MutableStateFlow(
-        prefs.getString("it_admin_name", "مسئول فناوری اطلاعات") ?: "مسئول فناوری اطلاعات"
+    private val _fontScale = MutableStateFlow(
+        AppFontScale.fromKey(prefs.getString("app_font_scale", AppFontScale.STANDARD.key))
     )
-    val itAdminName: StateFlow<String> = _itAdminName.asStateFlow()
+    val fontScale: StateFlow<AppFontScale> = _fontScale.asStateFlow()
 
-    fun updateBranchSettings(branch: String, org: String, subtitle: String, admin: String) {
-        prefs.edit()
-            .putString("branch_name", branch)
-            .putString("org_name", org)
-            .putString("branch_subtitle", subtitle)
-            .putString("it_admin_name", admin)
-            .apply()
-        _branchName.value = branch
-        _orgName.value = org
-        _branchSubtitle.value = subtitle
-        _itAdminName.value = admin
-        showToast("اطلاعات شعبه با موفقیت ذخیره شد.")
+    fun setThemePalette(palette: AppThemePalette) {
+        _themePalette.value = palette
+        prefs.edit().putString("app_theme_palette", palette.key).apply()
+        showToast("تم رنگی «${palette.label}» فعال شد.")
     }
 
-    // Current navigation state
+    fun setDarkMode(mode: AppDarkMode) {
+        _darkMode.value = mode
+        prefs.edit().putString("app_dark_mode", mode.key).apply()
+        showToast("حالت نمایش به «${mode.label}» تغییر یافت.")
+    }
+
+    fun setFontScale(scale: AppFontScale) {
+        _fontScale.value = scale
+        prefs.edit().putString("app_font_scale", scale.key).apply()
+        showToast("اندازه فونت به «${scale.label}» تغییر یافت.")
+    }
+
+    // ==================== MULTI-BRANCH STATE ====================
+    val allBranches: StateFlow<List<BranchEntity>> = repository.allBranches
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val _branchesLoaded = MutableStateFlow(false)
+    val branchesLoaded: StateFlow<Boolean> = _branchesLoaded.asStateFlow()
+
+    private val _activeBranchId = MutableStateFlow<Long?>(
+        prefs.getLong("active_branch_id", -1L).takeIf { it > 0L }
+    )
+    val activeBranchId: StateFlow<Long?> = _activeBranchId.asStateFlow()
+
+    val activeBranch: StateFlow<BranchEntity?> = combine(allBranches, _activeBranchId) { list, id ->
+        list.find { it.id == id } ?: list.firstOrNull()
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val branchName: StateFlow<String> = activeBranch
+        .map { it?.branchName ?: "انتخاب شعبه" }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "انتخاب شعبه")
+
+    val orgName: StateFlow<String> = activeBranch
+        .map { it?.orgTitle ?: "سازمان تأمین اجتماعی" }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "سازمان تأمین اجتماعی")
+
+    val itAdminName: StateFlow<String> = activeBranch
+        .map { it?.itOfficerName?.ifBlank { "مسئول فناوری اطلاعات" } ?: "مسئول فناوری اطلاعات" }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "مسئول فناوری اطلاعات")
+
+    init {
+        viewModelScope.launch {
+            repository.allBranches.collect { branches ->
+                _branchesLoaded.value = true
+                val currentId = _activeBranchId.value
+                if (branches.isEmpty()) {
+                    if (currentId != null) setActiveBranchId(null)
+                } else if (currentId == null || branches.none { it.id == currentId }) {
+                    setActiveBranchId(branches.first().id)
+                }
+            }
+        }
+    }
+
+    private fun setActiveBranchId(id: Long?) {
+        _activeBranchId.value = id
+        prefs.edit().putLong("active_branch_id", id ?: -1L).apply()
+        _selectedNode.value = null
+        _searchQuery.value = ""
+        _selectedCategoryFilter.value = "همه"
+        _selectedStatusFilter.value = "همه"
+        _selectedLocationFilter.value = "همه"
+    }
+
+    fun switchBranch(branch: BranchEntity) {
+        setActiveBranchId(branch.id)
+        showToast("شعبه فعال به «${branch.branchName}» تغییر یافت.")
+    }
+
+    fun createBranch(
+        branchCode: String,
+        branchName: String,
+        province: String,
+        city: String,
+        itOfficerName: String,
+        subnetPrefix: String,
+        seedStandardLocations: Boolean,
+        seedDefaultPatchPanel: Boolean = true,
+        onCreated: ((Long) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            val id = repository.createBranch(
+                branch = BranchEntity(
+                    branchCode = branchCode.trim(),
+                    branchName = branchName.trim(),
+                    province = province.trim(),
+                    city = city.trim(),
+                    itOfficerName = itOfficerName.trim(),
+                    subnetPrefix = subnetPrefix.trim().ifBlank { "172.31." }
+                ),
+                seedStandardLocations = seedStandardLocations,
+                seedDefaultPatchPanels = seedDefaultPatchPanel
+            )
+            setActiveBranchId(id)
+            showToast("شعبه «${branchName.trim()}» با پچ‌پنل‌های A تا F راه‌اندازی شد.")
+            onCreated?.invoke(id)
+        }
+    }
+
+    fun updateActiveBranch(
+        branchCode: String,
+        branchName: String,
+        province: String,
+        city: String,
+        orgTitle: String,
+        itOfficerName: String,
+        subnetPrefix: String
+    ) {
+        val current = activeBranch.value ?: return
+        viewModelScope.launch {
+            repository.updateBranch(
+                current.copy(
+                    branchCode = branchCode.trim(),
+                    branchName = branchName.trim(),
+                    province = province.trim(),
+                    city = city.trim(),
+                    orgTitle = orgTitle.trim().ifBlank { "سازمان تأمین اجتماعی" },
+                    itOfficerName = itOfficerName.trim(),
+                    subnetPrefix = subnetPrefix.trim()
+                )
+            )
+            showToast("مشخصات شعبه «${branchName.trim()}» ذخیره شد.")
+        }
+    }
+
+    fun deleteBranch(branch: BranchEntity) {
+        viewModelScope.launch {
+            repository.deleteBranch(branch)
+            showToast("شعبه «${branch.branchName}» و کلیه داده‌های آن حذف شد.")
+        }
+    }
+
+    // ==================== NAVIGATION ====================
     private val _currentTab = MutableStateFlow<ScreenTab>(ScreenTab.Dashboard)
     val currentTab: StateFlow<ScreenTab> = _currentTab.asStateFlow()
 
@@ -76,27 +226,41 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _currentTab.value = tab
     }
 
-    // Dashboard & Stats - initial count values set to 0 for commercial release
-    val totalAssetCount: StateFlow<Int> = repository.totalAssetCount
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+    fun navigateToAssetsWithStatus(statusFilter: String) {
+        _selectedCategoryFilter.value = "همه"
+        _selectedLocationFilter.value = "همه"
+        _selectedStatusFilter.value = statusFilter
+        _currentTab.value = ScreenTab.AssetCatalog
+    }
 
-    val assignedAssetCount: StateFlow<Int> = repository.assignedAssetCount
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+    // ==================== BRANCH-SCOPED FLOWS ====================
+    private val effectiveBranchId: Flow<Long> = activeBranch.mapNotNull { it?.id }.distinctUntilChanged()
 
-    val storageAssetCount: StateFlow<Int> = repository.storageAssetCount
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
-
-    val repairOrScrapCount: StateFlow<Int> = repository.repairOrScrapCount
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
-
-    val recentTransferLogs: StateFlow<List<AssetTransferLogEntity>> = repository.recentTransferLogs
+    val allAssets: StateFlow<List<AssetEntity>> = activeBranch
+        .flatMapLatest { b -> if (b == null) flowOf(emptyList()) else repository.getAssetsByBranch(b.id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // Assets
-    val allAssets: StateFlow<List<AssetEntity>> = repository.allAssets
+    val totalAssetCount: StateFlow<Int> = activeBranch
+        .flatMapLatest { b -> if (b == null) flowOf(0) else repository.getTotalAssetCount(b.id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val assignedAssetCount: StateFlow<Int> = activeBranch
+        .flatMapLatest { b -> if (b == null) flowOf(0) else repository.getAssignedAssetCount(b.id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val storageAssetCount: StateFlow<Int> = activeBranch
+        .flatMapLatest { b -> if (b == null) flowOf(0) else repository.getStorageAssetCount(b.id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val repairOrScrapCount: StateFlow<Int> = activeBranch
+        .flatMapLatest { b -> if (b == null) flowOf(0) else repository.getRepairOrScrapCount(b.id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val recentTransferLogs: StateFlow<List<AssetTransferLogEntity>> = activeBranch
+        .flatMapLatest { b -> if (b == null) flowOf(emptyList()) else repository.getRecentTransferLogs(b.id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // Asset Filters
+    // ==================== ASSET FILTER & SORT ====================
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
@@ -106,95 +270,142 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedStatusFilter = MutableStateFlow("همه")
     val selectedStatusFilter: StateFlow<String> = _selectedStatusFilter.asStateFlow()
 
+    private val _selectedLocationFilter = MutableStateFlow("همه")
+    val selectedLocationFilter: StateFlow<String> = _selectedLocationFilter.asStateFlow()
+
+    private val _sortOption = MutableStateFlow(AssetSortOption.NEWEST)
+    val sortOption: StateFlow<AssetSortOption> = _sortOption.asStateFlow()
+
     val filteredAssets: StateFlow<List<AssetEntity>> = combine(
         allAssets,
         _searchQuery,
         _selectedCategoryFilter,
-        _selectedStatusFilter
-    ) { assets, query, cat, status ->
-        assets.filter { asset ->
-            val matchesQuery = if (query.isBlank()) true else {
-                asset.assetCode.contains(query, ignoreCase = true) ||
-                        asset.brand.contains(query, ignoreCase = true) ||
-                        asset.model.contains(query, ignoreCase = true) ||
-                        asset.currentEmployeeName.contains(query, ignoreCase = true) ||
-                        asset.serialNumber.contains(query, ignoreCase = true) ||
-                        asset.currentLocationName.contains(query, ignoreCase = true) ||
-                        asset.networkNode.contains(query, ignoreCase = true) ||
-                        asset.ipBranch1.contains(query, ignoreCase = true)
+        _selectedStatusFilter,
+        combine(_selectedLocationFilter, _sortOption) { loc, sort -> loc to sort }
+    ) { assets, query, cat, status, (locFilter, sort) ->
+        val filtered = assets.filter { asset ->
+            val q = query.trim()
+            val matchesQuery = if (q.isEmpty()) true else {
+                asset.assetCode.contains(q, ignoreCase = true) ||
+                    asset.brand.contains(q, ignoreCase = true) ||
+                    asset.model.contains(q, ignoreCase = true) ||
+                    asset.category.contains(q, ignoreCase = true) ||
+                    asset.currentEmployeeName.contains(q, ignoreCase = true) ||
+                    asset.serialNumber.contains(q, ignoreCase = true) ||
+                    asset.currentLocationName.contains(q, ignoreCase = true) ||
+                    asset.networkNode.contains(q, ignoreCase = true) ||
+                    asset.ipAddress.contains(q, ignoreCase = true) ||
+                    asset.voipExtension.contains(q, ignoreCase = true) ||
+                    asset.motherboard.contains(q, ignoreCase = true) ||
+                    asset.caseName.contains(q, ignoreCase = true)
             }
 
-            val matchesCategory = if (cat == "همه") true else {
-                when (cat) {
-                    "رایانه‌ها" -> asset.category == "کامپیوتر"
-                    "مانیتورها" -> asset.category == "مانیتور"
-                    "پرینترها" -> asset.category == "چاپگر"
-                    "تجهیزات پسیو" -> asset.category in listOf("سوئیچ", "تلفن", "اسکنر", "تبلت", "رک")
-                    else -> asset.category == cat
-                }
+            val matchesCategory = if (cat == "همه") true else asset.category == cat
+
+            val matchesStatus = when (status) {
+                "همه" -> true
+                "تحویل‌شده" -> asset.status.startsWith("فعال")
+                "در انبار" -> asset.status.contains("انبار")
+                "در تعمیر" -> asset.status.contains("تعمیر")
+                "اسقاط" -> asset.status.contains("اسقاط")
+                else -> asset.status == status
             }
 
-            val matchesStatus = if (status == "همه") true else {
-                when (status) {
-                    "تحویل‌شده" -> asset.status.startsWith("فعال")
-                    "در انبار" -> asset.status.contains("انبار")
-                    "در تعمیر" -> asset.status.contains("تعمیر")
-                    else -> asset.status == status
-                }
-            }
+            val matchesLocation = if (locFilter == "همه") true else asset.currentLocationName == locFilter
 
-            matchesQuery && matchesCategory && matchesStatus
+            matchesQuery && matchesCategory && matchesStatus && matchesLocation
+        }
+
+        when (sort) {
+            AssetSortOption.NEWEST -> filtered.sortedByDescending { it.id }
+            AssetSortOption.ASSET_CODE -> filtered.sortedBy { it.assetCode }
+            AssetSortOption.STATUS -> filtered.sortedBy { it.status }
+            AssetSortOption.LOCATION -> filtered.sortedBy { it.currentLocationName }
+            AssetSortOption.CATEGORY -> filtered.sortedBy { it.category }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    fun setSearchQuery(query: String) {
-        _searchQuery.value = query
+    fun setSearchQuery(query: String) { _searchQuery.value = query }
+    fun setCategoryFilter(category: String) { _selectedCategoryFilter.value = category }
+    fun setStatusFilter(status: String) { _selectedStatusFilter.value = status }
+    fun setLocationFilter(location: String) { _selectedLocationFilter.value = location }
+    fun setSortOption(option: AssetSortOption) {
+        _sortOption.value = option
+        showToast("مرتب‌سازی بر اساس «${option.label}» اعمال شد.")
     }
 
-    fun setCategoryFilter(category: String) {
-        _selectedCategoryFilter.value = category
-    }
-
-    fun setStatusFilter(status: String) {
-        _selectedStatusFilter.value = status
-    }
-
-    // Employees
-    val allEmployees: StateFlow<List<EmployeeEntity>> = repository.allEmployees
+    // ==================== IP CONFLICT DETECTION ====================
+    val ipConflicts: StateFlow<List<IpConflict>> = allAssets
+        .map { assets ->
+            assets
+                .filter { it.ipAddress.isNotBlank() && it.ipAddress != "---" }
+                .groupBy { it.ipAddress.trim() }
+                .filter { (_, list) -> list.size > 1 }
+                .map { (ip, list) -> IpConflict(ip, list.map { it.assetCode }) }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // Locations
-    val allLocations: StateFlow<List<LocationEntity>> = repository.allLocations
+    // ==================== EMPLOYEES & LOCATIONS ====================
+    val allEmployees: StateFlow<List<EmployeeEntity>> = activeBranch
+        .flatMapLatest { b -> if (b == null) flowOf(emptyList()) else repository.getEmployeesByBranch(b.id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // Maintenance Tickets
-    val allTickets: StateFlow<List<MaintenanceTicketEntity>> = repository.allTickets
+    val allLocations: StateFlow<List<LocationEntity>> = activeBranch
+        .flatMapLatest { b -> if (b == null) flowOf(emptyList()) else repository.getLocationsByBranch(b.id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val openTickets: StateFlow<List<MaintenanceTicketEntity>> = repository.openTickets
+    // ==================== MAINTENANCE TICKETS ====================
+    val allTickets: StateFlow<List<MaintenanceTicketEntity>> = activeBranch
+        .flatMapLatest { b -> if (b == null) flowOf(emptyList()) else repository.getTicketsByBranch(b.id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val openTicketCount: StateFlow<Int> = repository.openTicketCount
+    val openTickets: StateFlow<List<MaintenanceTicketEntity>> = activeBranch
+        .flatMapLatest { b -> if (b == null) flowOf(emptyList()) else repository.getOpenTickets(b.id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val openTicketCount: StateFlow<Int> = activeBranch
+        .flatMapLatest { b -> if (b == null) flowOf(0) else repository.getOpenTicketCount(b.id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
-    val resolvedTicketCount: StateFlow<Int> = repository.resolvedTicketCount
+    val resolvedTicketCount: StateFlow<Int> = activeBranch
+        .flatMapLatest { b -> if (b == null) flowOf(0) else repository.getResolvedTicketCount(b.id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
-    // Network & Nodes
-    private val _selectedPatchPanel = MutableStateFlow("B")
-    val selectedPatchPanel: StateFlow<String> = _selectedPatchPanel.asStateFlow()
-
-    val currentPanelNodes: StateFlow<List<NetworkNodeEntity>> = _selectedPatchPanel
-        .flatMapLatest { panel -> repository.getNodesByPanel(panel) }
+    val allMaintenanceLogs: StateFlow<List<MaintenanceLogs>> = activeBranch
+        .flatMapLatest { b -> if (b == null) flowOf(emptyList()) else repository.getMaintenanceLogsByBranch(b.id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val activeNodeCount: StateFlow<Int> = repository.activeNodeCount
+    // ==================== NETWORK & NODES ====================
+    val availablePanels: StateFlow<List<String>> = activeBranch
+        .flatMapLatest { b -> if (b == null) flowOf(emptyList()) else repository.getPanelsByBranch(b.id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _selectedPatchPanel = MutableStateFlow<String?>(null)
+    val selectedPatchPanel: StateFlow<String?> = combine(availablePanels, _selectedPatchPanel) { panels, sel ->
+        if (sel != null && sel in panels) sel else panels.firstOrNull()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val allBranchNodes: StateFlow<List<NetworkNodeEntity>> = activeBranch
+        .flatMapLatest { b -> if (b == null) flowOf(emptyList()) else repository.getAllNodesByBranch(b.id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val currentPanelNodes: StateFlow<List<NetworkNodeEntity>> = combine(activeBranch, selectedPatchPanel) { b, panel ->
+        b to panel
+    }.flatMapLatest { (b, panel) ->
+        if (b == null || panel == null) flowOf(emptyList())
+        else repository.getNodesByPanel(b.id, panel)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val activeNodeCount: StateFlow<Int> = activeBranch
+        .flatMapLatest { b -> if (b == null) flowOf(0) else repository.getActiveNodeCount(b.id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
-    val idleNodeCount: StateFlow<Int> = repository.idleNodeCount
+    val idleNodeCount: StateFlow<Int> = activeBranch
+        .flatMapLatest { b -> if (b == null) flowOf(0) else repository.getIdleNodeCount(b.id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
-    val reservedNodeCount: StateFlow<Int> = repository.reservedNodeCount
+    val reservedNodeCount: StateFlow<Int> = activeBranch
+        .flatMapLatest { b -> if (b == null) flowOf(0) else repository.getReservedNodeCount(b.id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     private val _selectedNode = MutableStateFlow<NetworkNodeEntity?>(null)
@@ -202,10 +413,33 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectPatchPanel(panel: String) {
         _selectedPatchPanel.value = panel
+        _selectedNode.value = null
     }
 
-    fun selectNode(node: NetworkNodeEntity) {
+    fun selectNode(node: NetworkNodeEntity?) {
         _selectedNode.value = node
+    }
+
+    fun createPatchPanel(panelName: String, portCount: Int, rackLocation: String) {
+        val branchId = activeBranch.value?.id ?: return
+        viewModelScope.launch {
+            val created = repository.createPatchPanel(branchId, panelName, portCount, rackLocation)
+            if (created > 0) {
+                _selectedPatchPanel.value = panelName.trim().uppercase()
+                showToast("پچ‌پنل ${panelName.trim().uppercase()} با $created پورت ایجاد شد.")
+            } else {
+                showToast("این پچ‌پنل قبلاً در شعبه وجود دارد.")
+            }
+        }
+    }
+
+    fun deletePatchPanel(panelName: String) {
+        val branchId = activeBranch.value?.id ?: return
+        viewModelScope.launch {
+            repository.deletePatchPanel(branchId, panelName)
+            _selectedNode.value = null
+            showToast("پچ‌پنل $panelName حذف شد.")
+        }
     }
 
     fun togglePortStatus(node: NetworkNodeEntity) {
@@ -218,21 +452,35 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val updated = node.copy(status = nextStatus)
             repository.updateNode(updated)
             _selectedNode.value = updated
-            showToast("وضعیت نود ${node.nodeCode} تغییر کرد.")
+            showToast("وضعیت نود ${node.nodeCode} به‌روزرسانی شد.")
         }
     }
 
-    fun updateNodeDetails(node: NetworkNodeEntity, device: String, ip: String, userLoc: String) {
+    fun updateNodeDetails(
+        node: NetworkNodeEntity,
+        connectedAssetId: Long?,
+        device: String,
+        ip: String,
+        vlan: String,
+        switchPort: String,
+        userLoc: String,
+        rackLocation: String
+    ) {
         viewModelScope.launch {
+            val isOccupied = device.isNotBlank() || connectedAssetId != null || ip.isNotBlank()
             val updated = node.copy(
-                connectedDeviceTitle = device,
-                ipAddress = ip,
-                locationOrUser = userLoc,
-                status = if (device.isNotBlank() && device != "بدون تجهیز") "active" else "idle"
+                connectedAssetId = connectedAssetId,
+                connectedDeviceTitle = device.trim(),
+                ipAddress = ip.trim(),
+                vlan = vlan.trim(),
+                switchPort = switchPort.trim(),
+                locationOrUser = userLoc.trim(),
+                rackLocation = rackLocation.trim(),
+                status = if (isOccupied) "active" else "idle"
             )
             repository.updateNode(updated)
             _selectedNode.value = updated
-            showToast("اطلاعات نود ${node.nodeCode} به‌روز شد.")
+            showToast("مشخصات نود ${node.nodeCode} ذخیره شد.")
         }
     }
 
@@ -241,49 +489,123 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val updated = node.copy(
                 status = "idle",
                 connectedAssetId = null,
-                connectedDeviceTitle = "بدون تجهیز",
-                ipAddress = "---",
-                locationOrUser = "پورت آزاد آماده بهره‌برداری"
+                connectedDeviceTitle = "",
+                ipAddress = "",
+                switchPort = "",
+                locationOrUser = ""
             )
             repository.updateNode(updated)
             _selectedNode.value = updated
-            showToast("اطلاعات نود ${node.nodeCode} پاکسازی و پورت آزاد شد.")
+            showToast("پورت ${node.nodeCode} آزادسازی شد.")
         }
     }
 
-    // Config options
+    // ==================== CONSUMABLES / SPARE PARTS ====================
+    val allConsumables: StateFlow<List<ConsumableEntity>> = activeBranch
+        .flatMapLatest { b -> if (b == null) flowOf(emptyList()) else repository.getConsumablesByBranch(b.id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val lowStockConsumables: StateFlow<List<ConsumableEntity>> = activeBranch
+        .flatMapLatest { b -> if (b == null) flowOf(emptyList()) else repository.getLowStockConsumables(b.id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun saveConsumable(item: ConsumableEntity) {
+        val branchId = activeBranch.value?.id ?: return
+        viewModelScope.launch {
+            repository.saveConsumable(item.copy(branchId = branchId))
+            showToast("کالای مصرفی «${item.name}» ثبت شد.")
+        }
+    }
+
+    fun adjustConsumableStock(item: ConsumableEntity, delta: Int) {
+        viewModelScope.launch {
+            repository.adjustConsumableQuantity(item, delta)
+        }
+    }
+
+    fun deleteConsumable(item: ConsumableEntity) {
+        viewModelScope.launch {
+            repository.deleteConsumable(item)
+            showToast("«${item.name}» از انبار مصرفی حذف شد.")
+        }
+    }
+
+    // ==================== TOTAL ALERT COUNT (HEADER BELL) ====================
+    val totalAlertCount: StateFlow<Int> = combine(
+        openTicketCount,
+        lowStockConsumables,
+        ipConflicts
+    ) { openTk, lowStock, conflicts ->
+        openTk + lowStock.size + conflicts.size
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    // ==================== CONFIG OPTIONS ====================
     val allOptions: StateFlow<List<ConfigOptionEntity>> = repository.allOptions
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // Dialog & UI Action States
+    // ==================== DIALOG STATES ====================
     var showAddEditAssetDialog = MutableStateFlow<AssetEntity?>(null)
     var showAssetDetailDialog = MutableStateFlow<AssetEntity?>(null)
     var showTransferDialog = MutableStateFlow<AssetEntity?>(null)
     var showAddTicketDialog = MutableStateFlow<AssetEntity?>(null)
+    var showNewTicketPickerDialog = MutableStateFlow(false)
     var showEditTicketDialog = MutableStateFlow<MaintenanceTicketEntity?>(null)
     var showAddEmployeeDialog = MutableStateFlow<EmployeeEntity?>(null)
     var showBarcodeScanModal = MutableStateFlow(false)
     var showEditNodeDialog = MutableStateFlow<NetworkNodeEntity?>(null)
-    var showAddLocationDialog = MutableStateFlow(false)
+    var showAddLocationDialog = MutableStateFlow<LocationEntity?>(null)
+    var showSystemStatusDialog = MutableStateFlow(false)
+    var showBranchSwitcherDialog = MutableStateFlow(false)
 
-    // Toast message trigger
+    // ==================== TOASTS ====================
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
 
-    fun showToast(msg: String) {
-        _toastMessage.value = msg
+    fun showToast(msg: String) { _toastMessage.value = msg }
+    fun clearToast() { _toastMessage.value = null }
+
+    // ==================== ASSET CRUD ====================
+    fun createEmptyAssetDraft(prefilledCode: String = "", category: String = "کامپیوتر"): AssetEntity {
+        val branch = activeBranch.value
+        val defaultLoc = allLocations.value.firstOrNull { !it.isStorage }?.name
+            ?: allLocations.value.firstOrNull()?.name
+            ?: "فناوری اطلاعات"
+        val branchDigits = com.example.utils.DateUtils.toEnglishDigits(branch?.branchCode.orEmpty())
+            .filter { it.isDigit() }
+            .take(4)
+        val initialCode = prefilledCode.ifBlank {
+            if (branchDigits.isNotEmpty()) "$branchDigits/" else ""
+        }
+        return AssetEntity(
+            branchId = branch?.id ?: 0L,
+            assetCode = initialCode,
+            category = category,
+            brand = "",
+            model = "",
+            status = "موجود در انبار",
+            currentLocationName = defaultLoc
+        )
     }
 
-    fun clearToast() {
-        _toastMessage.value = null
-    }
-
-    // Asset CRUD operations
     fun saveAsset(asset: AssetEntity) {
+        val branchId = activeBranch.value?.id ?: return
         viewModelScope.launch {
-            val id = repository.insertAsset(asset)
+            val isNew = asset.id == 0L
+            repository.saveAsset(asset.copy(branchId = branchId))
+            // Auto-learn newly typed or camera-scanned brand & model into quick-select presets (#13)
+            val isPcCase = asset.category == "کامپیوتر" && asset.computerType == "کیس"
+            if (!isPcCase) {
+                repository.ensureBrandAndModelSaved(asset.category, asset.brand, asset.model)
+            } else {
+                if (asset.motherboard.isNotBlank()) {
+                    repository.insertOption(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_MOTHERBOARD, optionValue = asset.motherboard))
+                }
+                if (asset.caseName.isNotBlank()) {
+                    repository.insertOption(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_CASE_NAME, optionValue = asset.caseName))
+                }
+            }
             showAddEditAssetDialog.value = null
-            showToast(if (asset.id == 0L) "دارایی جدید با موفقیت ثبت شد." else "تغییرات دارایی با موفقیت ذخیره شد.")
+            showToast(if (isNew) "دارایی ${asset.assetCode} با موفقیت ثبت شد." else "تغییرات دارایی ${asset.assetCode} ذخیره شد.")
         }
     }
 
@@ -291,7 +613,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.deleteAsset(asset)
             showAssetDetailDialog.value = null
-            showToast("دارایی ${asset.assetCode} با موفقیت حذف شد.")
+            showToast("دارایی ${asset.assetCode} حذف شد.")
         }
     }
 
@@ -301,7 +623,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         newEmployeeName: String,
         newLocation: String,
         reason: String,
-        docNum: String
+        docNum: String,
+        newNetworkNode: String = asset.networkNode,
+        newIpAddress: String = asset.ipAddress
     ) {
         viewModelScope.launch {
             repository.transferAsset(
@@ -310,33 +634,30 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 newEmployeeName = newEmployeeName,
                 newLocation = newLocation,
                 transferReason = reason,
-                docNumber = docNum
+                docNumber = docNum,
+                newNetworkNode = newNetworkNode,
+                newIpAddress = newIpAddress
             )
             showTransferDialog.value = null
-            showToast("انتقال دارایی ${asset.assetCode} با موفقیت ثبت شد.")
+            showToast("انتقال دارایی ${asset.assetCode} ثبت شد.")
         }
     }
 
-    // Maintenance Ticket CRUD operations
+    // ==================== TICKET CRUD ====================
     fun saveTicket(ticket: MaintenanceTicketEntity) {
+        val branchId = activeBranch.value?.id ?: return
         viewModelScope.launch {
-            if (ticket.id == 0L) {
-                repository.insertTicket(ticket)
-                showToast("تیکت تعمیراتی ${ticket.ticketNumber} با موفقیت ثبت شد.")
+            val scoped = ticket.copy(branchId = branchId)
+            if (scoped.id == 0L) {
+                repository.insertTicket(scoped)
+                showToast("تیکت تعمیراتی ${scoped.ticketNumber} ثبت شد.")
             } else {
-                repository.updateTicket(ticket)
-                showToast("تیکت تعمیراتی ${ticket.ticketNumber} با موفقیت به‌روزرسانی شد.")
+                repository.updateTicket(scoped)
+                showToast("تیکت ${scoped.ticketNumber} به‌روزرسانی شد.")
             }
             showAddTicketDialog.value = null
+            showNewTicketPickerDialog.value = false
             showEditTicketDialog.value = null
-        }
-    }
-
-    fun updateTicket(ticket: MaintenanceTicketEntity) {
-        viewModelScope.launch {
-            repository.updateTicket(ticket)
-            showEditTicketDialog.value = null
-            showToast("تغییرات تیکت ${ticket.ticketNumber} با موفقیت ذخیره شد.")
         }
     }
 
@@ -351,130 +672,520 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.deleteTicket(ticket)
             showEditTicketDialog.value = null
-            showToast("تیکت تعمیراتی ${ticket.ticketNumber} حذف شد.")
+            showToast("تیکت ${ticket.ticketNumber} حذف شد.")
         }
     }
 
-    // Employee CRUD operations
+    // ==================== EMPLOYEE CRUD ====================
     fun saveEmployee(employee: EmployeeEntity) {
+        val branchId = activeBranch.value?.id ?: return
         viewModelScope.launch {
-            repository.insertEmployee(employee)
+            repository.saveEmployee(employee.copy(branchId = branchId))
             showAddEmployeeDialog.value = null
-            showToast("مشخصات پرسنل ذخیره شد.")
+            showToast("مشخصات همکار «${employee.fullName}» ذخیره شد.")
         }
     }
 
     fun deleteEmployee(employee: EmployeeEntity) {
         viewModelScope.launch {
             repository.deleteEmployee(employee)
-            showToast("کارمند ${employee.fullName} حذف شد.")
+            showToast("همکار «${employee.fullName}» حذف و اموال منتسب به انبار منتقل شد.")
         }
     }
 
-    // Location CRUD operations
+    fun importEmployeesFromExcelUri(uri: Uri) {
+        val branchId = activeBranch.value?.id ?: return
+        viewModelScope.launch {
+            try {
+                val existing = repository.getEmployeesByBranchOnce(branchId)
+                val result = withContext(Dispatchers.IO) {
+                    getApplication<Application>().contentResolver.openInputStream(uri)?.use { stream ->
+                        EmployeeImportHelper.parseEmployeesFromStream(branchId, stream, existing)
+                    }
+                }
+                if (result == null) {
+                    showToast("خطا در خواندن فایل انتخاب‌شده.")
+                    return@launch
+                }
+                if (result.employees.isEmpty()) {
+                    val reason = if (result.skippedDuplicates > 0) {
+                        "همه ردیف‌ها (${result.skippedDuplicates} نفر) قبلاً ثبت شده بودند."
+                    } else {
+                        "هیچ ردیف معتبری در فایل یافت نشد. لطفاً فرمت فایل نمونه را بررسی کنید."
+                    }
+                    showToast(reason)
+                    return@launch
+                }
+                repository.insertEmployeesBulk(result.employees)
+                val dupNote = if (result.skippedDuplicates > 0) " (${result.skippedDuplicates} مورد تکراری رد شد)" else ""
+                showToast("${result.employees.size} همکار با موفقیت از اکسل وارد شد$dupNote.")
+            } catch (e: Exception) {
+                showToast("خطا در ورود فایل اکسل پرسنل: فایل را با فرمت CSV یا XLS ذخیره کنید.")
+            }
+        }
+    }
+
+    fun exportEmployeeImportTemplate() {
+        val file = EmployeeImportHelper.generateEmployeeTemplateFile(getApplication())
+        if (file != null) {
+            ExcelExportHelper.shareExportedFile(getApplication(), file, "فایل نمونه ورود گروهی پرسنل تأمین نت")
+        } else {
+            showToast("خطا در ساخت فایل نمونه")
+        }
+    }
+
+    // ==================== LOCATION CRUD ====================
     fun saveLocation(location: LocationEntity) {
+        val branchId = activeBranch.value?.id ?: return
         viewModelScope.launch {
-            repository.insertLocation(location)
-            showAddLocationDialog.value = false
-            showToast("مکان جدید افزوده شد.")
-        }
-    }
-
-    fun saveLocation(name: String, floor: String, building: String, isStorage: Boolean) {
-        viewModelScope.launch {
-            repository.insertLocation(
-                LocationEntity(
-                    name = name,
-                    floor = floor,
-                    building = building,
-                    isStorage = isStorage
-                )
-            )
-            showAddLocationDialog.value = false
-            showToast("مکان جدید «$name» با موفقیت افزوده شد.")
+            if (location.id == 0L) {
+                repository.saveLocation(location.copy(branchId = branchId))
+                showToast("واحد «${location.name}» اضافه شد.")
+            } else {
+                repository.updateLocation(location.copy(branchId = branchId))
+                showToast("تغییرات واحد «${location.name}» ذخیره شد.")
+            }
+            showAddLocationDialog.value = null
         }
     }
 
     fun deleteLocation(location: LocationEntity) {
         viewModelScope.launch {
             repository.deleteLocation(location)
-            showToast("مکان ${location.name} حذف شد.")
+            showToast("واحد «${location.name}» حذف شد.")
         }
     }
 
-    // Configuration Options
+    fun seedStandardUnitsForActiveBranch() {
+        val branchId = activeBranch.value?.id ?: return
+        viewModelScope.launch {
+            val added = repository.seedStandardLocationsForBranch(branchId)
+            if (added > 0) {
+                showToast("$added واحد استاندارد تأمین اجتماعی اضافه شد.")
+            } else {
+                showToast("کلیه واحدهای استاندارد قبلاً ثبت شده‌اند.")
+            }
+        }
+    }
+
+    // ==================== CONFIG OPTIONS ====================
     fun addConfigOption(category: String, group: String, value: String) {
         viewModelScope.launch {
-            repository.insertOption(
-                ConfigOptionEntity(
-                    category = category,
-                    itemGroup = group,
-                    optionValue = value
-                )
+            val inserted = repository.insertOption(
+                ConfigOptionEntity(category = category, itemGroup = group, optionValue = value)
             )
-            showToast("گزینه جدید اضافه شد.")
+            if (inserted > 0L) {
+                showToast("گزینه «${value.trim()}» اضافه شد.")
+            } else {
+                showToast("این گزینه قبلاً ثبت شده است.")
+            }
+        }
+    }
+
+    fun updateConfigOption(option: ConfigOptionEntity, newValue: String) {
+        viewModelScope.launch {
+            repository.updateOption(option.copy(optionValue = newValue))
+            showToast("گزینه به «${newValue.trim()}» ویرایش شد.")
         }
     }
 
     fun deleteConfigOption(option: ConfigOptionEntity) {
         viewModelScope.launch {
             repository.deleteOption(option)
-            showToast("گزینه حذف شد.")
+            showToast("گزینه «${option.optionValue}» حذف شد.")
+        }
+    }
+
+    fun ensureBrandAndModelOption(assetCategory: String, brand: String, model: String) {
+        viewModelScope.launch {
+            repository.ensureBrandAndModelSaved(assetCategory, brand, model)
+        }
+    }
+
+    fun resetPresetsToDefault(categoryFilter: String? = null) {
+        viewModelScope.launch {
+            repository.resetPresetsToDefault(categoryFilter)
+            showToast(
+                if (categoryFilter == null) "تمامی تعاریف و انتخاب‌های سریع به حالت استاندارد بازگردانده شد."
+                else "لیست انتخاب‌شده به مقادیر استاندارد بازگردانده شد."
+            )
         }
     }
 
     fun getAssetLogs(assetId: Long): Flow<List<AssetTransferLogEntity>> {
-        return repository.getLogsForAsset(assetId)
+        val branchId = activeBranch.value?.id ?: return flowOf(emptyList())
+        return repository.getLogsForAsset(branchId, assetId)
     }
 
-    fun getEmployeeAssets(employeeId: Long): Flow<List<AssetEntity>> {
-        return repository.getAssetsByEmployee(employeeId)
+    fun getAssetTickets(assetId: Long): Flow<List<MaintenanceTicketEntity>> {
+        val branchId = activeBranch.value?.id ?: return flowOf(emptyList())
+        return repository.getTicketsForAsset(branchId, assetId)
     }
 
-    // Export Excel
+    fun getAssetMaintenanceLogs(assetId: Long): Flow<List<MaintenanceLogs>> {
+        val branchId = activeBranch.value?.id ?: return flowOf(emptyList())
+        return repository.getMaintenanceLogsForAsset(branchId, assetId)
+    }
+
+    fun getTicketMaintenanceLogs(ticketId: Long): Flow<List<MaintenanceLogs>> {
+        val branchId = activeBranch.value?.id ?: return flowOf(emptyList())
+        return repository.getMaintenanceLogsForTicket(branchId, ticketId)
+    }
+
+    fun addMaintenanceLog(
+        asset: Assets?,
+        actionTitle: String,
+        partsUsed: String = "",
+        costAmount: Long = 0L,
+        notes: String = "",
+        ticketId: Long? = null,
+        ticketNumber: String = ""
+    ) {
+        val branch = activeBranch.value ?: return
+        viewModelScope.launch {
+            repository.insertMaintenanceLog(
+                MaintenanceLogs(
+                    branchId = branch.id,
+                    assetId = asset?.id ?: 0L,
+                    assetCode = asset?.assetCode.orEmpty(),
+                    ticketId = ticketId,
+                    ticketNumber = ticketNumber,
+                    actionTitle = actionTitle.trim(),
+                    statusSnapshot = asset?.status.orEmpty(),
+                    technicianName = branch.itOfficerName.ifBlank { "مسئول فناوری اطلاعات" },
+                    partsUsed = partsUsed.trim(),
+                    costAmount = costAmount,
+                    notes = notes.trim()
+                )
+            )
+            showToast("گزارش سرویس و نگهداری ثبت شد.")
+        }
+    }
+
+    fun deleteMaintenanceLog(log: MaintenanceLogs) {
+        viewModelScope.launch {
+            repository.deleteMaintenanceLog(log)
+            showToast("لاگ تعمیراتی حذف شد.")
+        }
+    }
+
+    // ==================== EXPORTS & BACKUP ====================
     fun exportAllAssetsToExcel() {
-        val file = ExcelExportHelper.exportAssetsToExcel(getApplication(), allAssets.value)
+        val branch = activeBranch.value
+        val file = ExcelExportHelper.exportAssetsToExcel(getApplication(), branch, allAssets.value)
         if (file != null) {
-            ExcelExportHelper.shareExportedFile(getApplication(), file, "فهرست اموال و دارایی‌های شعبه")
+            ExcelExportHelper.shareExportedFile(getApplication(), file, "فهرست اموال ${branch?.branchName ?: ""}")
+        } else {
+            showToast("خطا در ایجاد فایل اکسل")
+        }
+    }
+
+    fun exportAssetsSubsetToExcel(subset: List<AssetEntity>, title: String) {
+        val branch = activeBranch.value
+        val file = ExcelExportHelper.exportAssetsToExcel(getApplication(), branch, subset, title)
+        if (file != null) {
+            ExcelExportHelper.shareExportedFile(getApplication(), file, "$title - ${branch?.branchName ?: ""}")
         } else {
             showToast("خطا در ایجاد فایل خروجی")
         }
     }
 
     fun exportEmployeeAssets(employee: EmployeeEntity) {
-        viewModelScope.launch {
-            val assets = allAssets.value.filter { it.currentEmployeeId == employee.id }
-            val file = ExcelExportHelper.exportEmployeeAssetsToExcel(getApplication(), employee, assets)
-            if (file != null) {
-                ExcelExportHelper.shareExportedFile(getApplication(), file, "صورتجلسه اموال ${employee.fullName}")
-            } else {
-                showToast("خطا در صدور صورتجلسه")
-            }
+        val branch = activeBranch.value
+        val assets = allAssets.value.filter { it.currentEmployeeId == employee.id }
+        val file = ExcelExportHelper.exportEmployeeAssetsToExcel(getApplication(), branch, employee, assets)
+        if (file != null) {
+            ExcelExportHelper.shareExportedFile(getApplication(), file, "صورتجلسه تحویل ${employee.fullName}")
+        } else {
+            showToast("خطا در صدور صورتجلسه")
         }
     }
 
     fun exportMaintenanceLog() {
-        val file = ExcelExportHelper.exportMaintenanceLogToExcel(getApplication(), allTickets.value)
+        val branch = activeBranch.value
+        val file = ExcelExportHelper.exportMaintenanceLogToExcel(getApplication(), branch, allTickets.value)
         if (file != null) {
-            ExcelExportHelper.shareExportedFile(getApplication(), file, "گزارش تعمیرات و سرویس‌های شعبه")
+            ExcelExportHelper.shareExportedFile(getApplication(), file, "گزارش تعمیرات ${branch?.branchName ?: ""}")
         } else {
             showToast("خطا در ایجاد گزارش تعمیرات")
         }
     }
 
-    fun clearDatabaseForCommercial() {
-        viewModelScope.launch {
-            repository.clearAllCommercialData()
-            _selectedNode.value = null
-            showToast("پایگاه داده جهت نصب تجاری کاملاً پاکسازی شد.")
+    fun exportNetworkMap() {
+        val branch = activeBranch.value
+        val file = ExcelExportHelper.exportNetworkNodesToExcel(getApplication(), branch, allBranchNodes.value)
+        if (file != null) {
+            ExcelExportHelper.shareExportedFile(getApplication(), file, "نقشه شبکه ${branch?.branchName ?: ""}")
+        } else {
+            showToast("خطا در ایجاد نقشه شبکه")
         }
     }
 
-    fun resetToCommercialDefaults() {
+    fun exportConsumablesReport() {
+        val branch = activeBranch.value
+        val file = ExcelExportHelper.exportConsumablesToExcel(getApplication(), branch, allConsumables.value)
+        if (file != null) {
+            ExcelExportHelper.shareExportedFile(getApplication(), file, "گزارش قطعات مصرفی ${branch?.branchName ?: ""}")
+        } else {
+            showToast("خطا در ایجاد گزارش قطعات مصرفی")
+        }
+    }
+
+    fun exportBranchBackupToUri(uri: Uri) {
+        val branchId = activeBranch.value?.id ?: return
         viewModelScope.launch {
-            repository.resetToCommercialDefaults()
+            try {
+                val payload = repository.getBranchSnapshot(branchId) ?: return@launch
+                val json = BranchBackupHelper.toJsonString(payload)
+                withContext(Dispatchers.IO) {
+                    getApplication<Application>().contentResolver.openOutputStream(uri)?.use { os ->
+                        os.write(json.toByteArray(Charsets.UTF_8))
+                    }
+                }
+                showToast("فایل پشتیبان شعبه با موفقیت ذخیره شد.")
+            } catch (e: Exception) {
+                showToast("خطا در ذخیره فایل پشتیبان: ${e.localizedMessage}")
+            }
+        }
+    }
+
+    fun importBranchBackupFromUri(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val json = withContext(Dispatchers.IO) {
+                    getApplication<Application>().contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                        it.readText()
+                    } ?: ""
+                }
+                if (json.isBlank()) {
+                    showToast("فایل انتخاب‌شده خالی است.")
+                    return@launch
+                }
+                val payload = BranchBackupHelper.fromJsonString(json)
+                val newId = repository.importBranchSnapshot(payload)
+                setActiveBranchId(newId)
+                showToast("شعبه «${payload.branch.branchName}» با موفقیت بازیابی شد.")
+            } catch (e: Exception) {
+                showToast("فایل پشتیبان نامعتبر است.")
+            }
+        }
+    }
+
+    fun clearActiveBranchData() {
+        val branch = activeBranch.value ?: return
+        viewModelScope.launch {
+            repository.clearBranchData(branch.id)
             _selectedNode.value = null
-            showToast("پایگاه داده با موفقیت به حالت اولیه خام تجاری بازنشانی شد.")
+            showToast("کلیه داده‌های عملیاتی ${branch.branchName} پاکسازی شد.")
+        }
+    }
+
+    // ==================== BIDIRECTIONAL USB SYNC (ANDROID <-> WINDOWS) ====================
+    private val _usbSyncRunning = MutableStateFlow(false)
+    val usbSyncRunning: StateFlow<Boolean> = _usbSyncRunning.asStateFlow()
+
+    private val _usbSyncPin = MutableStateFlow("")
+    val usbSyncPin: StateFlow<String> = _usbSyncPin.asStateFlow()
+
+    private val _usbSyncStatus = MutableStateFlow("آماده اتصال با کابل USB به نسخه ویندوز")
+    val usbSyncStatus: StateFlow<String> = _usbSyncStatus.asStateFlow()
+
+    private val _usbSyncPolicy = MutableStateFlow(UsbSyncConflictPolicy.SMART_MERGE)
+    val usbSyncPolicy: StateFlow<UsbSyncConflictPolicy> = _usbSyncPolicy.asStateFlow()
+
+    private val _lastSyncReport = MutableStateFlow<UsbSyncReport?>(null)
+    val lastSyncReport: StateFlow<UsbSyncReport?> = _lastSyncReport.asStateFlow()
+
+    private var usbSyncServer: UsbSyncServer? = null
+
+    fun setUsbSyncPolicy(policy: UsbSyncConflictPolicy) {
+        _usbSyncPolicy.value = policy
+    }
+
+    private suspend fun buildFullSyncPackageJson(): String {
+        val branches = repository.getAllBranchesSnapshot()
+        val options = repository.getAllOptionsOnce()
+        val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "Android Device" }
+        return BranchBackupHelper.toSyncPackageJson(
+            branches = branches,
+            configOptions = options,
+            deviceName = deviceName,
+            platform = "android"
+        )
+    }
+
+    private suspend fun mergeIncomingSyncJson(
+        jsonStr: String,
+        policy: UsbSyncConflictPolicy
+    ): UsbSyncReport {
+        val pkg = BranchBackupHelper.fromSyncPackageJson(jsonStr)
+        val preferIncoming = when (policy) {
+            UsbSyncConflictPolicy.PREFER_WINDOWS -> true
+            UsbSyncConflictPolicy.PREFER_ANDROID -> false
+            UsbSyncConflictPolicy.SMART_MERGE -> false
+        }
+
+        var branchesAdded = 0
+        var assetsAdded = 0
+        var assetsUpdated = 0
+        var employeesAdded = 0
+        var employeesUpdated = 0
+        var locationsAdded = 0
+        var nodesAdded = 0
+        var nodesUpdated = 0
+        var ticketsAdded = 0
+        var ticketsUpdated = 0
+        var consumablesAdded = 0
+        var firstTargetBranchId: Long? = null
+
+        pkg.branches.forEach { branchPayload ->
+            val stats = repository.mergeBranchPayload(
+                incoming = branchPayload,
+                preferIncomingOnConflict = preferIncoming
+            )
+            if (firstTargetBranchId == null) firstTargetBranchId = stats.targetBranchId
+            branchesAdded += stats.branchAdded
+            assetsAdded += stats.assetsAdded
+            assetsUpdated += stats.assetsUpdated
+            employeesAdded += stats.employeesAdded
+            employeesUpdated += stats.employeesUpdated
+            locationsAdded += stats.locationsAdded
+            nodesAdded += stats.nodesAdded
+            nodesUpdated += stats.nodesUpdated
+            ticketsAdded += stats.ticketsAdded
+            ticketsUpdated += stats.ticketsUpdated
+            consumablesAdded += stats.consumablesAdded
+        }
+
+        var optionsAdded = 0
+        pkg.configOptions.forEach { opt ->
+            val inserted = repository.insertOption(opt)
+            if (inserted > 0L) optionsAdded++
+        }
+
+        if (_activeBranchId.value == null && firstTargetBranchId != null) {
+            setActiveBranchId(firstTargetBranchId)
+        }
+
+        val report = UsbSyncReport(
+            timestamp = System.currentTimeMillis(),
+            sourceDevice = pkg.deviceName.ifBlank { "نسخه ویندوز" },
+            branchesProcessed = pkg.branches.size,
+            branchesAdded = branchesAdded,
+            assetsAdded = assetsAdded,
+            assetsUpdated = assetsUpdated,
+            employeesAdded = employeesAdded,
+            employeesUpdated = employeesUpdated,
+            locationsAdded = locationsAdded,
+            nodesAdded = nodesAdded,
+            nodesUpdated = nodesUpdated,
+            ticketsAdded = ticketsAdded,
+            ticketsUpdated = ticketsUpdated,
+            consumablesAdded = consumablesAdded,
+            optionsAdded = optionsAdded
+        )
+        _lastSyncReport.value = report
+        return report
+    }
+
+    fun startUsbSyncServer() {
+        if (_usbSyncRunning.value) return
+        val server = UsbSyncServer(
+            port = UsbSyncServer.DEFAULT_PORT,
+            onPingInfo = {
+                val branches = repository.getAllBranchesOnce()
+                val active = activeBranch.value
+                JSONObject().apply {
+                    put("branchCount", branches.size)
+                    put("activeBranchName", active?.branchName.orEmpty())
+                    put("activeBranchCode", active?.branchCode.orEmpty())
+                    put("assetCount", totalAssetCount.value)
+                    put("employeeCount", allEmployees.value.size)
+                }
+            },
+            onExportPackage = { buildFullSyncPackageJson() },
+            onMergePackage = { body, reqPolicy ->
+                val effectivePolicy = if (reqPolicy == UsbSyncConflictPolicy.SMART_MERGE) _usbSyncPolicy.value else reqPolicy
+                val report = mergeIncomingSyncJson(body, effectivePolicy)
+                val mergedOut = buildFullSyncPackageJson()
+                report to mergedOut
+            },
+            onStatusUpdate = { status ->
+                _usbSyncStatus.value = status
+            }
+        )
+        val started = server.start(viewModelScope)
+        if (started) {
+            usbSyncServer = server
+            _usbSyncPin.value = server.sessionPin
+            _usbSyncRunning.value = true
+            showToast("پل همگام‌سازی USB روی پورت ${UsbSyncServer.DEFAULT_PORT} فعال شد.")
+        } else {
+            _usbSyncRunning.value = false
+            showToast("امکان راه‌اندازی پل همگام‌سازی USB وجود نداشت.")
+        }
+    }
+
+    fun stopUsbSyncServer() {
+        usbSyncServer?.stop()
+        usbSyncServer = null
+        _usbSyncRunning.value = false
+        _usbSyncPin.value = ""
+    }
+
+    fun exportUsbSyncPackageToUri(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val json = withContext(Dispatchers.IO) { buildFullSyncPackageJson() }
+                withContext(Dispatchers.IO) {
+                    getApplication<Application>().contentResolver.openOutputStream(uri)?.use { os ->
+                        os.write(json.toByteArray(Charsets.UTF_8))
+                    }
+                }
+                _usbSyncStatus.value = "بسته همگام‌سازی با موفقیت برای انتقال با کابل USB ذخیره شد"
+                showToast("بسته همگام‌سازی USB ذخیره شد. اکنون فایل را در نسخه ویندوز باز کنید.")
+            } catch (e: Exception) {
+                showToast("خطا در ذخیره بسته همگام‌سازی: ${e.localizedMessage}")
+            }
+        }
+    }
+
+    fun importAndMergeUsbSyncFromUri(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val json = withContext(Dispatchers.IO) {
+                    getApplication<Application>().contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                        it.readText()
+                    } ?: ""
+                }
+                if (json.isBlank()) {
+                    showToast("فایل همگام‌سازی انتخاب‌شده خالی است.")
+                    return@launch
+                }
+                val report = withContext(Dispatchers.IO) {
+                    mergeIncomingSyncJson(json, _usbSyncPolicy.value)
+                }
+                _usbSyncStatus.value = "ادغام هوشمند با بسته ویندوز تکمیل شد"
+                showToast(
+                    "همگام‌سازی انجام شد | اموال جدید: ${report.assetsAdded} | بروزرسانی: ${report.assetsUpdated}"
+                )
+            } catch (e: Exception) {
+                showToast("فایل همگام‌سازی نامعتبر است.")
+            }
+        }
+    }
+
+    override fun onCleared() {
+        usbSyncServer?.stop()
+        super.onCleared()
+    }
+
+    fun resetEntireAppForCommercialDelivery() {
+        viewModelScope.launch {
+            repository.resetEntireApp()
+            setActiveBranchId(null)
+            _currentTab.value = ScreenTab.Dashboard
+            showToast("سامانه به حالت خام تجاری بازنشانی شد.")
         }
     }
 }

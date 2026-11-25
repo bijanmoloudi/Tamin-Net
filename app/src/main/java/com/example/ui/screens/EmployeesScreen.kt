@@ -1,16 +1,21 @@
 package com.example.ui.screens
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,374 +24,451 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.data.local.entities.AssetEntity
 import com.example.data.local.entities.EmployeeEntity
-import com.example.ui.theme.BrandTealSecondary
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.components.ConfirmActionDialog
+import com.example.ui.theme.*
 import com.example.utils.DateUtils
 import com.example.viewmodel.AppViewModel
-import com.example.viewmodel.ScreenTab
 
 @Composable
 fun EmployeesScreen(
     viewModel: AppViewModel,
-    modifier: Modifier = Modifier
+    isTablet: Boolean = false
 ) {
-    BackHandler {
-        viewModel.navigateTo(ScreenTab.MoreMenu)
-    }
-
-    val employees by viewModel.allEmployees.collectAsState()
+    val activeBranch by viewModel.activeBranch.collectAsState()
+    val allEmployees by viewModel.allEmployees.collectAsState()
     val allAssets by viewModel.allAssets.collectAsState()
+    val allLocations by viewModel.allLocations.collectAsState()
 
     var searchQuery by remember { mutableStateOf("") }
-    var expandedEmployeeId by remember { mutableStateOf<Long?>(null) }
+    var employeeToDelete by remember { mutableStateOf<EmployeeEntity?>(null) }
 
-    val filteredEmployees = remember(employees, searchQuery) {
-        if (searchQuery.isBlank()) employees else {
-            employees.filter {
-                it.fullName.contains(searchQuery, ignoreCase = true) ||
-                        it.personnelNumber.contains(searchQuery) ||
-                        it.nationalCode.contains(searchQuery) ||
-                        it.defaultLocation.contains(searchQuery)
-            }
+    // #24: Bulk Import Employees from Excel (CSV / XLS)
+    val importExcelLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importEmployeesFromExcelUri(uri)
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        LazyColumn(
+    val filteredEmployees = remember(allEmployees, searchQuery) {
+        val q = DateUtils.toEnglishDigits(searchQuery).trim()
+        if (q.isEmpty()) allEmployees
+        else allEmployees.filter {
+            it.fullName.contains(q, ignoreCase = true) ||
+                DateUtils.toEnglishDigits(it.personnelNumber).contains(q, ignoreCase = true) ||
+                DateUtils.toEnglishDigits(it.nationalCode).contains(q, ignoreCase = true) ||
+                DateUtils.toEnglishDigits(it.phoneNumber).contains(q, ignoreCase = true) ||
+                it.defaultLocation.contains(q, ignoreCase = true) ||
+                it.roleTitle.contains(q, ignoreCase = true) ||
+                DateUtils.toEnglishDigits(it.extensionNumber).contains(q, ignoreCase = true)
+        }
+    }
+
+    val assetsByEmployee = remember(allAssets) {
+        allAssets.filter { it.currentEmployeeId != null }.groupBy { it.currentEmployeeId!! }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = {
+                    val defaultLoc = allLocations.firstOrNull { !it.isStorage }?.name ?: "اداری و دبیرخانه"
+                    viewModel.showAddEmployeeDialog.value = EmployeeEntity(
+                        branchId = activeBranch?.id ?: 0L,
+                        fullName = "",
+                        personnelNumber = "",
+                        defaultLocation = defaultLoc
+                    )
+                },
+                icon = { Icon(Icons.Rounded.PersonAdd, contentDescription = "افزودن همکار") },
+                text = { Text("ثبت همکار") },
+                containerColor = BrandNavyPrimary,
+                contentColor = Color.White,
+                modifier = Modifier.testTag("fab_add_employee")
+            )
+        }
+    ) { innerPadding ->
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(top = 16.dp, bottom = 100.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(innerPadding)
+                .testTag("employees_screen")
         ) {
-            // Search & Add Bar
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = if (isTablet) 24.dp else 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "پرسنل ${activeBranch?.branchName ?: ""} | ${DateUtils.formatNumber(allEmployees.size)} نفر",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "ثبت دستی یا ورود گروهی از فایل اکسل",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    // Bulk Excel Import & Template Strip (#24)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                importExcelLauncher.launch(
+                                    arrayOf(
+                                        "text/csv",
+                                        "text/comma-separated-values",
+                                        "text/plain",
+                                        "application/vnd.ms-excel",
+                                        "application/xml",
+                                        "text/xml",
+                                        "*/*"
+                                    )
+                                )
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = BrandTealSecondary),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .weight(1.25f)
+                                .heightIn(min = 44.dp)
+                                .testTag("import_employees_excel_btn")
+                        ) {
+                            Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("ورود گروهی از اکسل", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.exportEmployeeImportTemplate() },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .weight(0.95f)
+                                .heightIn(min = 44.dp)
+                                .testTag("download_employees_template_btn")
+                        ) {
+                            Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("فایل نمونه", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = {
-                            Text(
-                                text = "جستجوی نام، کد پرسنلی یا کد ملی...",
-                                fontSize = 12.sp
-                            )
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("جستجو نام، کد پرسنلی، کد ملی، موبایل، واحد...", style = MaterialTheme.typography.bodySmall) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "پاک کردن")
+                                }
+                            }
                         },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        shape = RoundedCornerShape(16.dp),
                         singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest
-                        ),
-                        modifier = Modifier.weight(1f)
+                        shape = RoundedCornerShape(14.dp)
                     )
-
-                    Button(
-                        onClick = {
-                            viewModel.showAddEmployeeDialog.value = EmployeeEntity(
-                                fullName = "",
-                                personnelNumber = "",
-                                nationalCode = "",
-                                defaultLocation = "اداری"
-                            )
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                        shape = RoundedCornerShape(14.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                        modifier = Modifier.testTag("add_employee_btn")
-                    ) {
-                        Icon(imageVector = Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(text = "کارمند جدید", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
                 }
             }
 
-            // Summary Info
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+            if (filteredEmployees.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "${DateUtils.formatNumber(filteredEmployees.size)} کارمند تعریف‌شده در سیستم",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "برای مشاهده اموال کلیک کنید",
-                        fontSize = 11.sp,
-                        color = BrandTealSecondary
-                    )
-                }
-            }
-
-            // Employees List
-            items(filteredEmployees, key = { it.id }) { emp ->
-                val assignedAssets = allAssets.filter { it.currentEmployeeId == emp.id }
-                val isExpanded = expandedEmployeeId == emp.id
-
-                EmployeeCard(
-                    employee = emp,
-                    assignedAssets = assignedAssets,
-                    isExpanded = isExpanded,
-                    onToggleExpand = {
-                        expandedEmployeeId = if (isExpanded) null else emp.id
-                    },
-                    onExportReport = {
-                        viewModel.exportEmployeeAssets(emp)
-                    },
-                    onEditEmployee = {
-                        viewModel.showAddEmployeeDialog.value = emp
-                    },
-                    onDeleteEmployee = {
-                        viewModel.deleteEmployee(emp)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Groups,
+                            contentDescription = null,
+                            tint = LightOutline,
+                            modifier = Modifier.size(56.dp)
+                        )
+                        Text(
+                            text = if (allEmployees.isEmpty()) "هنوز پرسنلی برای این شعبه ثبت نشده است" else "همکاری با این مشخصات یافت نشد",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "برای ثبت سریع ۲۰۰ همکار، می‌توانید فایل نمونه اکسل را دریافت کرده و لیست پرسنل (نام، کد پرسنلی، کد ملی، موبایل) را یکجا وارد کنید.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LightOnSurfaceVariant
+                        )
                     }
-                )
+                }
+            } else if (isTablet) {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 350.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 88.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    items(filteredEmployees, key = { it.id }) { emp ->
+                        EmployeeItemCard(
+                            employee = emp,
+                            assignedAssets = assetsByEmployee[emp.id].orEmpty(),
+                            onEdit = { viewModel.showAddEmployeeDialog.value = emp },
+                            onDelete = { employeeToDelete = emp },
+                            onExportReceipt = { viewModel.exportEmployeeAssets(emp) },
+                            onAssignNewAsset = {
+                                viewModel.showAddEditAssetDialog.value = viewModel.createEmptyAssetDraft().copy(
+                                    status = "فعال - تحویل",
+                                    currentEmployeeId = emp.id,
+                                    currentEmployeeName = emp.fullName,
+                                    currentLocationName = emp.defaultLocation
+                                )
+                            },
+                            onOpenAsset = { asset -> viewModel.showAssetDetailDialog.value = asset }
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 88.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(filteredEmployees, key = { it.id }) { emp ->
+                        EmployeeItemCard(
+                            employee = emp,
+                            assignedAssets = assetsByEmployee[emp.id].orEmpty(),
+                            onEdit = { viewModel.showAddEmployeeDialog.value = emp },
+                            onDelete = { employeeToDelete = emp },
+                            onExportReceipt = { viewModel.exportEmployeeAssets(emp) },
+                            onAssignNewAsset = {
+                                viewModel.showAddEditAssetDialog.value = viewModel.createEmptyAssetDraft().copy(
+                                    status = "فعال - تحویل",
+                                    currentEmployeeId = emp.id,
+                                    currentEmployeeName = emp.fullName,
+                                    currentLocationName = emp.defaultLocation
+                                )
+                            },
+                            onOpenAsset = { asset -> viewModel.showAssetDetailDialog.value = asset }
+                        )
+                    }
+                }
             }
         }
+    }
+
+    employeeToDelete?.let { emp ->
+        ConfirmActionDialog(
+            title = "حذف همکار از شعبه",
+            message = "آیا از حذف «${emp.fullName}» اطمینان دارید؟ تجهیزات در اختیار این همکار به صورت خودکار به وضعیت «موجود در انبار» برگردانده می‌شوند.",
+            confirmText = "بله، حذف همکار",
+            isDestructive = true,
+            onConfirm = { viewModel.deleteEmployee(emp) },
+            onDismiss = { employeeToDelete = null }
+        )
     }
 }
 
 @Composable
-fun EmployeeCard(
+private fun EmployeeItemCard(
     employee: EmployeeEntity,
     assignedAssets: List<AssetEntity>,
-    isExpanded: Boolean,
-    onToggleExpand: () -> Unit,
-    onExportReport: () -> Unit,
-    onEditEmployee: () -> Unit,
-    onDeleteEmployee: () -> Unit
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onExportReceipt: () -> Unit,
+    onAssignNewAsset: () -> Unit,
+    onOpenAsset: (AssetEntity) -> Unit
 ) {
+    var expanded by remember { mutableStateOf(false) }
+
     Card(
-        colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color.White),
-        shape = RoundedCornerShape(20.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.5.dp, pressedElevation = 6.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, com.example.ui.theme.CardBorderStroke),
-        modifier = Modifier.fillMaxWidth().testTag("employee_card_${employee.personnelNumber}")
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable { expanded = !expanded },
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Header Row
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onToggleExpand() },
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Person,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
+                    Text(
+                        text = employee.fullName.take(1).ifBlank { "ه" },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
 
-                    Column {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = employee.fullName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = buildList {
+                            if (employee.roleTitle.isNotBlank()) add(employee.roleTitle)
+                            if (employee.defaultLocation.isNotBlank()) add(employee.defaultLocation)
+                            if (employee.extensionNumber.isNotBlank()) add("داخلی ${DateUtils.toPersianDigits(employee.extensionNumber)}")
+                        }.joinToString(" | "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val idMeta = buildList {
+                        if (employee.personnelNumber.isNotBlank()) add("کد پرسنلی: ${DateUtils.toPersianDigits(employee.personnelNumber)}")
+                        if (employee.nationalCode.isNotBlank()) add("کد ملی: ${DateUtils.toPersianDigits(employee.nationalCode)}")
+                        if (employee.phoneNumber.isNotBlank()) add(DateUtils.toPersianDigits(employee.phoneNumber))
+                    }.joinToString(" | ")
+                    if (idMeta.isNotBlank()) {
                         Text(
-                            text = employee.fullName,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "${employee.roleTitle} • واحد ${employee.defaultLocation}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = idMeta,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
                 Surface(
-                    color = if (assignedAssets.isNotEmpty()) BrandTealSecondary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceContainer,
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (assignedAssets.isNotEmpty()) StatusSuccess.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = "${DateUtils.formatNumber(assignedAssets.size)} قلم اموال",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (assignedAssets.isNotEmpty()) BrandTealSecondary else MaterialTheme.colorScheme.outline
-                        )
-                        Icon(
-                            imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = null,
-                            tint = if (assignedAssets.isNotEmpty()) BrandTealSecondary else MaterialTheme.colorScheme.outline,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    Text(
+                        text = "${DateUtils.formatNumber(assignedAssets.size)} تجهیز",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (assignedAssets.isNotEmpty()) StatusSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
                 }
             }
 
-            // Identification details (Personnel No & National Code)
-            Surface(
-                color = androidx.compose.ui.graphics.Color(0xFFF8FAFC),
-                shape = RoundedCornerShape(10.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0xFFE2E8F0))
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(text = "کد پرسنلی:", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
-                        Text(
-                            text = DateUtils.toPersianDigits(employee.personnelNumber),
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(text = "کد ملی:", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
-                        Text(
-                            text = DateUtils.toPersianDigits(employee.nationalCode),
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
-
-            // Expanded Section: List of Assigned Electronic Assets
-            AnimatedVisibility(visible = isExpanded) {
+            AnimatedVisibility(visible = expanded && assignedAssets.isNotEmpty()) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "تجهیزات الکترونیکی تحویل‌شده به ${employee.fullName}:",
-                        style = MaterialTheme.typography.titleSmall,
+                        text = "اموال در اختیار:",
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
-
-                    if (assignedAssets.isEmpty()) {
-                        Text(
-                            text = "در حال حاضر هیچ تجهیزاتی به این کارمند تحویل داده نشده است.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.outline,
-                            modifier = Modifier.padding(vertical = 6.dp)
-                        )
-                    } else {
-                        assignedAssets.forEach { asset ->
-                            Surface(
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(10.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "${asset.category}: ${asset.brand} ${asset.model}",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        val specs = "${asset.cpuType} ${asset.cpuSeries} ${asset.ramSize} ${asset.screenSize}".trim()
-                                        if (specs.isNotBlank()) {
-                                            Text(text = specs, fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
-                                        }
-                                        if (asset.networkNode.isNotBlank() || asset.ipBranch1.isNotBlank()) {
-                                            Text(
-                                                text = "نود شبکه: ${asset.networkNode} | IP: ${asset.ipBranch1}",
-                                                fontFamily = JetBrainsMonoFontFamily,
-                                                fontSize = 10.sp,
-                                                color = BrandTealSecondary
-                                            )
-                                        }
-                                    }
-
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.surfaceContainer,
-                                        shape = RoundedCornerShape(6.dp)
-                                    ) {
-                                        Text(
-                                            text = asset.assetCode,
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
-                            }
+                    assignedAssets.forEach { asset ->
+                        val titleStr = if (asset.category == "کامپیوتر" && asset.computerType == "کیس") {
+                            "کیس ${asset.caseName.ifBlank { asset.cpuType }}".trim()
+                        } else {
+                            "${asset.category} ${asset.brand} ${asset.model}".trim()
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onOpenAsset(asset) }
+                                .padding(vertical = 4.dp, horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = titleStr,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = buildString {
+                                    append(asset.assetCode)
+                                    if (asset.ipAddress.isNotBlank()) append(" (${asset.ipAddress})")
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                color = BrandTealSecondary
+                            )
                         }
                     }
+                }
+            }
 
-                    // Action buttons: Export Delivery Receipt & Edit Employee
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = onAssignNewAsset,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                     ) {
-                        Button(
-                            onClick = onExportReport,
-                            enabled = assignedAssets.isNotEmpty(),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(imageVector = Icons.Default.TableView, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(text = "صورتجلسه اکسل", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
+                        Icon(Icons.Rounded.AddBox, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("تخصیص تجهیز", style = MaterialTheme.typography.labelMedium)
+                    }
+                    TextButton(
+                        onClick = onExportReceipt,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        colors = ButtonDefaults.textButtonColors(contentColor = BrandTealSecondary)
+                    ) {
+                        Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("صورتجلسه اکسل", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
 
-                        OutlinedButton(
-                            onClick = onEditEmployee,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(imageVector = Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(text = "ویرایش مشخصات", fontSize = 11.sp)
-                        }
+                Row {
+                    IconButton(onClick = onEdit, modifier = Modifier.size(38.dp)) {
+                        Icon(Icons.Rounded.Edit, contentDescription = "ویرایش همکار", tint = BrandNavyPrimary, modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(onClick = onDelete, modifier = Modifier.size(38.dp)) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "حذف همکار", tint = StatusError, modifier = Modifier.size(18.dp))
                     }
                 }
             }

@@ -1,131 +1,481 @@
 package com.example.ui.dialogs
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import com.example.data.local.entities.NetworkNodeEntity
-import com.example.ui.theme.JetBrainsMonoFontFamily
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.local.entities.AssetEntity
+import com.example.data.local.entities.NetworkNodes
+import com.example.ui.components.BranchIpLastOctetInput
+import com.example.ui.components.ModernRtlDialog
+import com.example.ui.components.SearchableEmployeePicker
+import com.example.ui.theme.*
+import com.example.utils.BranchPresets
+import com.example.utils.DateUtils
 import com.example.viewmodel.AppViewModel
 
+/**
+ * Zero-retyping Patch Panel Node configuration dialog.
+ * - Uses ModernRtlDialog (#4, #20).
+ * - Uses SearchableEmployeePicker for 200+ staff (#12).
+ * - Uses BranchIpLastOctetInput (#16).
+ * - Removed VLAN & Switch Port completely (#22).
+ * - Uses dynamic user-editable Racks from ConfigOptionEntity (#23).
+ * - Uses " | " separator instead of bullet dots (#5).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditNodeDialog(
-    node: NetworkNodeEntity,
+    node: NetworkNodes,
     viewModel: AppViewModel,
     onDismiss: () -> Unit
 ) {
-    var device by remember { mutableStateOf(node.connectedDeviceTitle) }
-    var ip by remember { mutableStateOf(node.ipAddress) }
-    var userLoc by remember { mutableStateOf(node.locationOrUser) }
+    val activeBranch by viewModel.activeBranch.collectAsStateWithLifecycle()
+    val allAssets by viewModel.allAssets.collectAsStateWithLifecycle()
+    val allEmployees by viewModel.allEmployees.collectAsStateWithLifecycle()
+    val allLocations by viewModel.allLocations.collectAsStateWithLifecycle()
+    val allOptions by viewModel.allOptions.collectAsStateWithLifecycle()
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth(0.92f)
+    val rackOptions = remember(allOptions) {
+        val dbRacks = allOptions
+            .filter { it.category == BranchPresets.OPT_RACK }
+            .map { it.optionValue }
+            .distinct()
+        if (dbRacks.isNotEmpty()) dbRacks else BranchPresets.commonRacks
+    }
+
+    var selectedAssetId by remember { mutableStateOf(node.connectedAssetId) }
+    val selectedAsset = remember(selectedAssetId, allAssets) {
+        allAssets.find { it.id == selectedAssetId }
+    }
+
+    var selectedEmployeeId by remember {
+        mutableStateOf(
+            allAssets.find { it.id == node.connectedAssetId }?.currentEmployeeId
+                ?: allEmployees.find { node.locationOrUser.contains(it.fullName) }?.id
+        )
+    }
+    val selectedEmployee = remember(selectedEmployeeId, allEmployees) {
+        allEmployees.find { it.id == selectedEmployeeId }
+    }
+
+    var selectedLocationName by remember {
+        mutableStateOf(
+            allAssets.find { it.id == node.connectedAssetId }?.currentLocationName
+                ?: allLocations.find { node.locationOrUser.contains(it.name) }?.name
+                ?: ""
+        )
+    }
+
+    var assetMenuExpanded by remember { mutableStateOf(false) }
+    var locationMenuExpanded by remember { mutableStateOf(false) }
+    var assetFilterQuery by remember { mutableStateOf("") }
+
+    var ipAddress by remember { mutableStateOf(node.ipAddress) }
+    var rackLocation by remember {
+        mutableStateOf(node.rackLocation.ifBlank { rackOptions.firstOrNull() ?: "رک سوئیچ‌ها" })
+    }
+
+    val filteredAssets = remember(allAssets, assetFilterQuery) {
+        val q = DateUtils.toEnglishDigits(assetFilterQuery).trim()
+        if (q.isEmpty()) allAssets
+        else allAssets.filter {
+            it.assetCode.contains(q, ignoreCase = true) ||
+                it.brand.contains(q, ignoreCase = true) ||
+                it.model.contains(q, ignoreCase = true) ||
+                it.caseName.contains(q, ignoreCase = true) ||
+                it.category.contains(q, ignoreCase = true) ||
+                it.currentEmployeeName.contains(q, ignoreCase = true)
+        }
+    }
+
+    fun formatAssetLabel(asset: AssetEntity): String {
+        val mainTitle = if (asset.category == "کامپیوتر" && asset.computerType == "کیس") {
+            "کیس ${asset.caseName.ifBlank { asset.cpuType }}".trim()
+        } else {
+            "${asset.category} ${asset.brand} ${asset.model}".trim()
+        }
+        return "${asset.assetCode} | $mainTitle"
+    }
+
+    ModernRtlDialog(onDismissRequest = onDismiss) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .widthIn(max = 560.dp)
+                .fillMaxHeight(0.9f)
+                .testTag("edit_node_dialog"),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White)
         ) {
-            Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = "ویرایش مشخصات نود ${node.nodeCode}",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "پورت ${node.portNumber} - پچ‌پنل ${node.patchPanel}",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.outline
-                        )
-                    }
-
-                    IconButton(onClick = onDismiss) {
-                        Icon(imageVector = Icons.Default.Close, contentDescription = "بستن")
-                    }
-                }
-
-                Divider(color = MaterialTheme.colorScheme.surfaceContainer)
-
-                OutlinedTextField(
-                    value = device,
-                    onValueChange = { device = it },
-                    label = { Text("عنوان دستگاه متصل (کیس، پرینتر...)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = ip,
-                    onValueChange = { ip = it },
-                    label = { Text("آدرس IP استاتیک (مثلاً 172.31.11.24)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = userLoc,
-                    onValueChange = { userLoc = it },
-                    label = { Text("نام کاربر و اتاق / باجه") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
+            Column(modifier = Modifier.fillMaxSize()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .background(BrandNavyPrimary)
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(
-                        onClick = {
-                            viewModel.resetNodeToIdle(node)
-                            onDismiss()
-                        },
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = "آزاد کردن پورت",
-                            tint = MaterialTheme.colorScheme.error
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "پیکربندی نود شبکه ${node.nodeCode}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "پچ‌پنل ${node.patchPanel} | پورت ${DateUtils.formatNumber(node.portNumber)} | انتخاب از اطلاعات ثبت‌شده شعبه",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = BrandTealContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "بستن", tint = Color.White)
+                    }
+                }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    // 1. Select Connected Asset from Existing Branch Assets
+                    item {
+                        Text(
+                            text = "۱. انتخاب تجهیز متصل (از اموال ثبت‌شده شعبه)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = BrandNavyPrimary
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        if (allAssets.isEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = StatusWarningContainer,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "هنوز تجهیزی در این شعبه ثبت نشده است. ابتدا تجهیز را در بخش «اموال» ثبت کنید.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = LightOnSurface,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
+                        } else {
+                            ExposedDropdownMenuBox(
+                                expanded = assetMenuExpanded,
+                                onExpandedChange = { assetMenuExpanded = it }
+                            ) {
+                                OutlinedTextField(
+                                    value = selectedAsset?.let { formatAssetLabel(it) } ?: "بدون تجهیز (پورت آزاد)",
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    label = { Text("تجهیز متصل") },
+                                    leadingIcon = { Icon(Icons.Rounded.Devices, contentDescription = null, tint = BrandTealSecondary) },
+                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = assetMenuExpanded) },
+                                    modifier = Modifier
+                                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                        .fillMaxWidth()
+                                        .testTag("node_asset_dropdown"),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                ExposedDropdownMenu(
+                                    expanded = assetMenuExpanded,
+                                    onDismissRequest = { assetMenuExpanded = false }
+                                ) {
+                                    if (allAssets.size > 6) {
+                                        OutlinedTextField(
+                                            value = assetFilterQuery,
+                                            onValueChange = { assetFilterQuery = it },
+                                            placeholder = { Text("فیلتر سریع کد یا برند...") },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                            shape = RoundedCornerShape(10.dp)
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("بدون تجهیز (قطع اتصال)", color = StatusError) },
+                                        leadingIcon = { Icon(Icons.Rounded.LinkOff, contentDescription = null, tint = StatusError) },
+                                        onClick = {
+                                            selectedAssetId = null
+                                            assetMenuExpanded = false
+                                        }
+                                    )
+                                    filteredAssets.forEach { asset ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Column {
+                                                    Text(
+                                                        text = formatAssetLabel(asset),
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    val meta = listOfNotNull(
+                                                        asset.currentLocationName.takeIf { it.isNotBlank() },
+                                                        asset.currentEmployeeName.takeIf { it.isNotBlank() },
+                                                        asset.ipAddress.takeIf { it.isNotBlank() }
+                                                    ).joinToString(" | ")
+                                                    if (meta.isNotBlank()) {
+                                                        Text(
+                                                            text = meta,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = LightOnSurfaceVariant
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            onClick = {
+                                                selectedAssetId = asset.id
+                                                if (asset.currentEmployeeId != null) {
+                                                    selectedEmployeeId = asset.currentEmployeeId
+                                                }
+                                                if (asset.currentLocationName.isNotBlank()) {
+                                                    selectedLocationName = asset.currentLocationName
+                                                }
+                                                if (asset.ipAddress.isNotBlank()) {
+                                                    ipAddress = asset.ipAddress
+                                                }
+                                                assetMenuExpanded = false
+                                                assetFilterQuery = ""
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 2. Searchable Employee Picker (#12 — scales cleanly to 200+ staff)
+                    item {
+                        Text(
+                            text = "۲. انتخاب همکار / کاربر (از پرسنل شعبه)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = BrandNavyPrimary
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        if (allEmployees.isEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = LightSurfaceContainerLow,
+                                border = BorderStroke(1.dp, LightOutlineVariant),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "هنوز پرسنلی در این شعبه ثبت نشده است.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = LightOnSurfaceVariant,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
+                        } else {
+                            SearchableEmployeePicker(
+                                employees = allEmployees,
+                                selectedEmployeeId = selectedEmployeeId,
+                                selectedEmployeeName = selectedEmployee?.fullName.orEmpty(),
+                                allowStorageOption = true,
+                                storageOptionLabel = "بدون شخص انتخاب‌شده",
+                                onEmployeeSelected = { emp ->
+                                    selectedEmployeeId = emp?.id
+                                    if (emp != null && selectedLocationName.isBlank()) {
+                                        selectedLocationName = emp.defaultLocation
+                                    }
+                                }
+                            )
+                        }
+                    }
+
+                    // 3. Select Location / Unit from Existing Branch Locations
+                    item {
+                        Text(
+                            text = "۳. انتخاب واحد / اتاق استقرار",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = BrandNavyPrimary
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        if (allLocations.isEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = LightSurfaceContainerLow,
+                                border = BorderStroke(1.dp, LightOutlineVariant),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "واحدی در شعبه ثبت نشده است. از بخش «واحدها» واحدهای استاندارد را اضافه کنید.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = LightOnSurfaceVariant,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
+                        } else {
+                            ExposedDropdownMenuBox(
+                                expanded = locationMenuExpanded,
+                                onExpandedChange = { locationMenuExpanded = it }
+                            ) {
+                                OutlinedTextField(
+                                    value = selectedLocationName.ifBlank { "انتخاب واحد..." },
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    label = { Text("واحد / اتاق") },
+                                    leadingIcon = { Icon(Icons.Rounded.MeetingRoom, contentDescription = null, tint = BrandTealSecondary) },
+                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = locationMenuExpanded) },
+                                    modifier = Modifier
+                                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                        .fillMaxWidth()
+                                        .testTag("node_location_dropdown"),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                ExposedDropdownMenu(
+                                    expanded = locationMenuExpanded,
+                                    onDismissRequest = { locationMenuExpanded = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("بدون واحد") },
+                                        onClick = {
+                                            selectedLocationName = ""
+                                            locationMenuExpanded = false
+                                        }
+                                    )
+                                    allLocations.forEach { loc ->
+                                        DropdownMenuItem(
+                                            text = { Text("${loc.name} (${loc.floor})") },
+                                            onClick = {
+                                                selectedLocationName = loc.name
+                                                locationMenuExpanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 4. Branch IP Input (#16) & Dynamic User-Defined Rack Location (#23) — NO VLAN/Switch Port (#22)
+                    item {
+                        Text(
+                            text = "۴. تنظیمات آدرس IP و محل رک",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = BrandNavyPrimary
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        BranchIpLastOctetInput(
+                            subnetPrefix = activeBranch?.subnetPrefix ?: "172.31.",
+                            ipAddress = ipAddress,
+                            onIpAddressChange = { ipAddress = it }
                         )
                     }
 
+                    item {
+                        Text("محل رک (قابل ویرایش در تعاریف پایه):", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = BrandNavyPrimary)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(rackOptions) { r ->
+                                FilterChip(
+                                    selected = rackLocation == r,
+                                    onClick = { rackLocation = r },
+                                    label = { Text(r, style = MaterialTheme.typography.labelSmall) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = BrandTealSecondary,
+                                        selectedLabelColor = Color.White
+                                    )
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = rackLocation,
+                            onValueChange = { rackLocation = it },
+                            label = { Text("نام رک (انتخاب از بالا یا تایپ نام جدید)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = LightOutlineVariant)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     OutlinedButton(
                         onClick = onDismiss,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp)
                     ) {
                         Text("انصراف")
                     }
-
                     Button(
                         onClick = {
-                            viewModel.updateNodeDetails(node, device.trim(), ip.trim(), userLoc.trim())
+                            val cleanRack = rackLocation.trim()
+                            if (cleanRack.isNotBlank() && rackOptions.none { it.equals(cleanRack, ignoreCase = true) }) {
+                                viewModel.addConfigOption(BranchPresets.OPT_RACK, "عمومی", cleanRack)
+                            }
+                            val computedDeviceTitle = selectedAsset?.let { asset ->
+                                if (asset.category == "کامپیوتر" && asset.computerType == "کیس") {
+                                    "کیس ${asset.caseName.ifBlank { asset.cpuType }} (${asset.assetCode})".trim()
+                                } else {
+                                    "${asset.category} ${asset.brand} ${asset.model} (${asset.assetCode})".trim()
+                                }
+                            }.orEmpty()
+                            val computedUserLoc = listOfNotNull(
+                                selectedLocationName.takeIf { it.isNotBlank() },
+                                selectedEmployee?.fullName?.takeIf { it.isNotBlank() }
+                            ).joinToString(" | ")
+
+                            viewModel.updateNodeDetails(
+                                node = node,
+                                connectedAssetId = selectedAssetId,
+                                device = computedDeviceTitle,
+                                ip = ipAddress.trim(),
+                                vlan = "",
+                                switchPort = "",
+                                userLoc = computedUserLoc,
+                                rackLocation = cleanRack
+                            )
                             onDismiss()
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        modifier = Modifier
+                            .weight(1.3f)
+                            .heightIn(min = 48.dp)
+                            .testTag("save_node_btn"),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1.3f)
+                        colors = ButtonDefaults.buttonColors(containerColor = BrandNavyPrimary)
                     ) {
-                        Text("ذخیره تغییرات", fontWeight = FontWeight.Bold)
+                        Text("ذخیره تنظیمات نود")
                     }
                 }
             }

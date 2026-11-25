@@ -8,14 +8,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
-// IranSans equivalent font family (Shabnam by Saber Rastikerdar)
-val IranSansFontFamily = FontFamily(
-    Font(R.font.shabnam, FontWeight.Normal),
-    Font(R.font.shabnam, FontWeight.Medium),
-    Font(R.font.shabnam_bold, FontWeight.SemiBold),
-    Font(R.font.shabnam_bold, FontWeight.Bold)
-)
-
 val VazirmatnFontFamily = FontFamily(
     Font(R.font.vazirmatn_regular, FontWeight.Normal),
     Font(R.font.vazirmatn_medium, FontWeight.Medium),
@@ -26,98 +18,119 @@ val VazirmatnFontFamily = FontFamily(
 val JetBrainsMonoFontFamily = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Normal),
     Font(R.font.jetbrains_mono, FontWeight.Medium),
+    Font(R.font.jetbrains_mono, FontWeight.SemiBold),
     Font(R.font.jetbrains_mono, FontWeight.Bold)
 )
 
-val AppTypography = Typography(
-    displayLarge = TextStyle(
-        fontFamily = IranSansFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 40.sp,
-        lineHeight = 52.sp
-    ),
-    displayMedium = TextStyle(
-        fontFamily = IranSansFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 32.sp,
-        lineHeight = 44.sp
-    ),
-    displaySmall = TextStyle(
-        fontFamily = IranSansFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 28.sp,
-        lineHeight = 38.sp
-    ),
-    headlineLarge = TextStyle(
-        fontFamily = IranSansFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 24.sp,
-        lineHeight = 34.sp
-    ),
-    headlineMedium = TextStyle(
-        fontFamily = IranSansFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 20.sp,
-        lineHeight = 30.sp
-    ),
-    headlineSmall = TextStyle(
-        fontFamily = IranSansFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 18.sp,
-        lineHeight = 26.sp
-    ),
-    titleLarge = TextStyle(
-        fontFamily = IranSansFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 18.sp,
-        lineHeight = 26.sp
-    ),
-    titleMedium = TextStyle(
-        fontFamily = IranSansFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 15.sp,
-        lineHeight = 22.sp
-    ),
-    titleSmall = TextStyle(
-        fontFamily = IranSansFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 13.sp,
-        lineHeight = 18.sp
-    ),
-    bodyLarge = TextStyle(
-        fontFamily = IranSansFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 24.sp
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = IranSansFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 20.sp
-    ),
-    bodySmall = TextStyle(
-        fontFamily = IranSansFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 11.sp,
-        lineHeight = 16.sp
-    ),
-    labelLarge = TextStyle(
-        fontFamily = IranSansFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 13.sp,
-        lineHeight = 18.sp
-    ),
-    labelMedium = TextStyle(
-        fontFamily = IranSansFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 16.sp
-    ),
-    labelSmall = TextStyle(
-        fontFamily = IranSansFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 10.sp,
-        lineHeight = 14.sp
+// Backwards-compatible alias
+val IranSansFontFamily = VazirmatnFontFamily
+
+/**
+ * User-configurable font size presets persisted in App Settings.
+ */
+enum class AppFontScale(val key: String, val label: String, val scale: Float) {
+    SMALL("small", "کوچک", 0.88f),
+    STANDARD("standard", "استاندارد", 1.0f),
+    LARGE("large", "بزرگ", 1.14f),
+    EXTRA_LARGE("xlarge", "خیلی بزرگ", 1.26f);
+
+    companion object {
+        fun fromKey(key: String?): AppFontScale =
+            entries.firstOrNull { it.key == key } ?: STANDARD
+    }
+}
+
+/**
+ * Standard, balanced Material 3 Persian Typography scale with dynamic user scaling factor.
+ */
+fun buildAppTypography(scale: Float = 1.0f): Typography {
+    fun s(base: Float) = (base * scale).sp
+    return Typography(
+        displayLarge = TextStyle(
+            fontFamily = VazirmatnFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = s(30f),
+            lineHeight = s(38f)
+        ),
+        displayMedium = TextStyle(
+            fontFamily = VazirmatnFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = s(26f),
+            lineHeight = s(34f)
+        ),
+        headlineLarge = TextStyle(
+            fontFamily = VazirmatnFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = s(23f),
+            lineHeight = s(31f)
+        ),
+        headlineMedium = TextStyle(
+            fontFamily = VazirmatnFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = s(20f),
+            lineHeight = s(28f)
+        ),
+        headlineSmall = TextStyle(
+            fontFamily = VazirmatnFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = s(18f),
+            lineHeight = s(26f)
+        ),
+        titleLarge = TextStyle(
+            fontFamily = VazirmatnFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = s(17.5f),
+            lineHeight = s(25f)
+        ),
+        titleMedium = TextStyle(
+            fontFamily = VazirmatnFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = s(15.5f),
+            lineHeight = s(23f)
+        ),
+        titleSmall = TextStyle(
+            fontFamily = VazirmatnFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = s(14f),
+            lineHeight = s(21f)
+        ),
+        bodyLarge = TextStyle(
+            fontFamily = VazirmatnFontFamily,
+            fontWeight = FontWeight.Normal,
+            fontSize = s(14.5f),
+            lineHeight = s(22f)
+        ),
+        bodyMedium = TextStyle(
+            fontFamily = VazirmatnFontFamily,
+            fontWeight = FontWeight.Normal,
+            fontSize = s(13.5f),
+            lineHeight = s(21f)
+        ),
+        bodySmall = TextStyle(
+            fontFamily = VazirmatnFontFamily,
+            fontWeight = FontWeight.Normal,
+            fontSize = s(12f),
+            lineHeight = s(18f)
+        ),
+        labelLarge = TextStyle(
+            fontFamily = VazirmatnFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = s(13f),
+            lineHeight = s(19f)
+        ),
+        labelMedium = TextStyle(
+            fontFamily = VazirmatnFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = s(12f),
+            lineHeight = s(17f)
+        ),
+        labelSmall = TextStyle(
+            fontFamily = VazirmatnFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = s(11f),
+            lineHeight = s(15.5f)
+        )
     )
-)
+}
+
+val AppTypography = buildAppTypography(1.0f)

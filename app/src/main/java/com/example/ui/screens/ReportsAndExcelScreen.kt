@@ -1,370 +1,350 @@
 package com.example.ui.screens
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.ui.theme.BrandTealSecondary
+import com.example.ui.theme.*
 import com.example.utils.DateUtils
-import com.example.utils.ExcelExportHelper
 import com.example.viewmodel.AppViewModel
-import com.example.viewmodel.ScreenTab
 
 @Composable
 fun ReportsAndExcelScreen(
     viewModel: AppViewModel,
-    modifier: Modifier = Modifier
+    isTablet: Boolean = false
 ) {
-    val context = LocalContext.current
-    BackHandler {
-        viewModel.navigateTo(ScreenTab.MoreMenu)
+    val activeBranch by viewModel.activeBranch.collectAsState()
+    val allAssets by viewModel.allAssets.collectAsState()
+    val allTickets by viewModel.allTickets.collectAsState()
+    val allNodes by viewModel.allBranchNodes.collectAsState()
+    val allConsumables by viewModel.allConsumables.collectAsState()
+    val allLocations by viewModel.allLocations.collectAsState()
+
+    var selectedExportLocation by remember { mutableStateOf("همه واحدها") }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportBranchBackupToUri(uri)
+        }
     }
 
-    val allAssets by viewModel.allAssets.collectAsState()
-    val allEmployees by viewModel.allEmployees.collectAsState()
-    val allTickets by viewModel.allTickets.collectAsState()
-
-    var selectedEmployeeId by remember { mutableStateOf<Long?>(null) }
-    var selectedCategory by remember { mutableStateOf("مانیتور") }
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importBranchBackupFromUri(uri)
+        }
+    }
 
     LazyColumn(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 16.dp, bottom = 100.dp),
+            .background(MaterialTheme.colorScheme.background)
+            .testTag("reports_screen"),
+        contentPadding = PaddingValues(horizontal = if (isTablet) 24.dp else 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Active Branch Header Banner
         item {
             Card(
-                colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color.White),
+                modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, com.example.ui.theme.CardBorderStroke)
+                colors = CardDefaults.cardColors(containerColor = BrandNavyPrimary)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.Assessment, contentDescription = null, tint = BrandTealContainer, modifier = Modifier.size(26.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "مرکز گزارش‌گیری ${activeBranch?.branchName ?: ""}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "کلیه خروجی‌ها با فرمت UTF-8 فارسی استاندارد اکسل و سربرگ اختصاصی همین شعبه تولید می‌شوند.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.85f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Excel Reports Section
+        item {
+            Text(
+                text = "خروجی‌های رسمی Excel / CSV شعبه",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+        }
+
+        item {
+            val cards = listOf(
+                ReportActionSpec(
+                    title = "فهرست کامل اموال و تجهیزات",
+                    subtitle = "${DateUtils.formatNumber(allAssets.size)} تجهیز ثبت‌شده در این شعبه (شامل IP، نود، مشخصات فنی و تحویل‌گیرنده)",
+                    icon = Icons.Rounded.Devices,
+                    accent = BrandNavyPrimary,
+                    tag = "report_all_assets",
+                    onClick = { viewModel.exportAllAssetsToExcel() }
+                ),
+                ReportActionSpec(
+                    title = "گزارش تعمیرات، خرابی‌ها و هزینه‌ها",
+                    subtitle = "${DateUtils.formatNumber(allTickets.size)} تیکت ثبت‌شده شامل شرح ایراد، مرکز سرویس و جمع هزینه‌ها",
+                    icon = Icons.Rounded.BuildCircle,
+                    accent = StatusWarning,
+                    tag = "report_maintenance",
+                    onClick = { viewModel.exportMaintenanceLog() }
+                ),
+                ReportActionSpec(
+                    title = "نقشه شبکه، پچ‌پنل و پورت‌ها",
+                    subtitle = "${DateUtils.formatNumber(allNodes.size)} پورت شبکه شامل نام رک، تجهیز متصل، همکار و آدرس IP هر نود",
+                    icon = Icons.Rounded.Lan,
+                    accent = BrandTealSecondary,
+                    tag = "report_network",
+                    onClick = { viewModel.exportNetworkMap() }
+                ),
+                ReportActionSpec(
+                    title = "موجودی انبار قطعات مصرفی و تونر",
+                    subtitle = "${DateUtils.formatNumber(allConsumables.size)} قلم مصرفی با وضعیت کسری و نقطه سفارش",
+                    icon = Icons.Rounded.Inventory,
+                    accent = AccentPurple,
+                    tag = "report_consumables",
+                    onClick = { viewModel.exportConsumablesReport() }
+                )
+            )
+
+            if (isTablet) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    cards.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            pair.forEach { spec ->
+                                ReportActionCard(spec = spec, modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    cards.forEach { spec ->
+                        ReportActionCard(spec = spec, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        }
+
+        // Location-Scoped Asset Export Card
+        if (allLocations.isNotEmpty()) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "خروجی تفکیکی اموال بر اساس واحد استقرار",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            item {
+                                FilterChip(
+                                    selected = selectedExportLocation == "همه واحدها",
+                                    onClick = { selectedExportLocation = "همه واحدها" },
+                                    label = { Text("همه واحدها") }
+                                )
+                            }
+                            items(allLocations) { loc ->
+                                FilterChip(
+                                    selected = selectedExportLocation == loc.name,
+                                    onClick = { selectedExportLocation = loc.name },
+                                    label = { Text(loc.name) }
+                                )
+                            }
+                        }
+                        val subset = if (selectedExportLocation == "همه واحدها") {
+                            allAssets
+                        } else {
+                            allAssets.filter { it.currentLocationName == selectedExportLocation }
+                        }
+                        Button(
+                            onClick = {
+                                viewModel.exportAssetsSubsetToExcel(subset, "اموال $selectedExportLocation")
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = BrandTealSecondary)
+                        ) {
+                            Icon(Icons.Rounded.FileDownload, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("دریافت اکسل ($selectedExportLocation - ${DateUtils.formatNumber(subset.size)} تجهیز)")
+                        }
+                    }
+                }
+            }
+        }
+
+        // JSON Backup & Restore Section (Transfer between devices / archiving)
+        item {
+            Text(
+                text = "پشتیبان‌گیری و انتقال کامل اطلاعات شعبه (JSON)",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+        }
+
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.TableView,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
-
-                        Column {
-                            Text(
-                                text = "مرکز صدور گزارش‌ها و فایل‌های اکسل",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "فایل‌های اکسل (CSV استاندار) با رمزگذاری UTF-8 BOM جهت پشتیبانی کامل از متون فارسی",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Report 1: All Branch Assets
-        item {
-            ReportActionCard(
-                title = "گزارش جامع تمام اموال و دارایی‌های اداره",
-                description = "شامل تمامی رایانه‌ها، مانیتورها، پرینترها، اسکنرها، نودهای متصل و IPهای استاتیک شعبه (${DateUtils.formatNumber(allAssets.size)} قلم)",
-                icon = Icons.Default.AllInbox,
-                iconColor = MaterialTheme.colorScheme.primary,
-                buttonLabel = "خروجی اکسل کل اموال",
-                onClick = {
-                    viewModel.exportAllAssetsToExcel()
-                }
-            )
-        }
-
-        // Report 2: Employee specific assets
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color.White),
-                shape = RoundedCornerShape(20.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 3.5.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, com.example.ui.theme.CardBorderStroke)
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            color = BrandTealSecondary.copy(alpha = 0.12f),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.PersonSearch,
-                                    contentDescription = null,
-                                    tint = BrandTealSecondary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-
-                        Column {
-                            Text(
-                                text = "گزارش اموال اختصاص‌یافته به یک کارمند مشخص",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "صدور فرم رسمی صورتجلسه تحویل اموال با مشخصات کامل کارمند",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    // Employee Picker Dropdown
-                    var empDropdownExpanded by remember { mutableStateOf(false) }
-                    val currentEmployee = allEmployees.find { it.id == selectedEmployeeId } ?: allEmployees.firstOrNull()
-
-                    Box {
-                        OutlinedButton(
-                            onClick = { empDropdownExpanded = true },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = currentEmployee?.let { "${it.fullName} (کد پرسنلی: ${it.personnelNumber})" } ?: "انتخاب کارمند...",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Icon(Icons.Default.ArrowDropDown, contentDescription = null)
-                            }
-                        }
-
-                        DropdownMenu(
-                            expanded = empDropdownExpanded,
-                            onDismissRequest = { empDropdownExpanded = false }
-                        ) {
-                            allEmployees.forEach { emp ->
-                                DropdownMenuItem(
-                                    text = { Text("${emp.fullName} • ${emp.roleTitle} (${emp.defaultLocation})", fontSize = 12.sp) },
-                                    onClick = {
-                                        selectedEmployeeId = emp.id
-                                        empDropdownExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    Button(
-                        onClick = {
-                            currentEmployee?.let { viewModel.exportEmployeeAssets(it) }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = BrandTealSecondary),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(imageVector = Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(text = "صدور صورتجلسه اموال کارمند به اکسل", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-
-        // Report 3: Category filter report (e.g. All monitors, printers, etc.)
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color.White),
-                shape = RoundedCornerShape(18.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, com.example.ui.theme.CardBorderStroke)
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            color = Color(0xFF406087).copy(alpha = 0.12f),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.Category,
-                                    contentDescription = null,
-                                    tint = Color(0xFF406087),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-
-                        Column {
-                            Text(
-                                text = "گزارش تفکیکی بر اساس نوع تجهیز (مانیتورها، چاپگرها و...)",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "خروجی لیست کامل برندها، مدل‌ها، وضعیت‌ها و کاربران یک دسته خاص",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    // Category Selector
+                    Text(
+                        text = "فایل پشتیبان شامل کلیه اموال، پرسنل، واحدها، تیکت‌های تعمیراتی، نقشه شبکه و قطعات مصرفی همین شعبه است و روی گوشی یا تبلت دیگر به صورت کامل قابل بازیابی است.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        listOf("مانیتور", "کامپیوتر", "چاپگر", "اسکنر", "تلفن").forEach { cat ->
-                            val isSelected = selectedCategory == cat
-                            Surface(
-                                onClick = { selectedCategory = cat },
-                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow,
-                                contentColor = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(vertical = 8.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = cat,
-                                        fontSize = 11.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                }
-                            }
+                        Button(
+                            onClick = {
+                                val code = activeBranch?.branchCode?.ifBlank { "branch" } ?: "branch"
+                                exportBackupLauncher.launch("TaminNet_Backup_${code}.json")
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("export_json_backup_btn"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = BrandNavyPrimary)
+                        ) {
+                            Icon(Icons.Rounded.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("ذخیره فایل پشتیبان", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                    }
 
-                    Button(
-                        onClick = {
-                            val filtered = allAssets.filter { it.category == selectedCategory }
-                            val file = ExcelExportHelper.exportAssetsToExcel(context, filtered, "فهرست تمامی ${selectedCategory}های شعبه")
-                            if (file != null) {
-                                ExcelExportHelper.shareExportedFile(context, file, "فهرست تمامی ${selectedCategory}های شعبه")
-                            } else {
-                                viewModel.showToast("خطا در ایجاد خروجی")
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(imageVector = Icons.Default.TableView, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(text = "خروجی اکسل تمام ${selectedCategory}ها", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        OutlinedButton(
+                            onClick = { importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("import_json_backup_btn"),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("بازیابی پشتیبان", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }
         }
 
-        // Report 4: Maintenance Log & Tickets Report
-        item {
-            ReportActionCard(
-                title = "گزارش سوابق نگهداری، تعمیرات و سرویس‌های پیشگیرانه (PM)",
-                description = "شامل تمامی تیکت‌های خرابی، نوع تعمیر، علل، مراکز طرف قرارداد، تاریخ‌های ارسال و برگشت (${DateUtils.formatNumber(allTickets.size)} تیکت)",
-                icon = Icons.Default.BuildCircle,
-                iconColor = MaterialTheme.colorScheme.error,
-                buttonLabel = "خروجی اکسل سوابق تعمیرات",
-                onClick = {
-                    viewModel.exportMaintenanceLog()
-                }
-            )
-        }
+        item { Spacer(modifier = Modifier.height(24.dp)) }
     }
 }
 
+private data class ReportActionSpec(
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val accent: Color,
+    val tag: String,
+    val onClick: () -> Unit
+)
+
 @Composable
-fun ReportActionCard(
-    title: String,
-    description: String,
-    icon: ImageVector,
-    iconColor: Color,
-    buttonLabel: String,
-    onClick: () -> Unit
+private fun ReportActionCard(
+    spec: ReportActionSpec,
+    modifier: Modifier = Modifier
 ) {
     Card(
-        colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color.White),
-        shape = RoundedCornerShape(20.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.5.dp, pressedElevation = 6.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, com.example.ui.theme.CardBorderStroke)
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Surface(
-                    color = iconColor.copy(alpha = 0.12f),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.size(42.dp)
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(spec.accent.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = iconColor,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
+                    Icon(spec.icon, contentDescription = null, tint = spec.accent, modifier = Modifier.size(22.dp))
                 }
-
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = title,
+                        text = spec.title,
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = description,
+                        text = spec.subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -372,15 +352,17 @@ fun ReportActionCard(
             }
 
             Button(
-                onClick = onClick,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF047857)),
+                onClick = spec.onClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .testTag(spec.tag),
                 shape = RoundedCornerShape(12.dp),
-                elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp),
-                modifier = Modifier.fillMaxWidth()
+                colors = ButtonDefaults.buttonColors(containerColor = spec.accent)
             ) {
-                Icon(imageVector = Icons.Default.TableView, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color.White)
+                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(text = buttonLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text("تولید و اشتراک‌گذاری اکسل")
             }
         }
     }

@@ -1,24 +1,34 @@
 package com.example.ui.dialogs
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.data.local.entities.AssetEntity
 import com.example.data.local.entities.MaintenanceTicketEntity
+import com.example.ui.components.ConfirmActionDialog
+import com.example.ui.components.ModernRtlDialog
+import com.example.ui.components.RequiredFieldLabel
+import com.example.ui.theme.*
+import com.example.utils.BranchPresets
+import com.example.utils.DateUtils
 import com.example.viewmodel.AppViewModel
 
 @Composable
@@ -28,365 +38,446 @@ fun MaintenanceTicketDialog(
     viewModel: AppViewModel,
     onDismiss: () -> Unit
 ) {
+    val activeBranch by viewModel.activeBranch.collectAsState()
     val allAssets by viewModel.allAssets.collectAsState()
+    val allLocations by viewModel.allLocations.collectAsState()
+    val allOptions by viewModel.allOptions.collectAsState()
 
-    val isEditing = existingTicket != null
-
-    var selectedAssetId by remember {
-        mutableStateOf(existingTicket?.assetId ?: preselectedAsset?.id ?: 0L)
+    val repairTypeOptions = remember(allOptions) {
+        val db = allOptions.filter { it.category == BranchPresets.OPT_REPAIR_TYPE }.map { it.optionValue }.distinct()
+        if (db.isNotEmpty()) db else BranchPresets.repairTypes
     }
-    var currentAsset by remember {
-        mutableStateOf(preselectedAsset ?: allAssets.firstOrNull { it.id == selectedAssetId })
+    val vendorOptions = remember(allOptions) {
+        val db = allOptions.filter { it.category == BranchPresets.OPT_REPAIR_VENDOR }.map { it.optionValue }.distinct()
+        if (db.isNotEmpty()) db else BranchPresets.repairVendors
     }
 
-    var issueDescription by remember { mutableStateOf(existingTicket?.issueDescription ?: "") }
-    var repairType by remember { mutableStateOf(existingTicket?.repairType ?: "سخت‌افزاری") }
-    var repairLocation by remember { mutableStateOf(existingTicket?.repairLocation ?: "در شعبه") }
+    val isEdit = existingTicket != null
+
+    var selectedAsset by remember {
+        mutableStateOf(
+            preselectedAsset ?: existingTicket?.let { tk -> allAssets.find { it.id == tk.assetId } }
+        )
+    }
+    var assetSearch by remember { mutableStateOf("") }
+    var isGeneralInfraTicket by remember { mutableStateOf(existingTicket != null && existingTicket.assetId == 0L) }
+    var generalTitle by remember { mutableStateOf(existingTicket?.assetTitle ?: "زیرساخت شبکه / سرور شعبه") }
+    var generalLocation by remember {
+        mutableStateOf(existingTicket?.locationName ?: allLocations.firstOrNull()?.name ?: "اتاق سرور")
+    }
+
+    var issueDescription by remember { mutableStateOf(existingTicket?.issueDescription.orEmpty()) }
+    var repairType by remember {
+        mutableStateOf(existingTicket?.repairType ?: repairTypeOptions.firstOrNull() ?: "سخت‌افزاری")
+    }
     var priority by remember { mutableStateOf(existingTicket?.priority ?: "عادی") }
-    var vendorName by remember { mutableStateOf(existingTicket?.vendorOrServiceCenter ?: "واحد سخت‌افزار شعبه") }
-    var ticketStatus by remember { mutableStateOf(existingTicket?.status ?: "در انتظار تعمیر") }
-    var solutionNotes by remember { mutableStateOf(existingTicket?.solutionNotes ?: "") }
+    var repairLocation by remember { mutableStateOf(existingTicket?.repairLocation ?: "درون‌سازمانی") }
+    var vendor by remember {
+        mutableStateOf(existingTicket?.vendorOrServiceCenter ?: vendorOptions.firstOrNull() ?: "واحد IT شعبه")
+    }
+    var status by remember { mutableStateOf(existingTicket?.status ?: "در انتظار تعمیر") }
+    var costStr by remember { mutableStateOf(existingTicket?.costAmount?.takeIf { it > 0 }?.toString().orEmpty()) }
+    var solutionNotes by remember { mutableStateOf(existingTicket?.solutionNotes.orEmpty()) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
-    var showConfirmDelete by remember { mutableStateOf(false) }
+    val matchingAssets = remember(allAssets, assetSearch) {
+        val q = DateUtils.toEnglishDigits(assetSearch).trim()
+        if (q.isEmpty()) allAssets.take(12)
+        else allAssets.filter {
+            it.assetCode.contains(q, ignoreCase = true) ||
+                it.brand.contains(q, ignoreCase = true) ||
+                it.model.contains(q, ignoreCase = true) ||
+                it.caseName.contains(q, ignoreCase = true) ||
+                it.currentEmployeeName.contains(q, ignoreCase = true) ||
+                it.currentLocationName.contains(q, ignoreCase = true)
+        }.take(12)
+    }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(
+    val faultSuggestions = remember(selectedAsset?.category) {
+        BranchPresets.commonFaultsForCategory(selectedAsset?.category ?: "سایر")
+    }
+
+    fun formatAssetTitle(a: AssetEntity): String =
+        if (a.category == "کامپیوتر" && a.computerType == "کیس") {
+            "کیس ${a.caseName.ifBlank { a.cpuType }}".trim()
+        } else {
+            "${a.category} ${a.brand} ${a.model}".trim()
+        }
+
+    ModernRtlDialog(onDismissRequest = onDismiss) {
+        Card(
             modifier = Modifier
                 .fillMaxWidth(0.95f)
+                .widthIn(max = 580.dp)
                 .fillMaxHeight(0.92f),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(18.dp)
-            ) {
-                // Header
+            Column(modifier = Modifier.fillMaxSize()) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.primary)
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
                         Text(
-                            text = if (isEditing) "ویرایش تیکت تعمیرات ${existingTicket?.ticketNumber}" else "ثبت تیکت خرابی و ارجاع به تعمیرات",
+                            text = if (isEdit) "ویرایش تیکت ${existingTicket?.ticketNumber}" else "ثبت گزارش خرابی / سرویس PM",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimary
                         )
                         Text(
-                            text = if (isEditing) "ویرایش جزئیات نقص فنی، اولویت و وضعیت اقدام" else "فرم اعزام دستگاه و ثبت درخواست پشتیبانی فنی",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = activeBranch?.branchName ?: "",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
                         )
                     }
-
                     IconButton(onClick = onDismiss) {
-                        Icon(imageVector = Icons.Default.Close, contentDescription = "بستن")
+                        Icon(Icons.Rounded.Close, contentDescription = "بستن", tint = MaterialTheme.colorScheme.onPrimary)
                     }
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.padding(vertical = 8.dp))
-
-                Column(
+                LazyColumn(
                     modifier = Modifier
                         .weight(1f)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // Asset Selection (only if creating new)
-                    if (!isEditing) {
-                        Text(text = "انتخاب دستگاه دچار نقص فنی:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        var assetDropdownExpanded by remember { mutableStateOf(false) }
-
-                        Box {
-                            OutlinedButton(
-                                onClick = { assetDropdownExpanded = true },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = if (currentAsset != null) {
-                                            "${currentAsset?.brand} ${currentAsset?.model} (${currentAsset?.assetCode})"
-                                        } else {
-                                            "انتخاب از فهرست اموال شعبه..."
-                                        },
-                                        fontSize = 12.sp
-                                    )
-                                }
-                            }
-
-                            DropdownMenu(
-                                expanded = assetDropdownExpanded,
-                                onDismissRequest = { assetDropdownExpanded = false }
-                            ) {
-                                allAssets.forEach { a ->
-                                    DropdownMenuItem(
-                                        text = { Text("${a.category}: ${a.brand} ${a.model} - ${a.assetCode} (${a.currentLocationName})") },
-                                        onClick = {
-                                            selectedAssetId = a.id
-                                            currentAsset = a
-                                            assetDropdownExpanded = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        // Display fixed asset info when editing
-                        Surface(
-                            color = Color(0xFFF1F5F9),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
+                    // 1. Asset Picker
+                    if (!isEdit && preselectedAsset == null) {
+                        item {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(10.dp),
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "تجهیز: ${existingTicket?.assetTitle} (${existingTicket?.assetCode})",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "واحد: ${existingTicket?.locationName}",
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.outline
+                                Text("۱. انتخاب تجهیز معیوب", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = BrandNavyPrimary)
+                                FilterChip(
+                                    selected = isGeneralInfraTicket,
+                                    onClick = {
+                                        isGeneralInfraTicket = !isGeneralInfraTicket
+                                        if (isGeneralInfraTicket) selectedAsset = null
+                                    },
+                                    label = { Text("خرابی عمومی شعبه", style = MaterialTheme.typography.labelSmall) }
                                 )
                             }
-                        }
-                    }
 
-                    // Priority Selector
-                    Text(text = "درجه اولویت و فوریت:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("عادی", "فوری", "حیاتی").forEach { p ->
-                            val isSelected = priority == p
-                            val btnColor = when (p) {
-                                "حیاتی" -> MaterialTheme.colorScheme.error
-                                "فوری" -> Color(0xFFD97706)
-                                else -> MaterialTheme.colorScheme.primary
-                            }
-                            Surface(
-                                onClick = { priority = p },
-                                color = if (isSelected) btnColor else MaterialTheme.colorScheme.surfaceContainerLow,
-                                contentColor = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Box(modifier = Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                                    Text(text = p, fontSize = 11.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal)
+                            if (isGeneralInfraTicket) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                OutlinedTextField(
+                                    value = generalTitle,
+                                    onValueChange = { generalTitle = it },
+                                    label = { Text("عنوان بخش / زیرساخت") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                OutlinedTextField(
+                                    value = generalLocation,
+                                    onValueChange = { generalLocation = it },
+                                    label = { Text("واحد / محل") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                            } else {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                OutlinedTextField(
+                                    value = assetSearch,
+                                    onValueChange = { assetSearch = it },
+                                    placeholder = { Text("جستجو کد اموال، برند، همکار...") },
+                                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                if (matchingAssets.isEmpty()) {
+                                    Text(
+                                        text = "تجهیزی در شعبه یافت نشد. گزینه «خرابی عمومی شعبه» را انتخاب کنید.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = LightOnSurfaceVariant
+                                    )
+                                } else {
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        items(matchingAssets, key = { it.id }) { a ->
+                                            val isSel = selectedAsset?.id == a.id
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = if (isSel) BrandNavyPrimary else LightSurfaceContainerLow,
+                                                border = BorderStroke(1.dp, if (isSel) BrandNavyPrimary else LightOutlineVariant),
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .clickable { selectedAsset = a }
+                                            ) {
+                                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                                    Text(
+                                                        text = a.assetCode,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontFamily = JetBrainsMonoFontFamily,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (isSel) Color.White else BrandNavyPrimary
+                                                    )
+                                                    Text(
+                                                        text = formatAssetTitle(a),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (isSel) BrandTealContainer else LightOnSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
-                    }
-
-                    // Repair Type Selector
-                    Text(text = "نوع تعمیرات و سرویس:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("سخت‌افزاری", "نرم‌افزاری", "سرویس دوره‌ای PM", "تعویض قطعه").forEach { rt ->
-                            val isSelected = repairType == rt
+                    } else if (selectedAsset != null || existingTicket != null) {
+                        item {
+                            val title = selectedAsset?.let { "${formatAssetTitle(it)} (${it.assetCode})" }
+                                ?: "${existingTicket?.assetTitle} (${existingTicket?.assetCode})"
                             Surface(
-                                onClick = { repairType = rt },
-                                color = if (isSelected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.surfaceContainerLow,
-                                contentColor = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.weight(1f)
+                                shape = RoundedCornerShape(12.dp),
+                                color = StatusInfoContainer,
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Box(modifier = Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                                    Text(text = rt, fontSize = 10.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal)
-                                }
-                            }
-                        }
-                    }
-
-                    // Status Selector (only in edit mode)
-                    if (isEditing) {
-                        Text(text = "وضعیت تیکت:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("در انتظار تعمیر", "در حال تعمیر", "تکمیل شده").forEach { st ->
-                                val isSelected = ticketStatus == st
-                                Surface(
-                                    onClick = { ticketStatus = st },
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow,
-                                    contentColor = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.weight(1f)
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Box(modifier = Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                                        Text(text = st, fontSize = 11.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal)
-                                    }
+                                    Icon(Icons.Rounded.Devices, contentDescription = null, tint = StatusInfo)
+                                    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = BrandNavyPrimary)
                                 }
                             }
                         }
                     }
 
-                    // Repair Location Selector
-                    Text(text = "محل انجام تعمیرات:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        listOf("در شعبه", "خارج شعبه").forEach { rl ->
-                            val isSelected = repairLocation == rl
-                            Surface(
-                                onClick = {
-                                    repairLocation = rl
-                                    if (vendorName.isBlank() || vendorName == "واحد سخت‌افزار شعبه" || vendorName == "تعمیرگاه مجاز مرکزی طرف قرارداد") {
-                                        vendorName = if (rl == "در شعبه") "واحد سخت‌افزار شعبه" else "تعمیرگاه مجاز مرکزی طرف قرارداد"
-                                    }
-                                },
-                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow,
-                                contentColor = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Box(modifier = Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                                    Text(text = rl, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                }
+                    // 2. 1-Tap Category-Specific Common Fault Chips + Description
+                    item {
+                        Text("۲. شرح ایراد / درخواست", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(faultSuggestions) { fault ->
+                                AssistChip(
+                                    onClick = { issueDescription = fault },
+                                    label = { Text(fault, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        OutlinedTextField(
+                            value = issueDescription,
+                            onValueChange = { issueDescription = it },
+                            label = { RequiredFieldLabel("شرح مشکل / خرابی") },
+                            minLines = 2,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("ticket_issue_input"),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+
+                    // 3. Priority & Dynamic Repair Type
+                    item {
+                        Text("اولویت و نوع سرویس:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = BrandNavyPrimary)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            BranchPresets.repairPriorities.forEach { p ->
+                                FilterChip(
+                                    selected = priority == p,
+                                    onClick = { priority = p },
+                                    label = { Text(p) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = when (p) {
+                                            "حیاتی" -> StatusError
+                                            "فوری" -> StatusWarning
+                                            else -> BrandNavyPrimary
+                                        },
+                                        selectedLabelColor = Color.White
+                                    )
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(repairTypeOptions) { rt ->
+                                FilterChip(
+                                    selected = repairType == rt,
+                                    onClick = { repairType = rt },
+                                    label = { Text(rt, style = MaterialTheme.typography.labelSmall) }
+                                )
                             }
                         }
                     }
 
-                    OutlinedTextField(
-                        value = vendorName,
-                        onValueChange = { vendorName = it },
-                        label = { Text("تعمیرکار یا پیمانکار طرف قرارداد") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    // 4. Dynamic Service Center & Repair Location
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("درون‌سازمانی", "ارسال به بیرون").forEach { loc ->
+                                FilterChip(
+                                    selected = repairLocation == loc,
+                                    onClick = { repairLocation = loc },
+                                    label = { Text(loc) }
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(vendorOptions) { v ->
+                                FilterChip(
+                                    selected = vendor == v,
+                                    onClick = { vendor = v },
+                                    label = { Text(v, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        OutlinedTextField(
+                            value = vendor,
+                            onValueChange = { vendor = it },
+                            label = { Text("نام تعمیرگاه / پیمانکار") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
 
-                    // Issue Description
-                    OutlinedTextField(
-                        value = issueDescription,
-                        onValueChange = { issueDescription = it },
-                        label = { Text("علت و شرح دقیق نقص فنی *") },
-                        placeholder = { Text("مثلاً: گیر کردن مکرر کاغذ، سوختن پاور، پرش تصویر...") },
-                        minLines = 3,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    // 5. Status, Solution & Cost
+                    item {
+                        Text("وضعیت فعلی تیکت:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = BrandNavyPrimary)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(listOf("در انتظار تعمیر", "در حال تعمیر", "ارسال به بیرون", "تکمیل شده")) { st ->
+                                FilterChip(
+                                    selected = status == st,
+                                    onClick = { status = st },
+                                    label = { Text(st, style = MaterialTheme.typography.labelSmall) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = if (st == "تکمیل شده") StatusSuccess else BrandTealSecondary,
+                                        selectedLabelColor = Color.White
+                                    )
+                                )
+                            }
+                        }
+                    }
 
-                    if (isEditing) {
+                    item {
+                        Text("نتیجه اقدام / راه‌حل:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(BranchPresets.commonSolutions) { sol ->
+                                AssistChip(
+                                    onClick = { solutionNotes = sol },
+                                    label = { Text(sol, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
                         OutlinedTextField(
                             value = solutionNotes,
                             onValueChange = { solutionNotes = it },
-                            label = { Text("اقدامات انجام‌شده / گزارش تکنسین") },
-                            placeholder = { Text("شرح قطعات تعویضی و نتیجه تست نهایی") },
-                            minLines = 2,
-                            modifier = Modifier.fillMaxWidth()
+                            label = { Text("شرح اقدام انجام‌شده") },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = costStr,
+                            onValueChange = { costStr = DateUtils.toEnglishDigits(it).filter { c -> c.isDigit() } },
+                            label = { Text("هزینه تعمیر به تومان") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
                         )
                     }
                 }
 
-                // Actions Footer
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 10.dp),
+                        .padding(14.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (isEditing && existingTicket != null) {
-                        OutlinedButton(
-                            onClick = { showConfirmDelete = true },
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Default.Delete, contentDescription = "حذف تیکت", modifier = Modifier.size(18.dp))
+                    if (isEdit && existingTicket != null) {
+                        IconButton(onClick = { confirmDelete = true }) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "حذف تیکت", tint = StatusError)
                         }
                     }
-
                     OutlinedButton(
                         onClick = onDismiss,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp)
                     ) {
                         Text("انصراف")
                     }
-
+                    val canSave = issueDescription.isNotBlank() && (isEdit || isGeneralInfraTicket || selectedAsset != null)
                     Button(
                         onClick = {
-                            if (issueDescription.isNotBlank()) {
-                                if (isEditing && existingTicket != null) {
-                                    val updated = existingTicket.copy(
-                                        issueDescription = issueDescription.trim(),
-                                        repairType = repairType,
-                                        repairLocation = repairLocation,
-                                        vendorOrServiceCenter = vendorName.trim(),
-                                        priority = priority,
-                                        status = ticketStatus,
-                                        solutionNotes = solutionNotes.trim(),
-                                        returnDate = if (ticketStatus == "تکمیل شده") System.currentTimeMillis() else existingTicket.returnDate
-                                    )
-                                    viewModel.saveTicket(updated)
-                                } else {
-                                    val asset = currentAsset
-                                    if (asset != null) {
-                                        val ticket = MaintenanceTicketEntity(
-                                            ticketNumber = "#${(4000..4999).random()}",
-                                            assetId = asset.id,
-                                            assetCode = asset.assetCode,
-                                            assetTitle = "${asset.category} ${asset.brand} ${asset.model}",
-                                            employeeName = asset.currentEmployeeName.ifBlank { "فاقد تخصیص" },
-                                            locationName = asset.currentLocationName,
-                                            issueDescription = issueDescription.trim(),
-                                            repairType = repairType,
-                                            repairLocation = repairLocation,
-                                            vendorOrServiceCenter = vendorName.trim(),
-                                            priority = priority,
-                                            status = "در انتظار تعمیر"
-                                        )
-                                        viewModel.saveTicket(ticket)
-                                    } else {
-                                        viewModel.showToast("لطفاً یک دستگاه را انتخاب کنید.")
-                                    }
-                                }
-                            } else {
-                                viewModel.showToast("لطفاً شرح نقص فنی را وارد کنید.")
-                            }
+                            val assetRef = selectedAsset
+                            val branchId = activeBranch?.id ?: existingTicket?.branchId ?: 0L
+                            val ticketNumber = existingTicket?.ticketNumber
+                                ?: "TK-${(System.currentTimeMillis() % 100000).toString().padStart(5, '0')}"
+
+                            val payload = MaintenanceTicketEntity(
+                                id = existingTicket?.id ?: 0L,
+                                branchId = branchId,
+                                ticketNumber = ticketNumber,
+                                assetId = assetRef?.id ?: existingTicket?.assetId ?: 0L,
+                                assetCode = assetRef?.assetCode ?: existingTicket?.assetCode ?: "INFRA",
+                                assetTitle = assetRef?.let { formatAssetTitle(it) }
+                                    ?: existingTicket?.assetTitle
+                                    ?: generalTitle.trim().ifBlank { "زیرساخت شعبه" },
+                                employeeName = assetRef?.currentEmployeeName
+                                    ?: existingTicket?.employeeName
+                                    ?: "واحد فناوری اطلاعات",
+                                locationName = assetRef?.currentLocationName
+                                    ?: existingTicket?.locationName
+                                    ?: generalLocation.trim().ifBlank { "اتاق سرور" },
+                                issueDescription = issueDescription.trim(),
+                                repairType = repairType,
+                                repairLocation = repairLocation,
+                                vendorOrServiceCenter = vendor.trim(),
+                                priority = priority,
+                                status = status,
+                                sentDate = existingTicket?.sentDate ?: System.currentTimeMillis(),
+                                returnDate = if (status == "تکمیل شده") System.currentTimeMillis() else existingTicket?.returnDate,
+                                costAmount = costStr.toLongOrNull() ?: 0L,
+                                solutionNotes = solutionNotes.trim()
+                            )
+                            viewModel.saveTicket(payload)
                         },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isEditing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                        ),
+                        enabled = canSave,
+                        modifier = Modifier
+                            .weight(1.4f)
+                            .heightIn(min = 48.dp)
+                            .testTag("save_ticket_btn"),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1.5f)
+                        colors = ButtonDefaults.buttonColors(containerColor = BrandNavyPrimary)
                     ) {
-                        Text(if (isEditing) "ذخیره تغییرات تیکت" else "ثبت و ارجاع تیکت", fontWeight = FontWeight.Bold)
+                        Text(if (isEdit) "ذخیره تغییرات" else "ثبت تیکت")
                     }
                 }
             }
         }
     }
 
-    if (showConfirmDelete && existingTicket != null) {
-        AlertDialog(
-            onDismissRequest = { showConfirmDelete = false },
-            title = { Text("حذف تیکت تعمیراتی", fontWeight = FontWeight.Bold) },
-            text = { Text("آیا از حذف تیکت شماره ${existingTicket.ticketNumber} اطمینان دارید؟") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.deleteTicket(existingTicket)
-                        showConfirmDelete = false
-                        onDismiss()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("حذف تیکت")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showConfirmDelete = false }) {
-                    Text("انصراف")
-                }
-            }
+    if (confirmDelete && existingTicket != null) {
+        ConfirmActionDialog(
+            title = "حذف تیکت ${existingTicket.ticketNumber}",
+            message = "آیا از حذف دائمی این تیکت تعمیراتی اطمینان دارید؟",
+            confirmText = "بله، حذف تیکت",
+            isDestructive = true,
+            onConfirm = { viewModel.deleteTicket(existingTicket) },
+            onDismiss = { confirmDelete = false }
         )
     }
 }

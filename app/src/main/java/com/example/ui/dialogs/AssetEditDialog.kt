@@ -1,491 +1,998 @@
 package com.example.ui.dialogs
 
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import com.example.data.local.entities.AssetEntity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.local.entities.Assets
+import com.example.ui.components.BranchIpLastOctetInput
+import com.example.ui.components.ModernRtlDialog
+import com.example.ui.components.RequiredFieldLabel
+import com.example.ui.components.SearchableEmployeePicker
+import com.example.ui.theme.*
+import com.example.utils.BranchPresets
+import com.example.utils.DateUtils
 import com.example.viewmodel.AppViewModel
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AssetEditDialog(
-    initialAsset: AssetEntity,
+    initialAsset: Assets,
     viewModel: AppViewModel,
     onDismiss: () -> Unit
 ) {
-    val employees by viewModel.allEmployees.collectAsState()
-    val locations by viewModel.allLocations.collectAsState()
+    val activeBranch by viewModel.activeBranch.collectAsStateWithLifecycle()
+    val allEmployees by viewModel.allEmployees.collectAsStateWithLifecycle()
+    val allLocations by viewModel.allLocations.collectAsStateWithLifecycle()
+    val allNodes by viewModel.allBranchNodes.collectAsStateWithLifecycle()
+    val allOptions by viewModel.allOptions.collectAsStateWithLifecycle()
 
-    var assetCode by remember { mutableStateOf(initialAsset.assetCode) }
-    var category by remember { mutableStateOf(initialAsset.category) }
-    var computerType by remember { mutableStateOf(if (initialAsset.computerType.isNotBlank()) initialAsset.computerType else "کیس") }
+    val isNew = initialAsset.id == 0L
+    val branchCodeDigits = remember(activeBranch?.branchCode) {
+        DateUtils.toEnglishDigits(activeBranch?.branchCode.orEmpty()).filter { it.isDigit() }.take(4)
+    }
+
+    // Default Social Security branch asset code prefix: <branchCode>/ (e.g. 6810/), fully editable if asset has another code
+    val defaultCodePrefix = remember(branchCodeDigits) {
+        if (branchCodeDigits.isNotEmpty()) "$branchCodeDigits/" else ""
+    }
+
+    var assetCode by remember(initialAsset.id, initialAsset.assetCode) {
+        mutableStateOf(
+            if (initialAsset.assetCode.isNotBlank()) initialAsset.assetCode else defaultCodePrefix
+        )
+    }
+
+    LaunchedEffect(defaultCodePrefix) {
+        if (isNew && assetCode.isBlank() && defaultCodePrefix.isNotEmpty()) {
+            assetCode = defaultCodePrefix
+        }
+    }
+
+    var category by remember { mutableStateOf(initialAsset.category.ifBlank { "کامپیوتر" }) }
+    var subType by remember {
+        mutableStateOf(
+            initialAsset.computerType.ifBlank {
+                BranchPresets.subTypesForCategory(initialAsset.category.ifBlank { "کامپیوتر" }).firstOrNull().orEmpty()
+            }
+        )
+    }
     var brand by remember { mutableStateOf(initialAsset.brand) }
     var model by remember { mutableStateOf(initialAsset.model) }
-    var screenSize by remember { mutableStateOf(initialAsset.screenSize) }
-    var cpuType by remember { mutableStateOf(if (initialAsset.cpuType.isNotBlank()) initialAsset.cpuType else "Core i5") }
-    var cpuSeries by remember { mutableStateOf(if (initialAsset.cpuSeries.isNotBlank()) initialAsset.cpuSeries else "12400") }
-    var ramSize by remember { mutableStateOf(if (initialAsset.ramSize.isNotBlank()) initialAsset.ramSize else "16 گیگابایت") }
-    var storageDetails by remember { mutableStateOf(initialAsset.storageDetails) }
     var serialNumber by remember { mutableStateOf(initialAsset.serialNumber) }
+
+    // Camera scanner target state (null = closed)
+    var activeCameraScanTarget by remember { mutableStateOf<CameraScanTarget?>(null) }
+
+    // Hardware & category-specific fields (#14, #15)
+    var screenSize by remember { mutableStateOf(initialAsset.screenSize) }
+    var cpuType by remember { mutableStateOf(initialAsset.cpuType) }
+    var cpuSeries by remember { mutableStateOf(initialAsset.cpuSeries) }
+    var ramSize by remember { mutableStateOf(initialAsset.ramSize) }
+    var storageDetails by remember { mutableStateOf(initialAsset.storageDetails) }
+    var motherboard by remember { mutableStateOf(initialAsset.motherboard) }
+    var caseName by remember { mutableStateOf(initialAsset.caseName) }
+    var powerRating by remember { mutableStateOf(initialAsset.powerRating) }
+    var voipExtension by remember { mutableStateOf(initialAsset.voipExtension) }
+
+    // Network fields
+    var isNetworkEnabled by remember {
+        mutableStateOf(
+            initialAsset.isNetworkEnabled ||
+                initialAsset.ipAddress.isNotBlank() ||
+                initialAsset.networkNode.isNotBlank()
+        )
+    }
     var networkNode by remember { mutableStateOf(initialAsset.networkNode) }
-    var ipBranch1 by remember { mutableStateOf(initialAsset.ipBranch1) }
-    var ipBranch2 by remember { mutableStateOf(initialAsset.ipBranch2) }
-    var status by remember { mutableStateOf(initialAsset.status) }
+    var ipAddress by remember { mutableStateOf(initialAsset.ipAddress) }
+    var macAddress by remember { mutableStateOf(initialAsset.macAddress) }
+
+    // Assignment & Status
+    var status by remember { mutableStateOf(initialAsset.status.ifBlank { "موجود در انبار" }) }
     var selectedEmployeeId by remember { mutableStateOf(initialAsset.currentEmployeeId) }
-    var selectedLocationName by remember { mutableStateOf(initialAsset.currentLocationName) }
+    var selectedEmployeeName by remember { mutableStateOf(initialAsset.currentEmployeeName) }
+    var selectedLocation by remember {
+        mutableStateOf(
+            initialAsset.currentLocationName.ifBlank {
+                allLocations.firstOrNull()?.name ?: "فناوری اطلاعات"
+            }
+        )
+    }
     var notes by remember { mutableStateOf(initialAsset.notes) }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(
+    // #14: Special PC Case mode -> hide Brand & Model, capture Motherboard + Case Name + CPU/RAM/Storage
+    val isPcCase = category == "کامپیوتر" && subType == "کیس"
+
+    val availableFreeNodes = remember(allNodes, initialAsset.networkNode) {
+        allNodes.filter { it.status == "idle" || it.nodeCode == initialAsset.networkNode }
+    }
+
+    // Dynamic options from ConfigOptionEntity (#2, #9, #10, #15)
+    val suggestedBrands = remember(allOptions, category, subType) {
+        val dbBrands = allOptions
+            .filter { it.category == BranchPresets.OPT_BRAND && it.itemGroup == category }
+            .map { it.optionValue }
+        if (dbBrands.isNotEmpty()) dbBrands.distinct()
+        else BranchPresets.brandsForCategory(category, subType)
+    }
+
+    val suggestedModels = remember(allOptions, category, brand) {
+        if (brand.isBlank()) {
+            emptyList()
+        } else {
+            val groupKey = "$category|${brand.trim()}"
+            val dbModels = allOptions
+                .filter {
+                    it.category == BranchPresets.OPT_MODEL &&
+                        it.itemGroup.equals(groupKey, ignoreCase = true)
+                }
+                .map { it.optionValue }
+            if (dbModels.isNotEmpty()) dbModels.distinct()
+            else BranchPresets.modelsForBrand(category, brand)
+        }
+    }
+
+    val suggestedSubTypes = remember(category) {
+        BranchPresets.subTypesForCategory(category)
+    }
+
+    fun hwOptions(group: String, fallback: List<String>): List<String> {
+        val dbList = allOptions
+            .filter { it.category == BranchPresets.OPT_HARDWARE && it.itemGroup == group }
+            .map { it.optionValue }
+        return if (dbList.isNotEmpty()) dbList.distinct() else fallback
+    }
+
+    val cpuTypeOptions = remember(allOptions) { hwOptions(BranchPresets.HW_CPU_TYPE, BranchPresets.cpuTypes) }
+    val cpuSeriesOptions = remember(allOptions) { hwOptions(BranchPresets.HW_CPU_SERIES, BranchPresets.cpuSeriesList) }
+    val ramOptions = remember(allOptions) { hwOptions(BranchPresets.HW_RAM_SIZE, BranchPresets.ramSizes) }
+    val storageListOptions = remember(allOptions) { hwOptions(BranchPresets.HW_STORAGE, BranchPresets.storageOptions) }
+    val motherboardOptions = remember(allOptions) { hwOptions(BranchPresets.HW_MOTHERBOARD, BranchPresets.motherboardPresets) }
+    val caseNameOptions = remember(allOptions) { hwOptions(BranchPresets.HW_CASE_NAME, BranchPresets.caseNamePresets) }
+    val monitorSizeOptions = remember(allOptions) { hwOptions(BranchPresets.HW_MONITOR_SIZE, BranchPresets.monitorSizes) }
+    val upsRatingOptions = remember(allOptions) { hwOptions(BranchPresets.HW_UPS_RATING, BranchPresets.upsRatings) }
+
+    val isAssetCodeValid = remember(assetCode, defaultCodePrefix) {
+        val cleaned = DateUtils.toEnglishDigits(assetCode).trim()
+        cleaned.isNotBlank() && cleaned != defaultCodePrefix && !cleaned.endsWith("/")
+    }
+
+    val themeExtras = LocalThemeExtras.current
+
+    ModernRtlDialog(onDismissRequest = onDismiss) {
+        Card(
             modifier = Modifier
                 .fillMaxWidth(0.95f)
-                .fillMaxHeight(0.92f),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface
+                .widthIn(max = 600.dp)
+                .fillMaxHeight(0.93f),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.cardElevation(defaultElevation = 10.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(18.dp)
-            ) {
+            Column(modifier = Modifier.fillMaxSize()) {
                 // Header
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (initialAsset.id == 0L) "ثبت دارایی جدید" else "ویرایش مشخصات دارایی",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    IconButton(onClick = onDismiss) {
-                        Icon(imageVector = Icons.Default.Close, contentDescription = "بستن")
-                    }
-                }
-
-                Divider(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.padding(vertical = 8.dp))
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    // Category Selection Pills
-                    Text(text = "نوع تجهیز (دسته‌بندی):", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf("مانیتور", "کامپیوتر", "چاپگر", "اسکنر", "تلفن", "تبلت", "سوئیچ", "سایر").forEach { cat ->
-                            val isSelected = category == cat
-                            Surface(
-                                onClick = {
-                                    category = cat
-                                    // Set default brand based on category
-                                    when (cat) {
-                                        "مانیتور" -> { brand = "سامسونگ"; screenSize = "24 اینچ" }
-                                        "کامپیوتر" -> { brand = "Master Tech"; model = "MP600" }
-                                        "چاپگر" -> { brand = "HP"; model = "2035d" }
-                                        "اسکنر" -> { brand = "Kodak"; model = "i2600" }
-                                        "تلفن" -> { brand = "Yealink"; model = "T27G" }
-                                        "تبلت" -> { brand = "Samsung"; model = "Galaxy Tab A8" }
-                                    }
-                                },
-                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow,
-                                contentColor = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text(
-                                    text = cat,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    // Asset Code & Serial Number
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = assetCode,
-                            onValueChange = { assetCode = it },
-                            label = { Text("کد اموال *") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = serialNumber,
-                            onValueChange = { serialNumber = it },
-                            label = { Text("شماره سریال S/N") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    // If Category is Computer -> Choose Mini PC vs Case
-                    if (category == "کامپیوتر") {
-                        Text(text = "نوع سیستم کامپیوتر:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            listOf("کیس", "مینی پی سی").forEach { cType ->
-                                val isSelected = computerType == cType
-                                Surface(
-                                    onClick = { computerType = cType },
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow,
-                                    contentColor = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Box(modifier = Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                                        Text(text = cType, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Brand Selection
-                    Text(text = "نام برند:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    val brandOptions = when (category) {
-                        "مانیتور" -> listOf("سامسونگ", "ال جی", "MSI", "Univo", "X.Vision")
-                        "کامپیوتر" -> if (computerType == "مینی پی سی") listOf("Master Tech", "Univo", "ThinAva", "Htaron", "SimAva") else listOf("Master Tech", "Green", "HP", "Lenovo")
-                        "چاپگر" -> listOf("HP", "Gplus", "G&B")
-                        "اسکنر" -> listOf("Kodak", "Avision", "Fujitsu")
-                        "تلفن" -> listOf("Yealink", "Fanvil", "Cisco")
-                        "تبلت" -> listOf("Samsung", "Lenovo")
-                        else -> listOf("متفرقه")
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        brandOptions.forEach { b ->
-                            val isSelected = brand == b
-                            Surface(
-                                onClick = { brand = b },
-                                color = if (isSelected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.surfaceContainerLow,
-                                contentColor = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Text(text = b, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
-                            }
-                        }
-                    }
-                    OutlinedTextField(
-                        value = brand,
-                        onValueChange = { brand = it },
-                        label = { Text("برند دلخواه (اختیاری)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    // Model Selection
-                    val modelOptions = when (category) {
-                        "چاپگر" -> if (brand == "HP") listOf("2014", "2015d", "2035d", "2055d", "400dn", "402dn", "501dn") else listOf("1402dn")
-                        "اسکنر" -> listOf("i2600", "AV186+")
-                        "تلفن" -> listOf("T21P E2", "T27G", "X3SP", "X4U")
-                        "کامپیوتر" -> if (computerType == "مینی پی سی") listOf("MP500", "MP600", "V200") else listOf("MP600", "Avan 700", "G5")
-                        else -> emptyList()
-                    }
-                    if (modelOptions.isNotEmpty()) {
-                        Text(text = "مدل‌های پرکاربرد:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            modelOptions.forEach { m ->
-                                val isSelected = model == m
-                                Surface(
-                                    onClick = { model = m },
-                                    color = if (isSelected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.surfaceContainerLow,
-                                    contentColor = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                    shape = RoundedCornerShape(8.dp)
-                                ) {
-                                    Text(text = m, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
-                                }
-                            }
-                        }
-                    }
-                    OutlinedTextField(
-                        value = model,
-                        onValueChange = { model = it },
-                        label = { Text("مدل دستگاه *") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    // Monitor Screen Size
-                    if (category == "مانیتور") {
-                        Text(text = "سایز صفحه نمایش (اینچ):", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("17 اینچ", "19 اینچ", "20 اینچ", "22 اینچ", "24 اینچ").forEach { s ->
-                                val isSelected = screenSize == s
-                                Surface(
-                                    onClick = { screenSize = s },
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow,
-                                    contentColor = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Box(modifier = Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                                        Text(text = s, fontSize = 10.sp)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Case Specs (CPU Type, CPU Series, RAM, Storage)
-                    if (category == "کامپیوتر" && computerType == "کیس") {
-                        Text(text = "مشخصات پردازنده و رم:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf("Pentium", "Celeron", "Core i3", "Core i5", "Core i7").forEach { cpu ->
-                                val isSelected = cpuType == cpu
-                                Surface(
-                                    onClick = { cpuType = cpu },
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow,
-                                    contentColor = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                    shape = RoundedCornerShape(6.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Box(modifier = Modifier.padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
-                                        Text(text = cpu, fontSize = 10.sp)
-                                    }
-                                }
-                            }
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedTextField(
-                                value = cpuSeries,
-                                onValueChange = { cpuSeries = it },
-                                label = { Text("سری پردازنده (مثلاً 12400)") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                            OutlinedTextField(
-                                value = ramSize,
-                                onValueChange = { ramSize = it },
-                                label = { Text("میزان رم (مثلاً 16GB)") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-
-                        OutlinedTextField(
-                            value = storageDetails,
-                            onValueChange = { storageDetails = it },
-                            label = { Text("هارد / حافظه (مثلاً 512GB SSD)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-
-                    // Network Node & Static IP (Required for Computers & Network Printers)
-                    if (category == "کامپیوتر" || category == "چاپگر") {
-                        Text(text = "تنظیمات شبکه و نود:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedTextField(
-                                value = networkNode,
-                                onValueChange = { networkNode = it.uppercase() },
-                                label = { Text("نود شبکه (مثلاً B12, A04)") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                            OutlinedTextField(
-                                value = ipBranch1,
-                                onValueChange = { ipBranch1 = it },
-                                label = { Text("IP استاتیک شعبه ۱") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-
-                        OutlinedTextField(
-                            value = ipBranch2,
-                            onValueChange = { ipBranch2 = it },
-                            label = { Text("IP استاتیک شعبه ۲ (مثلاً 172.31.14.60)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-
-                    // Assignment to Employee & Location
-                    Text(text = "تخصیص به کارمند و محل استقرار:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-
-                    // Employee Dropdown
-                    var empExpanded by remember { mutableStateOf(false) }
-                    val currentEmployee = employees.find { it.id == selectedEmployeeId }
-
-                    Box {
-                        OutlinedButton(
-                            onClick = { empExpanded = true },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = currentEmployee?.let { "${it.fullName} (کد پرسنلی: ${it.personnelNumber})" } ?: "تحویل به هیچ کارمندی داده نشده (در انبار)",
-                                    fontSize = 12.sp
-                                )
-                            }
-                        }
-
-                        DropdownMenu(
-                            expanded = empExpanded,
-                            onDismissRequest = { empExpanded = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("فاقد تحویل‌گیرنده (موجود در انبار)") },
-                                onClick = {
-                                    selectedEmployeeId = null
-                                    status = "موجود در انبار"
-                                    empExpanded = false
-                                }
-                            )
-                            employees.forEach { emp ->
-                                DropdownMenuItem(
-                                    text = { Text("${emp.fullName} • واحد ${emp.defaultLocation}") },
-                                    onClick = {
-                                        selectedEmployeeId = emp.id
-                                        selectedLocationName = emp.defaultLocation
-                                        status = "فعال - تحویل"
-                                        empExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    // Location Dropdown
-                    var locExpanded by remember { mutableStateOf(false) }
-                    Box {
-                        OutlinedButton(
-                            onClick = { locExpanded = true },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "محل استقرار: $selectedLocationName",
-                                    fontSize = 12.sp
-                                )
-                            }
-                        }
-
-                        DropdownMenu(
-                            expanded = locExpanded,
-                            onDismissRequest = { locExpanded = false }
-                        ) {
-                            locations.forEach { loc ->
-                                DropdownMenuItem(
-                                    text = { Text("${loc.name} (${loc.floor})") },
-                                    onClick = {
-                                        selectedLocationName = loc.name
-                                        locExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = notes,
-                        onValueChange = { notes = it },
-                        label = { Text("توضیحات و یادداشت تکنسین") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                // Footer Buttons
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 12.dp),
+                        .background(themeExtras.palette.headerStart)
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isNew) "ثبت تجهیز جدید در شعبه" else "ویرایش مشخصات تجهیز",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "${activeBranch?.branchName ?: ""} | فیلدهای ستاره‌دار الزامی هستند",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = BrandTealContainer
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "بستن", tint = Color.White)
+                    }
+                }
+
+                // Scrollable Form
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // #13: Smart Label Scanner CTA right at the top of Asset Registration!
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "اسکن هوشمند برچسب تجهیز",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "خوانش پلاک فارسی، سریال، برند، مدل و انتخاب دستی فیلدها با دوربین",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Button(
+                                    onClick = { activeCameraScanTarget = CameraScanTarget.SMART_LABEL },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = BrandTealSecondary),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                    modifier = Modifier.testTag("smart_label_scan_btn")
+                                ) {
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("اسکن هوشمند", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+
+                    // 1. Category 1-Tap Chips (#18: clears irrelevant fields when switching category!)
+                    item {
+                        AssetSectionLabel("۱. نوع تجهیز")
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(BranchPresets.assetCategories) { cat ->
+                                FilterChip(
+                                    selected = category == cat,
+                                    onClick = {
+                                        if (category != cat) {
+                                            category = cat
+                                            subType = BranchPresets.subTypesForCategory(cat).firstOrNull().orEmpty()
+                                            // Clear cross-category stale fields (#18)
+                                            brand = ""
+                                            model = ""
+                                            cpuType = ""
+                                            cpuSeries = ""
+                                            ramSize = ""
+                                            storageDetails = ""
+                                            motherboard = ""
+                                            caseName = ""
+                                            screenSize = ""
+                                            powerRating = ""
+                                            voipExtension = ""
+                                            isNetworkEnabled = cat in listOf("کامپیوتر", "چاپگر", "تلفن VoIP", "تجهیزات شبکه", "تبلت و لپ‌تاپ")
+                                        }
+                                    },
+                                    label = { Text(cat, style = MaterialTheme.typography.labelMedium) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = BrandNavyPrimary,
+                                        selectedLabelColor = Color.White
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    // 2. Asset Code (6810/1234 format) - #8: Numeric keyboard & LTR alignment!
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    OutlinedTextField(
+                                        value = assetCode,
+                                        onValueChange = { input ->
+                                            assetCode = CameraCodeParser.normalizePersianAndPlateDigits(input)
+                                                .replace(" ", "")
+                                        },
+                                        label = {
+                                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                                RequiredFieldLabel("کد اموال شعبه")
+                                            }
+                                        },
+                                        placeholder = {
+                                            Text(
+                                                text = if (defaultCodePrefix.isNotEmpty()) "${defaultCodePrefix}1234" else "6810/1234",
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                textAlign = TextAlign.Left
+                                            )
+                                        },
+                                        textStyle = TextStyle(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 17.sp,
+                                            textAlign = TextAlign.Left,
+                                            color = BrandNavyPrimary
+                                        ),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("asset_code_input"),
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+                                }
+                                Button(
+                                    onClick = { activeCameraScanTarget = CameraScanTarget.ASSET_CODE },
+                                    modifier = Modifier
+                                        .height(56.dp)
+                                        .testTag("scan_asset_code_camera_btn"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = BrandTealSecondary),
+                                    contentPadding = PaddingValues(horizontal = 14.dp)
+                                ) {
+                                    Icon(Icons.Rounded.CameraAlt, contentDescription = "اسکن کد اموال با دوربین", modifier = Modifier.size(20.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("دوربین", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "پیش‌فرض با ۴ رقم کد شعبه شروع می‌شود و قابل ویرایش است",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (defaultCodePrefix.isNotEmpty() && !assetCode.startsWith(defaultCodePrefix)) {
+                                    TextButton(
+                                        onClick = { assetCode = defaultCodePrefix },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                    ) {
+                                        Text(
+                                            text = "درج $defaultCodePrefix",
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = BrandTealSecondary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 3. Subtype Chips
+                    if (suggestedSubTypes.isNotEmpty()) {
+                        item {
+                            AssetSectionLabel("زیرگروه تجهیز")
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(suggestedSubTypes) { st ->
+                                    FilterChip(
+                                        selected = subType == st,
+                                        onClick = {
+                                            subType = st
+                                            if (category == "کامپیوتر" && st == "کیس") {
+                                                brand = ""
+                                                model = ""
+                                            }
+                                        },
+                                        label = { Text(st, style = MaterialTheme.typography.labelMedium) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = BrandTealSecondary,
+                                            selectedLabelColor = Color.White
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 4. Brand & Model (HIDDEN for Computer -> Case per #14; English & brand-scoped per #9, #10!)
+                    if (!isPcCase) {
+                        item {
+                            AssetSectionLabel("۲. برند و مدل")
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(suggestedBrands) { b ->
+                                    FilterChip(
+                                        selected = brand.equals(b, ignoreCase = true),
+                                        onClick = {
+                                            if (!brand.equals(b, ignoreCase = true)) {
+                                                brand = b
+                                                model = ""
+                                            }
+                                        },
+                                        label = { Text(b, style = MaterialTheme.typography.labelMedium) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = BrandTealSecondary,
+                                            selectedLabelColor = Color.White
+                                        )
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = brand,
+                                    onValueChange = { brand = it },
+                                    label = { RequiredFieldLabel("برند") },
+                                    placeholder = { Text("مثلاً HP") },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("asset_brand_input"),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                OutlinedTextField(
+                                    value = model,
+                                    onValueChange = { model = it },
+                                    label = { Text("مدل") },
+                                    placeholder = { Text("انتخاب یا تایپ") },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("asset_model_input"),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                            }
+                            if (brand.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                if (suggestedModels.isNotEmpty()) {
+                                    Text(
+                                        text = "مدل‌های پیشنهادی برند $brand:",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = LightOnSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        items(suggestedModels) { m ->
+                                            FilterChip(
+                                                selected = model.equals(m, ignoreCase = true),
+                                                onClick = { model = m },
+                                                label = { Text(m, style = MaterialTheme.typography.labelSmall) }
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Text(
+                                        text = "مدل را تایپ کنید؛ پس از ذخیره خودکار به لیست انتخاب سریع برند $brand اضافه می‌شود.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = BrandTealSecondary
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Serial Number with Camera Scan Button (LTR input)
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                OutlinedTextField(
+                                    value = serialNumber,
+                                    onValueChange = { serialNumber = DateUtils.toEnglishDigits(it).uppercase() },
+                                    label = {
+                                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                            Text("شماره سریال")
+                                        }
+                                    },
+                                    textStyle = TextStyle(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        textAlign = TextAlign.Left,
+                                        fontSize = 15.sp
+                                    ),
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("asset_serial_input"),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                            }
+                            FilledTonalButton(
+                                onClick = { activeCameraScanTarget = CameraScanTarget.SERIAL_NUMBER },
+                                modifier = Modifier
+                                    .height(56.dp)
+                                    .testTag("scan_serial_camera_btn"),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp)
+                            ) {
+                                Icon(Icons.Rounded.CameraAlt, contentDescription = "اسکن سریال با دوربین", modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("اسکن", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+
+                    // 5. Category-Specific Technical Specs (#14, #15)
+                    if (category == "کامپیوتر" || category == "تبلت و لپ‌تاپ") {
+                        item {
+                            AssetSectionLabel(
+                                if (isPcCase) "۲. مشخصات سخت‌افزاری کیس"
+                                else "مشخصات سخت‌افزاری"
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                if (isPcCase) {
+                                    Text("نام / مدل کیس:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        items(caseNameOptions) { cn ->
+                                            FilterChip(
+                                                selected = caseName.equals(cn, ignoreCase = true),
+                                                onClick = { caseName = cn },
+                                                label = { Text(cn, style = MaterialTheme.typography.labelSmall) },
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = BrandTealSecondary,
+                                                    selectedLabelColor = Color.White
+                                                )
+                                            )
+                                        }
+                                    }
+                                    OutlinedTextField(
+                                        value = caseName,
+                                        onValueChange = { caseName = it },
+                                        label = { RequiredFieldLabel("نام کیس") },
+                                        placeholder = { Text("مثلاً: Green Ava یا Master Tech T300") },
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("asset_case_name_input"),
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+
+                                    Text("مادربورد:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        items(motherboardOptions) { mb ->
+                                            FilterChip(
+                                                selected = motherboard.equals(mb, ignoreCase = true),
+                                                onClick = { motherboard = mb },
+                                                label = { Text(mb, style = MaterialTheme.typography.labelSmall) },
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = BrandNavyPrimary,
+                                                    selectedLabelColor = Color.White
+                                                )
+                                            )
+                                        }
+                                    }
+                                    OutlinedTextField(
+                                        value = motherboard,
+                                        onValueChange = { motherboard = it },
+                                        label = { Text("مدل مادربورد") },
+                                        placeholder = { Text("مثلاً: Asus H610M-K") },
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("asset_motherboard_input"),
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+                                }
+
+                                Text("پردازنده:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(cpuTypeOptions) { c ->
+                                        FilterChip(
+                                            selected = cpuType == c,
+                                            onClick = { cpuType = if (cpuType == c) "" else c },
+                                            label = { Text(c) }
+                                        )
+                                    }
+                                }
+                                Text("نسل پردازنده:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(cpuSeriesOptions) { s ->
+                                        FilterChip(
+                                            selected = cpuSeries == s,
+                                            onClick = { cpuSeries = if (cpuSeries == s) "" else s },
+                                            label = { Text(s) }
+                                        )
+                                    }
+                                }
+                                Text("حافظه رم:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(ramOptions) { r ->
+                                        FilterChip(
+                                            selected = ramSize == r,
+                                            onClick = { ramSize = if (ramSize == r) "" else r },
+                                            label = { Text("RAM $r") }
+                                        )
+                                    }
+                                }
+                                Text("هارد / SSD:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(storageListOptions) { st ->
+                                        FilterChip(
+                                            selected = storageDetails == st,
+                                            onClick = { storageDetails = if (storageDetails == st) "" else st },
+                                            label = { Text(st) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else if (category == "مانیتور") {
+                        item {
+                            AssetSectionLabel("سایز صفحه نمایش")
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(monitorSizeOptions) { sz ->
+                                    FilterChip(
+                                        selected = screenSize == sz,
+                                        onClick = { screenSize = if (screenSize == sz) "" else sz },
+                                        label = { Text(sz) }
+                                    )
+                                }
+                            }
+                        }
+                    } else if (category == "UPS") {
+                        item {
+                            AssetSectionLabel("توان UPS")
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(upsRatingOptions) { p ->
+                                    FilterChip(
+                                        selected = powerRating == p,
+                                        onClick = { powerRating = if (powerRating == p) "" else p },
+                                        label = { Text(p) }
+                                    )
+                                }
+                            }
+                        }
+                    } else if (category == "تلفن VoIP") {
+                        item {
+                            OutlinedTextField(
+                                value = voipExtension,
+                                onValueChange = { voipExtension = DateUtils.toEnglishDigits(it) },
+                                label = { Text("شماره داخلی VoIP") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                        }
+                    }
+
+                    // 6. Network Integration (#16: Prominent teal LTR prefix + compact numeric last-octet box!)
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Lan, contentDescription = null, tint = BrandTealSecondary)
+                                        Text("متصل به شبکه شعبه", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    }
+                                    Switch(checked = isNetworkEnabled, onCheckedChange = { isNetworkEnabled = it })
+                                }
+
+                                if (isNetworkEnabled) {
+                                    BranchIpLastOctetInput(
+                                        subnetPrefix = activeBranch?.subnetPrefix ?: "172.31.",
+                                        ipAddress = ipAddress,
+                                        onIpAddressChange = { ipAddress = it }
+                                    )
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedTextField(
+                                            value = networkNode,
+                                            onValueChange = { networkNode = DateUtils.toEnglishDigits(it).uppercase() },
+                                            label = { Text("کد نود / پچ‌پنل") },
+                                            placeholder = { Text("مثلاً A05") },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                        OutlinedTextField(
+                                            value = macAddress,
+                                            onValueChange = { macAddress = DateUtils.toEnglishDigits(it).uppercase() },
+                                            label = { Text("آدرس MAC") },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                    }
+
+                                    if (availableFreeNodes.isNotEmpty()) {
+                                        Text(
+                                            text = "پورت‌های آزاد پچ‌پنل شعبه:",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            items(availableFreeNodes.take(20)) { freeNode ->
+                                                FilterChip(
+                                                    selected = networkNode == freeNode.nodeCode,
+                                                    onClick = { networkNode = freeNode.nodeCode },
+                                                    label = {
+                                                        Text(
+                                                            freeNode.nodeCode,
+                                                            fontFamily = JetBrainsMonoFontFamily,
+                                                            style = MaterialTheme.typography.labelSmall
+                                                        )
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 7. Status, Searchable Custodian Picker (#12), & Location
+                    item {
+                        AssetSectionLabel("۳. وضعیت، تحویل‌گیرنده و واحد استقرار")
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(BranchPresets.assetStatuses) { st ->
+                                FilterChip(
+                                    selected = status == st,
+                                    onClick = {
+                                        status = st
+                                        if (st.contains("انبار") || st.contains("اسقاط")) {
+                                            selectedEmployeeId = null
+                                            selectedEmployeeName = ""
+                                        }
+                                    },
+                                    label = { Text(st, style = MaterialTheme.typography.labelMedium) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = BrandNavyPrimary,
+                                        selectedLabelColor = Color.White
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    // #12: Searchable Employee Picker built for 200+ personnel!
+                    if (allEmployees.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "تحویل‌گیرنده | ${DateUtils.formatNumber(allEmployees.size)} همکار:",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            SearchableEmployeePicker(
+                                employees = allEmployees,
+                                selectedEmployeeId = selectedEmployeeId,
+                                selectedEmployeeName = selectedEmployeeName,
+                                onEmployeeSelected = { emp ->
+                                    if (emp == null) {
+                                        selectedEmployeeId = null
+                                        selectedEmployeeName = ""
+                                        if (status.startsWith("فعال")) status = "موجود در انبار"
+                                    } else {
+                                        selectedEmployeeId = emp.id
+                                        selectedEmployeeName = emp.fullName
+                                        if (emp.defaultLocation.isNotBlank()) {
+                                            selectedLocation = emp.defaultLocation
+                                        }
+                                        status = "فعال - تحویل"
+                                    }
+                                }
+                            )
+                        }
+                    }
+
+                    if (allLocations.isNotEmpty()) {
+                        item {
+                            Text("واحد استقرار:", style = MaterialTheme.typography.labelMedium, color = LightOnSurfaceVariant)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(allLocations) { loc ->
+                                    FilterChip(
+                                        selected = selectedLocation == loc.name,
+                                        onClick = { selectedLocation = loc.name },
+                                        label = { Text(loc.name, style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        OutlinedTextField(
+                            value = selectedLocation,
+                            onValueChange = { selectedLocation = it },
+                            label = { RequiredFieldLabel("نام واحد / اتاق استقرار") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+
+                    item {
+                        OutlinedTextField(
+                            value = notes,
+                            onValueChange = { notes = it },
+                            label = { Text("یادداشت فنی") },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+                }
+
+                // Footer Buttons
+                HorizontalDivider(color = LightOutlineVariant)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OutlinedButton(
                         onClick = onDismiss,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp)
                     ) {
                         Text("انصراف")
                     }
-
+                    val isComputerFamily = category == "کامپیوتر" || category == "تبلت و لپ‌تاپ"
                     Button(
                         onClick = {
-                            if (assetCode.isNotBlank() && model.isNotBlank()) {
-                                val empName = employees.find { it.id == selectedEmployeeId }?.fullName ?: ""
-                                val updated = initialAsset.copy(
-                                    assetCode = assetCode.trim(),
+                            val normalizedCode = CameraCodeParser.normalizeCode(
+                                assetCode,
+                                CameraScanTarget.ASSET_CODE,
+                                branchCodeDigits
+                            )
+                            // #14 & #18: Strictly sanitize category-specific specs before saving!
+                            val sanitizedBrand = if (isPcCase) "" else brand.trim().ifBlank { "Other" }
+                            val sanitizedModel = if (isPcCase) "" else model.trim()
+                            viewModel.saveAsset(
+                                initialAsset.copy(
+                                    branchId = activeBranch?.id ?: initialAsset.branchId,
+                                    assetCode = normalizedCode,
                                     category = category,
-                                    computerType = if (category == "کامپیوتر") computerType else "",
-                                    brand = brand.trim(),
-                                    model = model.trim(),
+                                    computerType = subType,
+                                    brand = sanitizedBrand,
+                                    model = sanitizedModel,
                                     screenSize = if (category == "مانیتور") screenSize else "",
-                                    cpuType = if (category == "کامپیوتر" && computerType == "کیس") cpuType else "",
-                                    cpuSeries = if (category == "کامپیوتر" && computerType == "کیس") cpuSeries.trim() else "",
-                                    ramSize = if (category == "کامپیوتر" && computerType == "کیس") ramSize.trim() else "",
-                                    storageDetails = storageDetails.trim(),
+                                    cpuType = if (isComputerFamily) cpuType else "",
+                                    cpuSeries = if (isComputerFamily) cpuSeries else "",
+                                    ramSize = if (isComputerFamily) ramSize else "",
+                                    storageDetails = if (isComputerFamily) storageDetails else "",
+                                    motherboard = if (isPcCase) motherboard.trim() else "",
+                                    caseName = if (isPcCase) caseName.trim() else "",
+                                    powerRating = if (category == "UPS") powerRating else "",
                                     serialNumber = serialNumber.trim(),
-                                    networkNode = networkNode.trim(),
-                                    ipBranch1 = ipBranch1.trim(),
-                                    ipBranch2 = ipBranch2.trim(),
-                                    isNetworkEnabled = ipBranch1.isNotBlank() || networkNode.isNotBlank(),
+                                    networkNode = if (isNetworkEnabled) networkNode.trim() else "",
+                                    ipAddress = if (isNetworkEnabled) ipAddress.trim() else "",
+                                    macAddress = if (isNetworkEnabled) macAddress.trim() else "",
+                                    voipExtension = if (category == "تلفن VoIP") voipExtension.trim() else "",
+                                    isNetworkEnabled = isNetworkEnabled,
                                     status = status,
                                     currentEmployeeId = selectedEmployeeId,
-                                    currentEmployeeName = empName,
-                                    currentLocationName = selectedLocationName,
+                                    currentEmployeeName = selectedEmployeeName,
+                                    currentLocationName = selectedLocation.trim().ifBlank { "فناوری اطلاعات" },
                                     notes = notes.trim()
                                 )
-                                viewModel.saveAsset(updated)
-                            }
+                            )
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        enabled = isAssetCodeValid,
+                        modifier = Modifier
+                            .weight(1.4f)
+                            .heightIn(min = 48.dp)
+                            .testTag("save_asset_btn"),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
+                        colors = ButtonDefaults.buttonColors(containerColor = BrandNavyPrimary)
                     ) {
-                        Text("ذخیره مشخصات", fontWeight = FontWeight.Bold)
+                        Icon(Icons.Rounded.Check, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (isNew) "ثبت دارایی" else "ذخیره تغییرات", fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
     }
+
+    // Real Camera Scanner Modal (Smart Label OR Asset Code OR Serial Number)
+    activeCameraScanTarget?.let { target ->
+        CameraCodeScannerDialog(
+            title = when (target) {
+                CameraScanTarget.SMART_LABEL -> "اسکن هوشمند برچسب تجهیز"
+                CameraScanTarget.ASSET_CODE -> "اسکن پلاک کد اموال"
+                else -> "اسکن شماره سریال دستگاه"
+            },
+            scanTarget = target,
+            branchCodeHint = branchCodeDigits,
+            extraKnownBrands = suggestedBrands,
+            initialMode = when (target) {
+                CameraScanTarget.SMART_LABEL -> CameraScanMode.SMART_LABEL
+                CameraScanTarget.ASSET_CODE -> CameraScanMode.OCR
+                else -> CameraScanMode.BARCODE
+            },
+            onCodeScanned = { scanned ->
+                if (target == CameraScanTarget.ASSET_CODE) {
+                    assetCode = scanned
+                } else {
+                    serialNumber = scanned
+                }
+                activeCameraScanTarget = null
+            },
+            onSmartLabelScanned = if (target == CameraScanTarget.SMART_LABEL) {
+                { result ->
+                    if (result.assetCode.isNotBlank()) assetCode = result.assetCode
+                    if (result.serialNumber.isNotBlank()) serialNumber = result.serialNumber
+                    if (result.macAddress.isNotBlank()) {
+                        macAddress = result.macAddress
+                        isNetworkEnabled = true
+                    }
+                    if (!isPcCase) {
+                        if (result.brand.isNotBlank()) brand = result.brand
+                        if (result.model.isNotBlank()) model = result.model
+                        if (result.brand.isNotBlank()) {
+                            viewModel.ensureBrandAndModelOption(category, result.brand, result.model)
+                        }
+                    }
+                    val summary = listOfNotNull(
+                        result.assetCode.takeIf { it.isNotBlank() }?.let { "کد $it" },
+                        result.brand.takeIf { it.isNotBlank() }?.let { "برند $it" },
+                        result.model.takeIf { it.isNotBlank() }?.let { "مدل $it" },
+                        result.serialNumber.takeIf { it.isNotBlank() }?.let { "سریال $it" },
+                        result.macAddress.takeIf { it.isNotBlank() }?.let { "MAC $it" }
+                    ).joinToString(" | ")
+                    if (summary.isNotBlank()) {
+                        viewModel.showToast("اطلاعات ثبت شد: $summary")
+                    }
+                    activeCameraScanTarget = null
+                }
+            } else null,
+            onDismiss = { activeCameraScanTarget = null }
+        )
+    }
+}
+
+@Composable
+private fun AssetSectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(bottom = 4.dp)
+    )
 }

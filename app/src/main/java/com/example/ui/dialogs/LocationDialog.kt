@@ -1,115 +1,199 @@
 package com.example.ui.dialogs
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import com.example.data.local.entities.LocationEntity
+import com.example.ui.components.ModernRtlDialog
+import com.example.ui.components.RequiredFieldLabel
+import com.example.ui.theme.*
+import com.example.utils.BranchPresets
+import com.example.utils.DateUtils
 import com.example.viewmodel.AppViewModel
 
 @Composable
 fun LocationDialog(
+    initialLocation: LocationEntity,
     viewModel: AppViewModel,
     onDismiss: () -> Unit
 ) {
-    var name by remember { mutableStateOf("") }
-    var floor by remember { mutableStateOf("همکف") }
-    var building by remember { mutableStateOf("ساختمان مرکزی") }
-    var isStorage by remember { mutableStateOf(false) }
+    val activeBranch by viewModel.activeBranch.collectAsState()
+    val isNew = initialLocation.id == 0L
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth(0.92f)
+    var name by remember { mutableStateOf(initialLocation.name) }
+    var floor by remember { mutableStateOf(initialLocation.floor.ifBlank { "همکف" }) }
+    var building by remember { mutableStateOf(initialLocation.building.ifBlank { "ساختمان مرکزی" }) }
+    var roomCode by remember { mutableStateOf(initialLocation.roomCode) }
+    var isStorage by remember { mutableStateOf(initialLocation.isStorage) }
+
+    ModernRtlDialog(onDismissRequest = onDismiss) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .widthIn(max = 540.dp),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.White)
         ) {
-            Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+            Column {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(BrandNavyPrimary)
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "افزودن محل استقرار جدید",
+                        text = if (isNew) "ثبت واحد / اتاق جدید" else "ویرایش مشخصات واحد",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
                     )
                     IconButton(onClick = onDismiss) {
-                        Icon(imageVector = Icons.Default.Close, contentDescription = "بستن")
+                        Icon(Icons.Rounded.Close, contentDescription = "بستن", tint = Color.White)
                     }
                 }
 
-                Divider(color = MaterialTheme.colorScheme.surfaceContainer)
-
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("نام واحد / اتاق (مثلاً بایگانی یا باجه ۵) *") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = floor,
-                    onValueChange = { floor = it },
-                    label = { Text("طبقه (مثلاً همکف، اول، منفی یک)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = building,
-                    onValueChange = { building = it },
-                    label = { Text("ساختمان (مثلاً ساختمان مرکزی، شعبه ۲)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 520.dp),
+                    contentPadding = PaddingValues(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Checkbox(
-                        checked = isStorage,
-                        onCheckedChange = { isStorage = it }
-                    )
-                    Text(text = "این مکان انبار تجهیزات (خدمات یا راکد) است")
+                    item {
+                        OutlinedTextField(
+                            value = name,
+                            onValueChange = { name = it },
+                            label = { RequiredFieldLabel("نام واحد یا اتاق") },
+                            placeholder = { Text("مثلاً: وصول حق بیمه، اتاق سرور، بایگانی...") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("location_name_input"),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+
+                    item {
+                        Text("طبقه (پیش‌فرض همکف):", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(BranchPresets.commonFloors) { fl ->
+                                FilterChip(
+                                    selected = floor == fl,
+                                    onClick = { floor = fl },
+                                    label = { Text(fl, style = MaterialTheme.typography.labelSmall) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = BrandNavyPrimary,
+                                        selectedLabelColor = Color.White
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    item {
+                        Text("ساختمان:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(BranchPresets.commonBuildings) { bld ->
+                                FilterChip(
+                                    selected = building == bld,
+                                    onClick = { building = bld },
+                                    label = { Text(bld, style = MaterialTheme.typography.labelSmall) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = BrandTealSecondary,
+                                        selectedLabelColor = Color.White
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    item {
+                        OutlinedTextField(
+                            value = roomCode,
+                            onValueChange = { roomCode = DateUtils.toEnglishDigits(it) },
+                            label = { Text("شماره اتاق (اختیاری)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("کاربری انبار (انبار IT یا راکد)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "تجهیزات مستقر در انبار به عنوان موجودی آماده تحویل محاسبه می‌شوند.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = LightOnSurfaceVariant
+                                )
+                            }
+                            Switch(checked = isStorage, onCheckedChange = { isStorage = it })
+                        }
+                    }
                 }
 
+                HorizontalDivider(color = LightOutlineVariant)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp),
+                        .padding(14.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OutlinedButton(
                         onClick = onDismiss,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp)
                     ) {
                         Text("انصراف")
                     }
-
                     Button(
                         onClick = {
                             if (name.isNotBlank()) {
-                                viewModel.saveLocation(name.trim(), floor.trim(), building.trim(), isStorage)
+                                viewModel.saveLocation(
+                                    initialLocation.copy(
+                                        branchId = activeBranch?.id ?: initialLocation.branchId,
+                                        name = name.trim(),
+                                        floor = floor,
+                                        building = building,
+                                        roomCode = roomCode.trim(),
+                                        isStorage = isStorage
+                                    )
+                                )
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        enabled = name.isNotBlank(),
+                        modifier = Modifier
+                            .weight(1.3f)
+                            .heightIn(min = 48.dp)
+                            .testTag("save_location_btn"),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
+                        colors = ButtonDefaults.buttonColors(containerColor = BrandNavyPrimary)
                     ) {
-                        Text("افزودن مکان", fontWeight = FontWeight.Bold)
+                        Text(if (isNew) "ثبت واحد" else "ذخیره تغییرات")
                     }
                 }
             }

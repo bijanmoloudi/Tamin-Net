@@ -4,207 +4,189 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.local.dao.*
 import com.example.data.local.entities.*
+import com.example.utils.BranchPresets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 @Database(
     entities = [
+        BranchEntity::class,
         EmployeeEntity::class,
         LocationEntity::class,
-        AssetEntity::class,
+        Assets::class,
         AssetTransferLogEntity::class,
         MaintenanceTicketEntity::class,
-        NetworkNodeEntity::class,
+        MaintenanceLogs::class,
+        NetworkNodes::class,
+        ConsumableEntity::class,
         ConfigOptionEntity::class
     ],
-    version = 2,
+    version = 5,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
+    abstract fun branchDao(): BranchDao
+    abstract fun assetDao(): AssetDao
     abstract fun employeeDao(): EmployeeDao
     abstract fun locationDao(): LocationDao
-    abstract fun assetDao(): AssetDao
     abstract fun transferDao(): AssetTransferDao
     abstract fun maintenanceDao(): MaintenanceTicketDao
+    abstract fun maintenanceLogDao(): MaintenanceLogDao
     abstract fun networkNodeDao(): NetworkNodeDao
+    abstract fun consumableDao(): ConsumableDao
     abstract fun configOptionDao(): ConfigOptionDao
 
     companion object {
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
+        /**
+         * Preserves all existing user data when upgrading from Room v4 to v5
+         * by adding dedicated motherboard & caseName columns for PC Case assets (#14).
+         */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE assets ADD COLUMN motherboard TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE assets ADD COLUMN caseName TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
-                    "nettamin_commercial.db"
+                    "nettamin_commercial_v4.db"
                 )
-                    .addCallback(DatabaseCallback())
-                    .fallbackToDestructiveMigration()
+                    .addMigrations(MIGRATION_4_5)
+                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .addCallback(object : Callback() {
+                        override fun onCreate(db: SupportSQLiteDatabase) {
+                            super.onCreate(db)
+                            INSTANCE?.let { database ->
+                                CoroutineScope(Dispatchers.IO).launch {
+                                    seedReusableHardwareOptions(database)
+                                }
+                            }
+                        }
+
+                        override fun onOpen(db: SupportSQLiteDatabase) {
+                            super.onOpen(db)
+                            INSTANCE?.let { database ->
+                                CoroutineScope(Dispatchers.IO).launch {
+                                    ensureUnifiedPresetCategoriesSeeded(database)
+                                }
+                            }
+                        }
+                    })
                     .build()
                 INSTANCE = instance
                 instance
             }
         }
 
-        private class DatabaseCallback : Callback() {
-            override fun onCreate(db: SupportSQLiteDatabase) {
-                super.onCreate(db)
-                INSTANCE?.let { database ->
-                    CoroutineScope(Dispatchers.IO).launch {
-                        seedCommercialInitialData(database)
+        /**
+         * Builds the full list of reusable quick-select lookup presets (zero fake branches/assets/employees).
+         * Users can edit, delete, or add new entries in every single category via Settings / Locations (#1, #2, #9, #10, #15, #23).
+         */
+        fun buildDefaultConfigOptions(): List<ConfigOptionEntity> {
+            val options = mutableListOf<ConfigOptionEntity>()
+
+            // 1. Brands per asset category (English only #9)
+            BranchPresets.assetCategories.forEach { cat ->
+                BranchPresets.brandsForCategory(cat).distinct().forEach { brand ->
+                    options.add(ConfigOptionEntity(category = BranchPresets.OPT_BRAND, itemGroup = cat, optionValue = brand))
+                }
+            }
+
+            // 2. Brand-specific models per (assetCategory|brand) (#10)
+            BranchPresets.defaultBrandModels.forEach { (cat, brandMap) ->
+                brandMap.forEach { (brand, models) ->
+                    models.forEach { model ->
+                        options.add(
+                            ConfigOptionEntity(
+                                category = BranchPresets.OPT_MODEL,
+                                itemGroup = "$cat|$brand",
+                                optionValue = model
+                            )
+                        )
                     }
                 }
             }
+
+            // 3. Hardware presets (#14, #15)
+            BranchPresets.cpuTypes.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_CPU_TYPE, optionValue = it)) }
+            BranchPresets.cpuSeriesList.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_CPU_SERIES, optionValue = it)) }
+            BranchPresets.ramSizes.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_RAM_SIZE, optionValue = it)) }
+            BranchPresets.storageOptions.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_STORAGE, optionValue = it)) }
+            BranchPresets.motherboardPresets.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_MOTHERBOARD, optionValue = it)) }
+            BranchPresets.caseNamePresets.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_CASE_NAME, optionValue = it)) }
+            BranchPresets.monitorSizes.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_MONITOR_SIZE, optionValue = it)) }
+            BranchPresets.upsRatings.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_UPS_RATING, optionValue = it)) }
+
+            // 4. Organizational Job Roles (#1)
+            BranchPresets.commonJobRoles.forEach {
+                options.add(ConfigOptionEntity(category = BranchPresets.OPT_JOB_ROLE, itemGroup = "GENERAL", optionValue = it))
+            }
+
+            // 5. Network Racks (#23)
+            BranchPresets.commonRacks.forEach {
+                options.add(ConfigOptionEntity(category = BranchPresets.OPT_RACK, itemGroup = "GENERAL", optionValue = it))
+            }
+
+            // 6. Maintenance & Transfers & Consumables quick-selects (#2)
+            BranchPresets.repairTypes.forEach {
+                options.add(ConfigOptionEntity(category = BranchPresets.OPT_REPAIR_TYPE, itemGroup = "GENERAL", optionValue = it))
+            }
+            BranchPresets.repairVendors.forEach {
+                options.add(ConfigOptionEntity(category = BranchPresets.OPT_REPAIR_VENDOR, itemGroup = "GENERAL", optionValue = it))
+            }
+            BranchPresets.transferReasons.forEach {
+                options.add(ConfigOptionEntity(category = BranchPresets.OPT_TRANSFER_REASON, itemGroup = "GENERAL", optionValue = it))
+            }
+            BranchPresets.consumableCategories.forEach {
+                options.add(ConfigOptionEntity(category = BranchPresets.OPT_CONSUMABLE_CAT, itemGroup = "GENERAL", optionValue = it))
+            }
+            BranchPresets.consumableUnits.forEach {
+                options.add(ConfigOptionEntity(category = BranchPresets.OPT_CONSUMABLE_UNIT, itemGroup = "GENERAL", optionValue = it))
+            }
+
+            return options
         }
 
-        suspend fun seedCommercialInitialData(database: AppDatabase) {
-            // 1. Seed Predefined Organizational Locations
-            val defaultLocations = listOf(
-                LocationEntity(name = "ریاست", floor = "طبقه دوم", building = "ساختمان مرکزی", isDefault = true),
-                LocationEntity(name = "معاونت", floor = "طبقه دوم", building = "ساختمان مرکزی", isDefault = true),
-                LocationEntity(name = "فناوری اطلاعات", floor = "طبقه اول", building = "ساختمان مرکزی", isDefault = true),
-                LocationEntity(name = "اتاق سرور", floor = "منفی یک", building = "ساختمان مرکزی", isDefault = true),
-                LocationEntity(name = "اتاق برق", floor = "منفی یک", building = "ساختمان مرکزی", isDefault = true),
-                LocationEntity(name = "مالی", floor = "طبقه اول", building = "ساختمان مرکزی", isDefault = true),
-                LocationEntity(name = "حسابداری", floor = "طبقه اول", building = "ساختمان مرکزی", isDefault = true),
-                LocationEntity(name = "اداری", floor = "طبقه همکف", building = "ساختمان مرکزی", isDefault = true),
-                LocationEntity(name = "وصول حق بیمه", floor = "طبقه همکف", building = "ساختمان مرکزی", isDefault = true),
-                LocationEntity(name = "هیئت تشخیص مطالبات", floor = "طبقه دوم", building = "ساختمان مرکزی", isDefault = true),
-                LocationEntity(name = "مستمری", floor = "طبقه همکف", building = "ساختمان مرکزی", isDefault = true),
-                LocationEntity(name = "فنی بیمه شدگان", floor = "طبقه اول", building = "ساختمان مرکزی", isDefault = true),
-                LocationEntity(name = "اجرائیات", floor = "طبقه اول", building = "ساختمان مرکزی", isDefault = true),
-                LocationEntity(name = "بازرسی", floor = "طبقه همکف", building = "ساختمان مرکزی", isDefault = true),
-                LocationEntity(name = "نامنویسی", floor = "طبقه همکف", building = "ساختمان مرکزی", isDefault = true),
-                LocationEntity(name = "انبار خدمات", floor = "منفی یک", building = "ساختمان مرکزی", isStorage = true, isDefault = true),
-                LocationEntity(name = "انبار راکد", floor = "منفی یک", building = "ساختمان مرکزی", isStorage = true, isDefault = true)
-            )
-            database.locationDao().insertLocations(defaultLocations)
+        /**
+         * Seeds all default quick-select options on fresh install or full reset.
+         */
+        suspend fun seedReusableHardwareOptions(db: AppDatabase) {
+            db.configOptionDao().insertOptions(buildDefaultConfigOptions())
+        }
 
-            // 2. Seed Predefined Configuration Options
-            val configList = listOf(
-                // Monitor Brands
-                ConfigOptionEntity(category = "BRAND", itemGroup = "MONITOR", optionValue = "سامسونگ"),
-                ConfigOptionEntity(category = "BRAND", itemGroup = "MONITOR", optionValue = "ال جی"),
-                ConfigOptionEntity(category = "BRAND", itemGroup = "MONITOR", optionValue = "MSI"),
-                ConfigOptionEntity(category = "BRAND", itemGroup = "MONITOR", optionValue = "Univo"),
-                ConfigOptionEntity(category = "BRAND", itemGroup = "MONITOR", optionValue = "X.Vision"),
-                // Monitor Sizes
-                ConfigOptionEntity(category = "MONITOR_SIZE", itemGroup = "MONITOR", optionValue = "17 اینچ"),
-                ConfigOptionEntity(category = "MONITOR_SIZE", itemGroup = "MONITOR", optionValue = "19 اینچ"),
-                ConfigOptionEntity(category = "MONITOR_SIZE", itemGroup = "MONITOR", optionValue = "20 اینچ"),
-                ConfigOptionEntity(category = "MONITOR_SIZE", itemGroup = "MONITOR", optionValue = "22 اینچ"),
-                ConfigOptionEntity(category = "MONITOR_SIZE", itemGroup = "MONITOR", optionValue = "24 اینچ"),
-
-                // Mini PC Brands
-                ConfigOptionEntity(category = "BRAND", itemGroup = "COMPUTER_MINI", optionValue = "Master Tech"),
-                ConfigOptionEntity(category = "BRAND", itemGroup = "COMPUTER_MINI", optionValue = "Univo"),
-                ConfigOptionEntity(category = "BRAND", itemGroup = "COMPUTER_MINI", optionValue = "ThinAva"),
-                ConfigOptionEntity(category = "BRAND", itemGroup = "COMPUTER_MINI", optionValue = "Htaron"),
-                ConfigOptionEntity(category = "BRAND", itemGroup = "COMPUTER_MINI", optionValue = "SimAva"),
-
-                // Case Brands
-                ConfigOptionEntity(category = "BRAND", itemGroup = "COMPUTER_CASE", optionValue = "Master Tech"),
-                ConfigOptionEntity(category = "BRAND", itemGroup = "COMPUTER_CASE", optionValue = "Green"),
-                ConfigOptionEntity(category = "BRAND", itemGroup = "COMPUTER_CASE", optionValue = "HP"),
-                ConfigOptionEntity(category = "BRAND", itemGroup = "COMPUTER_CASE", optionValue = "Lenovo"),
-
-                // CPU Types
-                ConfigOptionEntity(category = "CPU_TYPE", itemGroup = "COMPUTER_CASE", optionValue = "Pentium"),
-                ConfigOptionEntity(category = "CPU_TYPE", itemGroup = "COMPUTER_CASE", optionValue = "Celeron"),
-                ConfigOptionEntity(category = "CPU_TYPE", itemGroup = "COMPUTER_CASE", optionValue = "Core i3"),
-                ConfigOptionEntity(category = "CPU_TYPE", itemGroup = "COMPUTER_CASE", optionValue = "Core i5"),
-                ConfigOptionEntity(category = "CPU_TYPE", itemGroup = "COMPUTER_CASE", optionValue = "Core i7"),
-
-                // CPU Series
-                ConfigOptionEntity(category = "CPU_SERIES", itemGroup = "COMPUTER_CASE", optionValue = "G6400"),
-                ConfigOptionEntity(category = "CPU_SERIES", itemGroup = "COMPUTER_CASE", optionValue = "G5905"),
-                ConfigOptionEntity(category = "CPU_SERIES", itemGroup = "COMPUTER_CASE", optionValue = "10100"),
-                ConfigOptionEntity(category = "CPU_SERIES", itemGroup = "COMPUTER_CASE", optionValue = "10400"),
-                ConfigOptionEntity(category = "CPU_SERIES", itemGroup = "COMPUTER_CASE", optionValue = "12100"),
-                ConfigOptionEntity(category = "CPU_SERIES", itemGroup = "COMPUTER_CASE", optionValue = "12400"),
-                ConfigOptionEntity(category = "CPU_SERIES", itemGroup = "COMPUTER_CASE", optionValue = "13400"),
-
-                // RAM Sizes
-                ConfigOptionEntity(category = "RAM_SIZE", itemGroup = "COMPUTER_CASE", optionValue = "4 گیگابایت"),
-                ConfigOptionEntity(category = "RAM_SIZE", itemGroup = "COMPUTER_CASE", optionValue = "8 گیگابایت"),
-                ConfigOptionEntity(category = "RAM_SIZE", itemGroup = "COMPUTER_CASE", optionValue = "16 گیگابایت"),
-                ConfigOptionEntity(category = "RAM_SIZE", itemGroup = "COMPUTER_CASE", optionValue = "32 گیگابایت"),
-
-                // Printer Brands
-                ConfigOptionEntity(category = "BRAND", itemGroup = "PRINTER", optionValue = "HP"),
-                ConfigOptionEntity(category = "BRAND", itemGroup = "PRINTER", optionValue = "Gplus"),
-                ConfigOptionEntity(category = "BRAND", itemGroup = "PRINTER", optionValue = "G&B"),
-
-                // Printer Models
-                ConfigOptionEntity(category = "MODEL", itemGroup = "PRINTER", optionValue = "2014"),
-                ConfigOptionEntity(category = "MODEL", itemGroup = "PRINTER", optionValue = "2015d"),
-                ConfigOptionEntity(category = "MODEL", itemGroup = "PRINTER", optionValue = "2035d"),
-                ConfigOptionEntity(category = "MODEL", itemGroup = "PRINTER", optionValue = "2055d"),
-                ConfigOptionEntity(category = "MODEL", itemGroup = "PRINTER", optionValue = "400dn"),
-                ConfigOptionEntity(category = "MODEL", itemGroup = "PRINTER", optionValue = "402dn"),
-                ConfigOptionEntity(category = "MODEL", itemGroup = "PRINTER", optionValue = "501dn"),
-                ConfigOptionEntity(category = "MODEL", itemGroup = "PRINTER", optionValue = "1402dn"),
-
-                // Scanner Brands & Models
-                ConfigOptionEntity(category = "BRAND", itemGroup = "SCANNER", optionValue = "Kodak"),
-                ConfigOptionEntity(category = "BRAND", itemGroup = "SCANNER", optionValue = "Avision"),
-                ConfigOptionEntity(category = "MODEL", itemGroup = "SCANNER", optionValue = "i2600"),
-                ConfigOptionEntity(category = "MODEL", itemGroup = "SCANNER", optionValue = "AV186+"),
-
-                // Phone Brands & Models
-                ConfigOptionEntity(category = "BRAND", itemGroup = "PHONE", optionValue = "Yealink"),
-                ConfigOptionEntity(category = "BRAND", itemGroup = "PHONE", optionValue = "Fanvil"),
-                ConfigOptionEntity(category = "MODEL", itemGroup = "PHONE", optionValue = "T21P E2"),
-                ConfigOptionEntity(category = "MODEL", itemGroup = "PHONE", optionValue = "T27G"),
-                ConfigOptionEntity(category = "MODEL", itemGroup = "PHONE", optionValue = "X3SP"),
-                ConfigOptionEntity(category = "MODEL", itemGroup = "PHONE", optionValue = "X4U"),
-
-                // Tablet Brands & Models
-                ConfigOptionEntity(category = "BRAND", itemGroup = "TABLET", optionValue = "Samsung"),
-                ConfigOptionEntity(category = "BRAND", itemGroup = "TABLET", optionValue = "Lenovo"),
-                ConfigOptionEntity(category = "MODEL", itemGroup = "TABLET", optionValue = "Galaxy Tab A8"),
-                ConfigOptionEntity(category = "MODEL", itemGroup = "TABLET", optionValue = "Galaxy Tab S6 Lite"),
-                ConfigOptionEntity(category = "MODEL", itemGroup = "TABLET", optionValue = "Tab M10 HD")
-            )
-            database.configOptionDao().insertOptions(configList)
-
-            // NO FAKE EMPLOYEES
-            // NO FAKE ASSETS
-            // NO FAKE TRANSFERS
-            // NO FAKE TICKETS
-
-            // 3. Seed Clean Network Nodes for Patch Panels A to F (ports 1 to 24)
-            // All initialized to idle state without mock devices or fake IPs
-            val panels = listOf("A", "B", "C", "D", "E", "F")
-            val nodes = mutableListOf<NetworkNodeEntity>()
-
-            for (panel in panels) {
-                for (port in 1..24) {
-                    val portStr = String.format("%02d", port)
-                    val nodeCode = "$panel$portStr"
-
-                    nodes.add(
-                        NetworkNodeEntity(
-                            patchPanel = panel,
-                            portNumber = port,
-                            nodeCode = nodeCode,
-                            status = "idle",
-                            connectedAssetId = null,
-                            connectedDeviceTitle = "بدون تجهیز",
-                            ipAddress = "---",
-                            locationOrUser = "پورت آزاد آماده بهره‌برداری",
-                            rackLocation = "رک اصلی طبقه همکف"
-                        )
-                    )
-                }
+        /**
+         * Ensures existing v4->v5 upgraded installs receive the new unified preset categories
+         * (BRAND, MODEL, HARDWARE incl. Celeron/Motherboard/CaseName, JOB_ROLE, RACK, etc.)
+         * without deleting any user-added presets.
+         */
+        suspend fun ensureUnifiedPresetCategoriesSeeded(db: AppDatabase) {
+            val existing = db.configOptionDao().getAllOptionsOnce()
+            val existingCategories = existing.map { it.category }.toSet()
+            val defaults = buildDefaultConfigOptions()
+            val missing = defaults.filter { it.category !in existingCategories }
+            if (missing.isNotEmpty()) {
+                db.configOptionDao().insertOptions(missing)
             }
-            database.networkNodeDao().insertNodes(nodes)
+            // Also ensure Celeron exists in CPU_TYPE if user hasn't customized away from v4
+            val existingHwGroups = existing.filter { it.category == BranchPresets.OPT_HARDWARE }.map { it.itemGroup }.toSet()
+            val missingHw = defaults.filter {
+                it.category == BranchPresets.OPT_HARDWARE && it.itemGroup !in existingHwGroups
+            }
+            if (missingHw.isNotEmpty()) {
+                db.configOptionDao().insertOptions(missingHw)
+            }
         }
     }
 }

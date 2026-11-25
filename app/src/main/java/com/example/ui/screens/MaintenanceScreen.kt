@@ -2,15 +2,17 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,8 +21,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.data.local.entities.MaintenanceTicketEntity
 import com.example.ui.theme.*
 import com.example.utils.DateUtils
@@ -29,551 +31,407 @@ import com.example.viewmodel.AppViewModel
 @Composable
 fun MaintenanceScreen(
     viewModel: AppViewModel,
-    modifier: Modifier = Modifier
+    isTablet: Boolean = false
 ) {
     val allTickets by viewModel.allTickets.collectAsState()
-    val openTicketCount by viewModel.openTicketCount.collectAsState()
+    val openCount by viewModel.openTicketCount.collectAsState()
     val resolvedCount by viewModel.resolvedTicketCount.collectAsState()
 
-    var selectedFilter by remember { mutableStateOf("همه تیکت‌ها") }
+    var selectedFilter by remember { mutableStateOf("باز") }
+    var searchQuery by remember { mutableStateOf("") }
 
-    val filteredTickets = remember(allTickets, selectedFilter) {
-        when (selectedFilter) {
-            "فوری" -> allTickets.filter { it.priority == "فوری" || it.priority == "حیاتی" }
-            "در حال تعمیر" -> allTickets.filter { it.status == "در حال تعمیر" }
-            "تکمیل شده" -> allTickets.filter { it.status == "تکمیل شده" }
-            else -> allTickets
+    val displayedTickets = remember(allTickets, selectedFilter, searchQuery) {
+        allTickets.filter { ticket ->
+            val matchesStatus = when (selectedFilter) {
+                "باز" -> ticket.status != "تکمیل شده"
+                "انجام شده" -> ticket.status == "تکمیل شده"
+                "فوری" -> (ticket.priority == "فوری" || ticket.priority == "حیاتی") && ticket.status != "تکمیل شده"
+                else -> true
+            }
+            val q = searchQuery.trim()
+            val matchesSearch = if (q.isEmpty()) true else {
+                ticket.ticketNumber.contains(q, ignoreCase = true) ||
+                    ticket.assetCode.contains(q, ignoreCase = true) ||
+                    ticket.assetTitle.contains(q, ignoreCase = true) ||
+                    ticket.issueDescription.contains(q, ignoreCase = true) ||
+                    ticket.employeeName.contains(q, ignoreCase = true) ||
+                    ticket.locationName.contains(q, ignoreCase = true)
+            }
+            matchesStatus && matchesSearch
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        LazyColumn(
+    val totalRepairCost = remember(allTickets) { allTickets.sumOf { it.costAmount } }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = { viewModel.showNewTicketPickerDialog.value = true },
+                icon = { Icon(Icons.Rounded.Add, contentDescription = "ثبت تیکت خرابی") },
+                text = { Text("ثبت خرابی") },
+                containerColor = BrandNavyPrimary,
+                contentColor = Color.White,
+                modifier = Modifier.testTag("fab_add_ticket")
+            )
+        }
+    ) { innerPadding ->
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(top = 16.dp, bottom = 120.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(innerPadding)
+                .testTag("maintenance_screen")
         ) {
-            // 1. Stats Bar (تیکت‌های باز / تکمیل شده) with Elevated Cards
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
-                        shape = RoundedCornerShape(20.dp),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 3.5.dp),
-                        border = BorderStroke(1.dp, CardBorderStroke),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text(
-                                    text = "تیکت‌های فعال باز",
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = DateUtils.formatNumber(openTicketCount),
-                                    fontSize = 24.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = BrandNavyPrimary
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFFE2EDFC)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.PendingActions,
-                                    contentDescription = null,
-                                    tint = BrandNavyPrimary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
-                        shape = RoundedCornerShape(20.dp),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 3.5.dp),
-                        border = BorderStroke(1.dp, CardBorderStroke),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text(
-                                    text = "تکمیل‌شده (ماه)",
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = DateUtils.formatNumber(resolvedCount),
-                                    fontSize = 24.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = BrandTealSecondary
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFFD4F7F2)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = null,
-                                    tint = BrandTealSecondary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 2. Ticket Filter Pills with Elevation
-            item {
-                Row(
+            // Top Summary & Filters
+            Surface(
+                color = Color.White,
+                shadowElevation = 2.dp
+            ) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(horizontal = if (isTablet) 24.dp else 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    listOf(
-                        "همه تیکت‌ها" to "${allTickets.size}",
-                        "فوری" to "${allTickets.count { it.priority == "فوری" || it.priority == "حیاتی" }}",
-                        "در حال تعمیر" to "${allTickets.count { it.status == "در حال تعمیر" }}",
-                        "تکمیل شده" to "${allTickets.count { it.status == "تکمیل شده" }}"
-                    ).forEach { (label, count) ->
-                        val isSelected = selectedFilter == label
-                        Surface(
-                            onClick = { selectedFilter = label },
-                            color = if (isSelected) BrandNavyPrimary else Color.White,
-                            contentColor = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                            shape = RoundedCornerShape(14.dp),
-                            shadowElevation = if (isSelected) 3.dp else 1.dp,
-                            border = if (!isSelected) BorderStroke(1.dp, CardBorderStroke) else null
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = label,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                )
-                                Text(
-                                    text = DateUtils.formatNumber(count),
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isSelected) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.outline
-                                )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        TicketMiniStat(
+                            label = "تیکت باز",
+                            value = DateUtils.formatNumber(openCount),
+                            color = StatusWarning,
+                            bg = StatusWarningContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TicketMiniStat(
+                            label = "تعمیر شده",
+                            value = DateUtils.formatNumber(resolvedCount),
+                            color = StatusSuccess,
+                            bg = StatusSuccessContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TicketMiniStat(
+                            label = "هزینه کل",
+                            value = if (totalRepairCost > 0) DateUtils.formatCurrency(totalRepairCost) else "۰ تومان",
+                            color = BrandNavyPrimary,
+                            bg = LightSurfaceContainer,
+                            modifier = Modifier.weight(1.3f)
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("جستجو شماره تیکت، کد اموال، شرح ایراد...", style = MaterialTheme.typography.bodySmall) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "پاک کردن")
+                                }
                             }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val filters = listOf(
+                            "باز" to openCount,
+                            "فوری" to allTickets.count { (it.priority == "فوری" || it.priority == "حیاتی") && it.status != "تکمیل شده" },
+                            "انجام شده" to resolvedCount,
+                            "همه" to allTickets.size
+                        )
+                        items(filters) { (label, count) ->
+                            FilterChip(
+                                selected = selectedFilter == label,
+                                onClick = { selectedFilter = label },
+                                label = { Text("$label (${DateUtils.formatNumber(count)})") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = BrandNavyPrimary,
+                                    selectedLabelColor = Color.White
+                                )
+                            )
                         }
                     }
                 }
             }
 
-            // 3. Ticket Cards List
-            if (filteredTickets.isEmpty()) {
-                item {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
-                        shape = RoundedCornerShape(18.dp),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                        border = BorderStroke(1.dp, CardBorderStroke),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 24.dp)
+            if (displayedTickets.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(36.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(54.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFFD4F7F2)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.TaskAlt,
-                                    contentDescription = null,
-                                    tint = BrandTealSecondary,
-                                    modifier = Modifier.size(28.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(14.dp))
-                            Text(
-                                text = "هیچ تیکتی در این بخش وجود ندارد",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "تمام تجهیزات در وضعیت پایدار هستند یا تیکت‌ها تکمیل شده‌اند.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Verified,
+                            contentDescription = null,
+                            tint = StatusSuccess,
+                            modifier = Modifier.size(56.dp)
+                        )
+                        Text(
+                            text = if (allTickets.isEmpty()) "هیچ تیکت خرابی در این شعبه ثبت نشده است" else "موردی در این بخش وجود ندارد",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "برای ثبت خرابی جدید یا سرویس دوره‌ای PM از دکمه «ثبت خرابی» استفاده کنید.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LightOnSurfaceVariant
+                        )
+                    }
+                }
+            } else if (isTablet) {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 350.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 88.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    items(displayedTickets, key = { it.id }) { ticket ->
+                        MaintenanceTicketCard(
+                            ticket = ticket,
+                            onEdit = { viewModel.showEditTicketDialog.value = ticket },
+                            onAdvanceStatus = { nextStatus -> viewModel.updateTicketStatus(ticket, nextStatus) }
+                        )
                     }
                 }
             } else {
-                items(filteredTickets, key = { it.id }) { ticket ->
-                    ModernTicketCardItem(
-                        ticket = ticket,
-                        onStatusChange = { newStatus ->
-                            viewModel.updateTicketStatus(ticket, newStatus)
-                        },
-                        onEditClick = {
-                            viewModel.showEditTicketDialog.value = ticket
-                        },
-                        onDeleteClick = {
-                            viewModel.deleteTicket(ticket)
-                        }
-                    )
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 88.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(displayedTickets, key = { it.id }) { ticket ->
+                        MaintenanceTicketCard(
+                            ticket = ticket,
+                            onEdit = { viewModel.showEditTicketDialog.value = ticket },
+                            onAdvanceStatus = { nextStatus -> viewModel.updateTicketStatus(ticket, nextStatus) }
+                        )
+                    }
                 }
-            }
-        }
-
-        // Floating Action Button for New Maintenance Ticket
-        Button(
-            onClick = {
-                viewModel.showAddTicketDialog.value = com.example.data.local.entities.AssetEntity(
-                    assetCode = "SSA-PR-5520",
-                    category = "چاپگر",
-                    brand = "HP",
-                    model = "2035d",
-                    status = "در انتظار تعمیر",
-                    currentLocationName = "وصول حق بیمه"
-                )
-            },
-            colors = ButtonDefaults.buttonColors(containerColor = BrandNavyPrimary),
-            shape = RoundedCornerShape(24.dp),
-            elevation = ButtonDefaults.buttonElevation(defaultElevation = 5.dp, pressedElevation = 8.dp),
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 20.dp)
-                .fillMaxWidth(0.85f)
-                .testTag("fab_new_ticket")
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
-                Text(
-                    text = "ثبت تیکت تعمیرات جدید",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold
-                )
             }
         }
     }
 }
 
 @Composable
-fun ModernTicketCardItem(
-    ticket: MaintenanceTicketEntity,
-    onStatusChange: (String) -> Unit,
-    onEditClick: () -> Unit,
-    onDeleteClick: () -> Unit
+private fun TicketMiniStat(
+    label: String,
+    value: String,
+    color: Color,
+    bg: Color,
+    modifier: Modifier = Modifier
 ) {
-    var showConfirmDelete by remember { mutableStateOf(false) }
-
-    Card(
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        shape = RoundedCornerShape(22.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.5.dp, pressedElevation = 6.dp),
-        border = BorderStroke(1.dp, CardBorderStroke),
-        modifier = Modifier.fillMaxWidth().testTag("ticket_card_${ticket.ticketNumber}")
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = bg
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Header: Icon + Asset Title + Priority Badge
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                if (ticket.priority == "فوری" || ticket.priority == "حیاتی") Color(0xFFFEE2E2) else Color(0xFFE2EDFC)
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (ticket.assetTitle.contains("چاپگر") || ticket.assetTitle.contains("HP")) Icons.Default.Print else Icons.Default.Build,
-                            contentDescription = null,
-                            tint = if (ticket.priority == "فوری" || ticket.priority == "حیاتی") Color(0xFFDC2626) else BrandNavyPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = color,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = LightOnSurfaceVariant,
+                maxLines = 1
+            )
+        }
+    }
+}
 
-                    Column {
-                        Text(
-                            text = ticket.assetTitle,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "واحد ${ticket.locationName} • ${ticket.assetCode}",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.outline
-                        )
-                    }
-                }
+@Composable
+private fun MaintenanceTicketCard(
+    ticket: MaintenanceTicketEntity,
+    onEdit: () -> Unit,
+    onAdvanceStatus: (String) -> Unit
+) {
+    val (statusColor, statusBg) = when (ticket.status) {
+        "تکمیل شده" -> StatusSuccess to StatusSuccessContainer
+        "در حال تعمیر" -> StatusInfo to StatusInfoContainer
+        "ارسال به بیرون" -> AccentPurple to Color(0xFFF3E8FF)
+        else -> StatusWarning to StatusWarningContainer
+    }
 
-                val (badgeBg, badgeText, badgeColor) = when {
-                    ticket.status == "تکمیل شده" -> Triple(Color(0xFFECFDF5), "تکمیل‌شده", Color(0xFF047857))
-                    ticket.priority == "فوری" || ticket.priority == "حیاتی" -> Triple(Color(0xFFFEE2E2), "فوری", Color(0xFFDC2626))
-                    ticket.status == "در حال تعمیر" -> Triple(Color(0xFFE0F2FE), "در حال تعمیر", Color(0xFF0369A1))
-                    else -> Triple(Color(0xFFFEF3C7), "در انتظار", Color(0xFFB45309))
-                }
+    val priorityColor = when (ticket.priority) {
+        "حیاتی" -> StatusError
+        "فوری" -> StatusWarning
+        else -> LightOnSurfaceVariant
+    }
 
-                Surface(
-                    color = badgeBg,
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text(
-                        text = badgeText,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = badgeColor,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-            }
-
-            // Issue Description Box
-            Surface(
-                color = Color(0xFFF8FAFC),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, Color(0xFFE2E8F0))
-            ) {
-                Text(
-                    text = ticket.issueDescription,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp)
-                )
-            }
-
-            // Repair Meta Pill Row
-            Surface(
-                color = Color(0xFFF1F5F9),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "نوع: ${ticket.repairType}",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(text = "•", fontSize = 10.sp, color = MaterialTheme.colorScheme.outline)
-                        Text(
-                            text = "محل: ${ticket.repairLocation}",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    Text(
-                        text = DateUtils.formatRelativeTime(ticket.sentDate),
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.outline
-                    )
-                }
-            }
-
-            // Action Buttons: Edit, Delete, and Status Changer
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onEdit)
+            .testTag("ticket_card_${ticket.ticketNumber}"),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                var showStatusMenu by remember { mutableStateOf(false) }
-
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box {
-                        Button(
-                            onClick = { showStatusMenu = true },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (ticket.status == "تکمیل شده") Color(0xFFF1F5F9) else BrandNavyPrimary
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                            elevation = ButtonDefaults.buttonElevation(defaultElevation = 1.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (ticket.status == "تکمیل شده") Icons.Default.Visibility else Icons.Default.EditCalendar,
-                                    contentDescription = null,
-                                    tint = if (ticket.status == "تکمیل شده") MaterialTheme.colorScheme.onSurface else Color.White,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = if (ticket.status == "تکمیل شده") "مشاهده اقدامات" else "تغییر وضعیت",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (ticket.status == "تکمیل شده") MaterialTheme.colorScheme.onSurface else Color.White
-                                )
-                            }
-                        }
-
-                        DropdownMenu(
-                            expanded = showStatusMenu,
-                            onDismissRequest = { showStatusMenu = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("در انتظار تعمیر") },
-                                onClick = {
-                                    onStatusChange("در انتظار تعمیر")
-                                    showStatusMenu = false
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("در حال تعمیر") },
-                                onClick = {
-                                    onStatusChange("در حال تعمیر")
-                                    showStatusMenu = false
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("تکمیل شده و تحویل به واحد") },
-                                onClick = {
-                                    onStatusChange("تکمیل شده")
-                                    showStatusMenu = false
-                                }
-                            )
-                        }
-                    }
-
-                    // Edit Button
-                    OutlinedButton(
-                        onClick = onEditClick,
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    Text(
+                        text = ticket.ticketNumber,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = priorityColor.copy(alpha = 0.14f)
                     ) {
-                        Icon(Icons.Default.Edit, contentDescription = "ویرایش تیکت", modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text("ویرایش", fontSize = 11.sp)
-                    }
-
-                    // Delete Button
-                    IconButton(
-                        onClick = { showConfirmDelete = true },
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = "حذف تیکت",
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(18.dp)
+                        Text(
+                            text = ticket.priority,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = priorityColor,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                         )
                     }
                 }
 
                 Surface(
-                    color = Color(0xFFF1F5F9),
-                    shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+                    shape = RoundedCornerShape(10.dp),
+                    color = statusBg
                 ) {
                     Text(
-                        text = "تیکت ${DateUtils.toPersianDigits(ticket.ticketNumber)}",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 11.sp,
+                        text = ticket.status,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = statusColor,
                         fontWeight = FontWeight.Bold,
-                        color = BrandNavyPrimary,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                     )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "${ticket.assetTitle} | ${ticket.assetCode}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = ticket.issueDescription,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "${ticket.locationName} | ${ticket.repairType}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = DateUtils.formatShamsiDate(ticket.sentDate),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (ticket.costAmount > 0 || ticket.vendorOrServiceCenter.isNotBlank()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    if (ticket.vendorOrServiceCenter.isNotBlank()) {
+                        Text(
+                            text = "مرکز سرویس: ${ticket.vendorOrServiceCenter}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (ticket.costAmount > 0) {
+                        Text(
+                            text = DateUtils.formatCurrency(ticket.costAmount),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = BrandTealSecondary
+                        )
+                    }
+                }
+            }
+
+            // 1-Tap Quick Status Progression Buttons
+            if (ticket.status != "تکمیل شده") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (ticket.status == "در انتظار تعمیر") {
+                        OutlinedButton(
+                            onClick = { onAdvanceStatus("در حال تعمیر") },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 42.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text("شروع تعمیر", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                    Button(
+                        onClick = { onAdvanceStatus("تکمیل شده") },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 42.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = StatusSuccess),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("تکمیل و تحویل", style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
         }
     }
-
-    if (showConfirmDelete) {
-        AlertDialog(
-            onDismissRequest = { showConfirmDelete = false },
-            title = { Text("حذف تیکت تعمیراتی", fontWeight = FontWeight.Bold) },
-            text = { Text("آیا از حذف تیکت شماره ${ticket.ticketNumber} مربوط به «${ticket.assetTitle}» اطمینان دارید؟") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onDeleteClick()
-                        showConfirmDelete = false
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("حذف")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showConfirmDelete = false }) {
-                    Text("انصراف")
-                }
-            }
-        )
-    }
 }
-

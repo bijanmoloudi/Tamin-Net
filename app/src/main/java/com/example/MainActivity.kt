@@ -1,20 +1,26 @@
 package com.example
 
 import android.os.Bundle
-import android.widget.Toast
+import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.animation.*
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.components.AppHeader
 import com.example.ui.components.BottomNavBar
+import com.example.ui.components.SideNavRail
 import com.example.ui.dialogs.*
 import com.example.ui.screens.*
 import com.example.ui.theme.MyApplicationTheme
@@ -22,101 +28,215 @@ import com.example.viewmodel.AppViewModel
 import com.example.viewmodel.ScreenTab
 
 class MainActivity : ComponentActivity() {
-
     private val viewModel: AppViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Force native RTL on the activity window decorView BEFORE rendering to eliminate LTR->RTL jump (#20)
+        window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
         enableEdgeToEdge()
-
         setContent {
-            MyApplicationTheme {
-                MainAppContent(viewModel = viewModel)
+            val themePalette by viewModel.themePalette.collectAsStateWithLifecycle()
+            val darkMode by viewModel.darkMode.collectAsStateWithLifecycle()
+            val fontScale by viewModel.fontScale.collectAsStateWithLifecycle()
+
+            MyApplicationTheme(
+                palette = themePalette,
+                darkMode = darkMode,
+                fontScale = fontScale
+            ) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    NetTaminApp(viewModel = viewModel)
+                }
             }
         }
     }
 }
 
 @Composable
-fun MainAppContent(viewModel: AppViewModel) {
-    val context = LocalContext.current
-    val currentTab by viewModel.currentTab.collectAsState()
-    val toastMessage by viewModel.toastMessage.collectAsState()
+fun NetTaminApp(viewModel: AppViewModel) {
+    val branchesLoaded by viewModel.branchesLoaded.collectAsStateWithLifecycle()
+    val allBranches by viewModel.allBranches.collectAsStateWithLifecycle()
+    val activeBranch by viewModel.activeBranch.collectAsStateWithLifecycle()
+    val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
+    val openTicketCount by viewModel.openTicketCount.collectAsStateWithLifecycle()
+    val totalAlertCount by viewModel.totalAlertCount.collectAsStateWithLifecycle()
+    val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
 
-    // Show native Toast when triggered
+    // Dialog states
+    val addEditAsset by viewModel.showAddEditAssetDialog.collectAsStateWithLifecycle()
+    val detailAsset by viewModel.showAssetDetailDialog.collectAsStateWithLifecycle()
+    val transferAsset by viewModel.showTransferDialog.collectAsStateWithLifecycle()
+    val addTicketForAsset by viewModel.showAddTicketDialog.collectAsStateWithLifecycle()
+    val showNewTicketPicker by viewModel.showNewTicketPickerDialog.collectAsStateWithLifecycle()
+    val editTicket by viewModel.showEditTicketDialog.collectAsStateWithLifecycle()
+    val addEditEmployee by viewModel.showAddEmployeeDialog.collectAsStateWithLifecycle()
+    val showBarcodeModal by viewModel.showBarcodeScanModal.collectAsStateWithLifecycle()
+    val editNode by viewModel.showEditNodeDialog.collectAsStateWithLifecycle()
+    val addEditLocation by viewModel.showAddLocationDialog.collectAsStateWithLifecycle()
+    val showSystemStatus by viewModel.showSystemStatusDialog.collectAsStateWithLifecycle()
+    val showBranchSwitcher by viewModel.showBranchSwitcherDialog.collectAsStateWithLifecycle()
+
+    val snackbarHostState = remember { SnackbarHostState() }
+
     LaunchedEffect(toastMessage) {
-        toastMessage?.let {
-            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
+        toastMessage?.let { msg ->
+            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
             viewModel.clearToast()
         }
+    }
+
+    // Wait briefly until initial Room branch query resolves so we never flicker onboarding screen
+    if (!branchesLoaded) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
+        return
+    }
+
+    // Commercial First-Launch Flow: 100% empty database -> Branch Onboarding Screen
+    if (allBranches.isEmpty() || activeBranch == null) {
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            contentWindowInsets = WindowInsets(0, 0, 0, 0)
+        ) { innerPadding ->
+            BranchOnboardingScreen(
+                viewModel = viewModel,
+                modifier = Modifier.padding(innerPadding)
+            )
+        }
+        return
     }
 
     val isSubScreen = currentTab in listOf(
         ScreenTab.Employees,
         ScreenTab.Locations,
+        ScreenTab.Consumables,
         ScreenTab.Reports,
+        ScreenTab.PresetsManager,
+        ScreenTab.UsbSync,
         ScreenTab.Settings
     )
 
-    val branchName by viewModel.branchName.collectAsState()
+    // Handle Android system back button cleanly for all secondary screens
+    BackHandler(enabled = currentTab != ScreenTab.Dashboard) {
+        when {
+            currentTab == ScreenTab.PresetsManager -> viewModel.navigateTo(ScreenTab.Settings)
+            isSubScreen -> viewModel.navigateTo(ScreenTab.MoreMenu)
+            else -> viewModel.navigateTo(ScreenTab.Dashboard)
+        }
+    }
 
-    Scaffold(
-        topBar = {
-            AppHeader(
-                currentTab = currentTab,
-                branchName = branchName,
-                onBackClick = if (isSubScreen) {
-                    { viewModel.navigateTo(ScreenTab.MoreMenu) }
-                } else null,
-                onSearchClick = {
-                    if (currentTab != ScreenTab.AssetCatalog) {
-                        viewModel.navigateTo(ScreenTab.AssetCatalog)
-                    }
-                },
-                onNotificationClick = {
-                    viewModel.showToast("مرکز پایش تجهیزات فعال است.")
-                }
-            )
-        },
-        bottomBar = {
-            BottomNavBar(
-                currentTab = currentTab,
-                onTabSelected = { viewModel.navigateTo(it) }
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            AnimatedContent(
+    // Adaptive Layout using BoxWithConstraints (Phone: BottomNavBar | Tablet >= 700.dp: SideNavRail)
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isTablet = maxWidth >= 700.dp
+
+        val mainContent: @Composable (Modifier) -> Unit = { contentModifier ->
+            Crossfade(
                 targetState = currentTab,
-                transitionSpec = {
-                    fadeIn(animationSpec = tween(220)) togetherWith
-                            fadeOut(animationSpec = tween(180))
-                },
-                label = "screen_transition"
-            ) { targetTab ->
-                when (targetTab) {
-                    ScreenTab.Dashboard -> DashboardScreen(viewModel = viewModel)
-                    ScreenTab.AssetCatalog -> AssetCatalogScreen(viewModel = viewModel)
-                    ScreenTab.NetworkAndNodes -> NetworkAndNodesScreen(viewModel = viewModel)
-                    ScreenTab.Maintenance -> MaintenanceScreen(viewModel = viewModel)
-                    ScreenTab.MoreMenu -> MoreMenuScreen(viewModel = viewModel)
-                    ScreenTab.Employees -> EmployeesScreen(viewModel = viewModel)
-                    ScreenTab.Locations -> LocationsScreen(viewModel = viewModel)
-                    ScreenTab.Reports -> ReportsAndExcelScreen(viewModel = viewModel)
-                    ScreenTab.Settings -> SettingsScreen(viewModel = viewModel)
+                animationSpec = tween(durationMillis = 180),
+                label = "tabTransition",
+                modifier = contentModifier
+            ) { tab ->
+                when (tab) {
+                    ScreenTab.Dashboard -> DashboardScreen(viewModel = viewModel, isTablet = isTablet)
+                    ScreenTab.AssetCatalog -> AssetCatalogScreen(viewModel = viewModel, isTablet = isTablet)
+                    ScreenTab.NetworkAndNodes -> NetworkAndNodesScreen(viewModel = viewModel, isTablet = isTablet)
+                    ScreenTab.Maintenance -> MaintenanceScreen(viewModel = viewModel, isTablet = isTablet)
+                    ScreenTab.MoreMenu -> MoreMenuScreen(viewModel = viewModel, isTablet = isTablet)
+                    ScreenTab.Employees -> EmployeesScreen(viewModel = viewModel, isTablet = isTablet)
+                    ScreenTab.Locations -> LocationsScreen(viewModel = viewModel, isTablet = isTablet)
+                    ScreenTab.Consumables -> ConsumablesScreen(viewModel = viewModel, isTablet = isTablet)
+                    ScreenTab.Reports -> ReportsAndExcelScreen(viewModel = viewModel, isTablet = isTablet)
+                    ScreenTab.PresetsManager -> PresetsManagerScreen(viewModel = viewModel, isTablet = isTablet)
+                    ScreenTab.UsbSync -> UsbSyncScreen(viewModel = viewModel, isTablet = isTablet)
+                    ScreenTab.Settings -> SettingsScreen(viewModel = viewModel, isTablet = isTablet)
                 }
+            }
+        }
+
+        if (isTablet) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                SideNavRail(
+                    currentTab = currentTab,
+                    openTicketCount = openTicketCount,
+                    onTabSelected = { viewModel.navigateTo(it) }
+                )
+                Scaffold(
+                    topBar = {
+                        AppHeader(
+                            currentTab = currentTab,
+                            branchName = activeBranch?.branchName ?: "",
+                            branchCode = activeBranch?.branchCode ?: "",
+                            alertCount = totalAlertCount,
+                            onBackClick = if (isSubScreen) {
+                                {
+                                    if (currentTab == ScreenTab.PresetsManager) {
+                                        viewModel.navigateTo(ScreenTab.Settings)
+                                    } else {
+                                        viewModel.navigateTo(ScreenTab.MoreMenu)
+                                    }
+                                }
+                            } else null,
+                            onBranchClick = { viewModel.showBranchSwitcherDialog.value = true },
+                            onSearchClick = { viewModel.showBarcodeScanModal.value = true },
+                            onNotificationClick = { viewModel.showSystemStatusDialog.value = true }
+                        )
+                    },
+                    snackbarHost = { SnackbarHost(snackbarHostState) },
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                    modifier = Modifier.weight(1f)
+                ) { innerPadding ->
+                    mainContent(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                    )
+                }
+            }
+        } else {
+            Scaffold(
+                topBar = {
+                    AppHeader(
+                        currentTab = currentTab,
+                        branchName = activeBranch?.branchName ?: "",
+                        branchCode = activeBranch?.branchCode ?: "",
+                        alertCount = totalAlertCount,
+                        onBackClick = if (isSubScreen) {
+                            {
+                                if (currentTab == ScreenTab.PresetsManager) {
+                                    viewModel.navigateTo(ScreenTab.Settings)
+                                } else {
+                                    viewModel.navigateTo(ScreenTab.MoreMenu)
+                                }
+                            }
+                        } else null,
+                        onBranchClick = { viewModel.showBranchSwitcherDialog.value = true },
+                        onSearchClick = { viewModel.showBarcodeScanModal.value = true },
+                        onNotificationClick = { viewModel.showSystemStatusDialog.value = true }
+                    )
+                },
+                bottomBar = {
+                    BottomNavBar(
+                        currentTab = currentTab,
+                        openTicketCount = openTicketCount,
+                        onTabSelected = { viewModel.navigateTo(it) }
+                    )
+                },
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                contentWindowInsets = WindowInsets(0, 0, 0, 0)
+            ) { innerPadding ->
+                mainContent(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                )
             }
         }
     }
 
-    // Modal Dialogs
-    val editAsset by viewModel.showAddEditAssetDialog.collectAsState()
-    editAsset?.let { asset ->
+    // ==================== GLOBAL MODALS & DIALOGS ====================
+    addEditAsset?.let { asset ->
         AssetEditDialog(
             initialAsset = asset,
             viewModel = viewModel,
@@ -124,7 +244,6 @@ fun MainAppContent(viewModel: AppViewModel) {
         )
     }
 
-    val detailAsset by viewModel.showAssetDetailDialog.collectAsState()
     detailAsset?.let { asset ->
         AssetDetailAndTimelineDialog(
             asset = asset,
@@ -133,7 +252,6 @@ fun MainAppContent(viewModel: AppViewModel) {
         )
     }
 
-    val transferAsset by viewModel.showTransferDialog.collectAsState()
     transferAsset?.let { asset ->
         AssetTransferDialog(
             asset = asset,
@@ -142,8 +260,7 @@ fun MainAppContent(viewModel: AppViewModel) {
         )
     }
 
-    val ticketAsset by viewModel.showAddTicketDialog.collectAsState()
-    ticketAsset?.let { asset ->
+    addTicketForAsset?.let { asset ->
         MaintenanceTicketDialog(
             preselectedAsset = asset,
             viewModel = viewModel,
@@ -151,25 +268,23 @@ fun MainAppContent(viewModel: AppViewModel) {
         )
     }
 
-    val editTicket by viewModel.showEditTicketDialog.collectAsState()
-    editTicket?.let { ticket ->
+    if (showNewTicketPicker) {
         MaintenanceTicketDialog(
-            existingTicket = ticket,
+            preselectedAsset = null,
+            viewModel = viewModel,
+            onDismiss = { viewModel.showNewTicketPickerDialog.value = false }
+        )
+    }
+
+    editTicket?.let { tk ->
+        MaintenanceTicketDialog(
+            existingTicket = tk,
             viewModel = viewModel,
             onDismiss = { viewModel.showEditTicketDialog.value = null }
         )
     }
 
-    val showScanModal by viewModel.showBarcodeScanModal.collectAsState()
-    if (showScanModal) {
-        BarcodeScannerModal(
-            viewModel = viewModel,
-            onDismiss = { viewModel.showBarcodeScanModal.value = false }
-        )
-    }
-
-    val editEmployee by viewModel.showAddEmployeeDialog.collectAsState()
-    editEmployee?.let { emp ->
+    addEditEmployee?.let { emp ->
         EmployeeDialog(
             initialEmployee = emp,
             viewModel = viewModel,
@@ -177,20 +292,40 @@ fun MainAppContent(viewModel: AppViewModel) {
         )
     }
 
-    val showAddLocation by viewModel.showAddLocationDialog.collectAsState()
-    if (showAddLocation) {
-        LocationDialog(
+    if (showBarcodeModal) {
+        BarcodeScannerModal(
             viewModel = viewModel,
-            onDismiss = { viewModel.showAddLocationDialog.value = false }
+            onDismiss = { viewModel.showBarcodeScanModal.value = false }
         )
     }
 
-    val editNode by viewModel.showEditNodeDialog.collectAsState()
     editNode?.let { node ->
         EditNodeDialog(
             node = node,
             viewModel = viewModel,
             onDismiss = { viewModel.showEditNodeDialog.value = null }
+        )
+    }
+
+    addEditLocation?.let { loc ->
+        LocationDialog(
+            initialLocation = loc,
+            viewModel = viewModel,
+            onDismiss = { viewModel.showAddLocationDialog.value = null }
+        )
+    }
+
+    if (showSystemStatus) {
+        SystemStatusDialog(
+            viewModel = viewModel,
+            onDismiss = { viewModel.showSystemStatusDialog.value = false }
+        )
+    }
+
+    if (showBranchSwitcher) {
+        BranchSwitcherDialog(
+            viewModel = viewModel,
+            onDismiss = { viewModel.showBranchSwitcherDialog.value = false }
         )
     }
 }

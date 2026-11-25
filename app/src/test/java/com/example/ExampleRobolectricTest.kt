@@ -1,15 +1,30 @@
 package com.example
 
 import android.content.Context
+import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.AppDatabase
-import com.example.data.local.entities.AssetEntity
-import com.example.data.local.entities.EmployeeEntity
+import com.example.data.local.entities.*
 import com.example.data.repository.AssetRepository
+import com.example.data.repository.BranchBackupPayload
+import com.example.ui.dialogs.CameraCodeParser
+import com.example.ui.dialogs.CameraScanTarget
+import com.example.ui.theme.AppDarkMode
+import com.example.ui.theme.AppFontScale
+import com.example.ui.theme.AppThemePalette
+import com.example.ui.theme.buildAppTypography
+import com.example.utils.BranchBackupHelper
+import com.example.utils.BranchPresets
+import com.example.utils.DateUtils
+import com.example.utils.EmployeeImportHelper
+import com.example.utils.ExcelExportHelper
+import com.example.utils.PersianPlateOcrEngine
+import com.example.utils.UsbSyncConflictPolicy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -19,80 +34,826 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class ExampleRobolectricTest {
 
+    private lateinit var context: Context
+    private lateinit var db: AppDatabase
+    private lateinit var repository: AssetRepository
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        repository = AssetRepository(db)
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+    }
+
     @Test
-    fun `read string from context`() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
+    fun `app name matches commercial Persian branding`() {
         val appName = context.getString(R.string.app_name)
-        assertEquals("نت تأمین", appName)
+        assertEquals("تأمین نت", appName)
     }
 
     @Test
-    fun `test asset insertion and query`() = runBlocking {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val db = AppDatabase.getDatabase(context)
-        val repository = AssetRepository(db)
-
-        val asset = AssetEntity(
-            assetCode = "TEST-PC-101",
-            category = "کامپیوتر",
-            computerType = "کیس",
-            brand = "Master Tech",
-            model = "MP600",
-            cpuType = "Core i5",
-            cpuSeries = "12400",
-            ramSize = "16 گیگابایت",
-            status = "فعال - تحویل",
-            currentLocationName = "فناوری اطلاعات"
-        )
-
-        val id = repository.insertAsset(asset)
-        val retrieved = repository.getAssetById(id)
-
-        assertNotNull(retrieved)
-        assertEquals("TEST-PC-101", retrieved?.assetCode)
-        assertEquals("Master Tech", retrieved?.brand)
+    fun `exact Jalali calendar conversion verifies well-known Persian dates`() {
+        // Nowruz 1403 = 2024-03-20
+        assertEquals(Triple(1403, 1, 1), DateUtils.gregorianToJalali(2024, 3, 20))
+        // Nowruz 1404 = 2025-03-21
+        assertEquals(Triple(1404, 1, 1), DateUtils.gregorianToJalali(2025, 3, 21))
+        // 2024-12-21 = 1403/10/01 (Yalda / Dey 1)
+        assertEquals(Triple(1403, 10, 1), DateUtils.gregorianToJalali(2024, 12, 21))
+        // Persian <-> English digits
+        assertEquals("172.31.10.5", DateUtils.toEnglishDigits("۱۷۲.۳۱.۱۰.۵"))
+        assertEquals("۱۴۰۴/۰۱/۰۱", DateUtils.toPersianDigits("1404/01/01"))
     }
 
     @Test
-    fun `test asset transfer workflow`() = runBlocking {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val db = AppDatabase.getDatabase(context)
-        val repository = AssetRepository(db)
+    fun `fresh commercial database starts completely empty with zero fake records`() = runBlocking {
+        assertTrue(repository.getAllBranchesOnce().isEmpty())
+    }
 
-        val asset = AssetEntity(
-            assetCode = "TEST-MN-202",
-            category = "مانیتور",
-            brand = "سامسونگ",
-            model = "S24R350",
-            screenSize = "24 اینچ",
-            status = "موجود در انبار",
-            currentLocationName = "انبار خدمات"
+    @Test
+    fun `strict multi-branch isolation prevents data leakage between branches`() = runBlocking {
+        val branchA = repository.createBranch(
+            branch = BranchEntity(branchCode = "1010", branchName = "شعبه ۱ تهران", province = "تهران"),
+            seedStandardLocations = true,
+            seedDefaultPatchPanels = true
         )
-        val assetId = repository.insertAsset(asset)
-        val insertedAsset = repository.getAssetById(assetId)!!
-
-        val emp = EmployeeEntity(
-            fullName = "تست آزمایشی",
-            personnelNumber = "998877",
-            nationalCode = "0011223344",
-            defaultLocation = "مالی"
+        val branchB = repository.createBranch(
+            branch = BranchEntity(branchCode = "2020", branchName = "شعبه ۲ اصفهان", province = "اصفهان"),
+            seedStandardLocations = false,
+            seedDefaultPatchPanels = false
         )
-        val empId = repository.insertEmployee(emp)
 
+        // Add data to Branch A
+        val empA = repository.saveEmployee(
+            EmployeeEntity(branchId = branchA, fullName = "علی رضایی", personnelNumber = "1001", defaultLocation = "درآمد")
+        )
+        repository.saveAsset(
+            AssetEntity(
+                branchId = branchA,
+                assetCode = "SSA-1010-PC-001",
+                category = "کامپیوتر",
+                brand = "Master Tech",
+                model = "MP600",
+                status = "فعال - تحویل",
+                currentEmployeeId = empA,
+                currentEmployeeName = "علی رضایی",
+                currentLocationName = "درآمد",
+                networkNode = "A01",
+                ipAddress = "172.31.1.10",
+                isNetworkEnabled = true
+            )
+        )
+        repository.saveConsumable(
+            ConsumableEntity(branchId = branchA, name = "کارتریج HP 05A", category = "کارتریج و تونر", quantity = 1, minThreshold = 3)
+        )
+
+        // Add distinct data to Branch B
+        repository.saveAsset(
+            AssetEntity(
+                branchId = branchB,
+                assetCode = "SSA-2020-PR-001",
+                category = "چاپگر",
+                brand = "HP",
+                model = "M402dn",
+                status = "موجود در انبار",
+                currentLocationName = "انبار فناوری اطلاعات"
+            )
+        )
+
+        // Verify Branch A sees ONLY Branch A data
+        val assetsA = repository.getAssetsByBranch(branchA).first()
+        assertEquals(1, assetsA.size)
+        assertEquals("SSA-1010-PC-001", assetsA.first().assetCode)
+        val locsA = repository.getLocationsByBranch(branchA).first()
+        assertEquals(16, locsA.size)
+        assertTrue(locsA.all { it.floor == "همکف" })
+        assertTrue(locsA.none { it.name.contains("پذیرش") })
+        assertTrue(locsA.any { it.name == "وصول حق بیمه" })
+        assertTrue(locsA.any { it.name == "اتاق برق" })
+        assertEquals(144, repository.getAllNodesByBranch(branchA).first().size)
+        assertEquals(1, repository.getEmployeesByBranch(branchA).first().size)
+        assertEquals(1, repository.getLowStockConsumables(branchA).first().size)
+
+        // Verify Branch B sees ONLY Branch B data
+        val assetsB = repository.getAssetsByBranch(branchB).first()
+        assertEquals(1, assetsB.size)
+        assertEquals("SSA-2020-PR-001", assetsB.first().assetCode)
+        assertTrue(repository.getLocationsByBranch(branchB).first().isEmpty())
+        assertTrue(repository.getAllNodesByBranch(branchB).first().isEmpty())
+        assertTrue(repository.getEmployeesByBranch(branchB).first().isEmpty())
+        assertTrue(repository.getConsumablesByBranch(branchB).first().isEmpty())
+    }
+
+    @Test
+    fun `asset save syncs network node and editing does not create duplicate transfer logs`() = runBlocking {
+        val branchId = repository.createBranch(
+            branch = BranchEntity(branchCode = "3030", branchName = "شعبه ۳ شیراز"),
+            seedDefaultPatchPanels = true
+        )
+
+        val assetId = repository.saveAsset(
+            AssetEntity(
+                branchId = branchId,
+                assetCode = "SSA-3030-PC-001",
+                category = "کامپیوتر",
+                brand = "HP",
+                model = "ProDesk",
+                status = "موجود در انبار",
+                currentLocationName = "فناوری اطلاعات",
+                networkNode = "A03",
+                ipAddress = "172.31.3.25",
+                isNetworkEnabled = true
+            )
+        )
+
+        // Initial registration creates exactly 1 log and activates node A03
+        assertEquals(1, repository.getLogsForAsset(branchId, assetId).first().size)
+        val nodeA03 = repository.getAllNodesByBranch(branchId).first().find { it.nodeCode == "A03" }
+        assertNotNull(nodeA03)
+        assertEquals("active", nodeA03?.status)
+        assertEquals("172.31.3.25", nodeA03?.ipAddress)
+
+        // Editing the asset moves it from A03 to A05 without duplicating registration log
+        val existing = repository.getAssetById(assetId)!!
+        repository.saveAsset(existing.copy(ramSize = "16 GB", networkNode = "A05", ipAddress = "172.31.3.30"))
+
+        assertEquals(1, repository.getLogsForAsset(branchId, assetId).first().size)
+        val nodesAfter = repository.getAllNodesByBranch(branchId).first()
+        assertEquals("idle", nodesAfter.find { it.nodeCode == "A03" }?.status)
+        assertEquals("active", nodesAfter.find { it.nodeCode == "A05" }?.status)
+        assertEquals("172.31.3.30", nodesAfter.find { it.nodeCode == "A05" }?.ipAddress)
+    }
+
+    @Test
+    fun `asset transfer to employee and return to storage properly updates logs and frees network node`() = runBlocking {
+        val branchId = repository.createBranch(
+            branch = BranchEntity(branchCode = "4040", branchName = "شعبه ۴ مشهد"),
+            seedDefaultPatchPanels = true
+        )
+        val empId = repository.saveEmployee(
+            EmployeeEntity(branchId = branchId, fullName = "مریم محمدی", personnelNumber = "5544", defaultLocation = "مستمری‌ها")
+        )
+        val assetId = repository.saveAsset(
+            AssetEntity(
+                branchId = branchId,
+                assetCode = "SSA-4040-PC-010",
+                category = "کامپیوتر",
+                brand = "Lenovo",
+                model = "ThinkCentre",
+                status = "موجود در انبار",
+                currentLocationName = "انبار فناوری اطلاعات"
+            )
+        )
+
+        // Transfer to employee on node A02
+        val asset = repository.getAssetById(assetId)!!
         repository.transferAsset(
-            asset = insertedAsset,
+            asset = asset,
             newEmployeeId = empId,
-            newEmployeeName = emp.fullName,
-            newLocation = emp.defaultLocation,
-            transferReason = "تخصیص تست",
-            docNumber = "DOC-TEST-1"
+            newEmployeeName = "مریم محمدی",
+            newLocation = "مستمری‌ها",
+            transferReason = "تخصیص به همکار",
+            docNumber = "DOC-101",
+            newNetworkNode = "A02",
+            newIpAddress = "172.31.4.40"
         )
 
-        val updatedAsset = repository.getAssetById(assetId)
-        assertEquals(empId, updatedAsset?.currentEmployeeId)
-        assertEquals("مالی", updatedAsset?.currentLocationName)
+        val assigned = repository.getAssetById(assetId)!!
+        assertEquals("فعال - تحویل", assigned.status)
+        assertEquals(empId, assigned.currentEmployeeId)
+        assertEquals("A02", assigned.networkNode)
+        assertEquals("active", repository.getAllNodesByBranch(branchId).first().find { it.nodeCode == "A02" }?.status)
 
-        val logs = repository.getLogsForAsset(assetId).first()
-        assertEquals(2, logs.size) // 1 initial registration + 1 transfer
+        // Return to storage frees node A02
+        repository.transferAsset(
+            asset = assigned,
+            newEmployeeId = null,
+            newEmployeeName = "",
+            newLocation = "انبار فناوری اطلاعات",
+            transferReason = "عودت به انبار IT",
+            docNumber = "DOC-102"
+        )
+
+        val returned = repository.getAssetById(assetId)!!
+        assertEquals("موجود در انبار", returned.status)
+        assertNull(returned.currentEmployeeId)
+        assertEquals("", returned.networkNode)
+        assertEquals("idle", repository.getAllNodesByBranch(branchId).first().find { it.nodeCode == "A02" }?.status)
+        assertEquals(3, repository.getLogsForAsset(branchId, assetId).first().size)
+    }
+
+    @Test
+    fun `maintenance ticket lifecycle updates and restores asset status`() = runBlocking {
+        val branchId = repository.createBranch(BranchEntity(branchCode = "5050", branchName = "شعبه ۵ تبریز"))
+        val empId = repository.saveEmployee(
+            EmployeeEntity(branchId = branchId, fullName = "رضا کریمی", personnelNumber = "7788", defaultLocation = "درآمد")
+        )
+        val assetId = repository.saveAsset(
+            AssetEntity(
+                branchId = branchId,
+                assetCode = "SSA-5050-PR-002",
+                category = "چاپگر",
+                brand = "HP",
+                model = "P2035d",
+                status = "فعال - تحویل",
+                currentEmployeeId = empId,
+                currentEmployeeName = "رضا کریمی",
+                currentLocationName = "درآمد"
+            )
+        )
+
+        val ticketId = repository.insertTicket(
+            MaintenanceTicketEntity(
+                branchId = branchId,
+                ticketNumber = "TK-00001",
+                assetId = assetId,
+                assetCode = "SSA-5050-PR-002",
+                assetTitle = "چاپگر HP P2035d",
+                employeeName = "رضا کریمی",
+                locationName = "درآمد",
+                issueDescription = "گیر کردن کاغذ",
+                repairType = "سخت‌افزاری",
+                repairLocation = "درون‌سازمانی",
+                status = "در انتظار تعمیر"
+            )
+        )
+
+        assertEquals("در انتظار تعمیر", repository.getAssetById(assetId)?.status)
+        assertEquals(1, repository.getOpenTicketCount(branchId).first())
+
+        val createdTicket = repository.getTicketsByBranch(branchId).first().first { it.id == ticketId }
+        repository.updateTicket(createdTicket.copy(status = "تکمیل شده", solutionNotes = "تعویض پیکاپ کاغذ"))
+
+        assertEquals("فعال - تحویل", repository.getAssetById(assetId)?.status)
+        assertEquals(0, repository.getOpenTicketCount(branchId).first())
+        assertEquals(1, repository.getResolvedTicketCount(branchId).first())
+    }
+
+    @Test
+    fun `consumables stock adjustment and low-stock detection work accurately`() = runBlocking {
+        val branchId = repository.createBranch(BranchEntity(branchCode = "6060", branchName = "شعبه ۶ یزد"))
+        val itemId = repository.saveConsumable(
+            ConsumableEntity(
+                branchId = branchId,
+                name = "باتری UPS 12V 9Ah",
+                category = "باتری و برق",
+                quantity = 3,
+                minThreshold = 2
+            )
+        )
+
+        assertTrue(repository.getLowStockConsumables(branchId).first().isEmpty())
+
+        val item = repository.getConsumablesByBranch(branchId).first().first { it.id == itemId }
+        repository.adjustConsumableQuantity(item, -1)
+
+        val lowStock = repository.getLowStockConsumables(branchId).first()
+        assertEquals(1, lowStock.size)
+        assertEquals(2, lowStock.first().quantity)
+    }
+
+    @Test
+    fun `branch JSON backup and restore preserves full relational integrity`() = runBlocking {
+        val branchId = repository.createBranch(
+            branch = BranchEntity(branchCode = "7070", branchName = "شعبه ۷ کرج", province = "البرز", itOfficerName = "مهندس حسینی"),
+            seedStandardLocations = true,
+            seedDefaultPatchPanels = true
+        )
+        val empId = repository.saveEmployee(
+            EmployeeEntity(branchId = branchId, fullName = "سارا احمدی", personnelNumber = "3210", defaultLocation = "مالی و حسابداری")
+        )
+        repository.saveAsset(
+            AssetEntity(
+                branchId = branchId,
+                assetCode = "SSA-7070-PC-001",
+                category = "کامپیوتر",
+                brand = "Master Tech",
+                model = "MP500",
+                status = "فعال - تحویل",
+                currentEmployeeId = empId,
+                currentEmployeeName = "سارا احمدی",
+                currentLocationName = "مالی و حسابداری",
+                networkNode = "A01",
+                ipAddress = "172.31.7.15",
+                isNetworkEnabled = true
+            )
+        )
+        repository.saveConsumable(
+            ConsumableEntity(branchId = branchId, name = "کارتریج HP 26A", category = "کارتریج و تونر", quantity = 4, minThreshold = 2)
+        )
+
+        val snapshot = repository.getBranchSnapshot(branchId)!!
+        val json = BranchBackupHelper.toJsonString(snapshot)
+        assertTrue(json.contains("شعبه ۷ کرج"))
+        assertTrue(json.contains("SSA-7070-PC-001"))
+
+        val parsed = BranchBackupHelper.fromJsonString(json)
+        val restoredBranchId = repository.importBranchSnapshot(parsed)
+
+        assertNotEquals(branchId, restoredBranchId)
+        assertEquals(16, repository.getLocationsByBranch(restoredBranchId).first().size)
+        assertEquals(144, repository.getAllNodesByBranch(restoredBranchId).first().size)
+        assertEquals(1, repository.getEmployeesByBranch(restoredBranchId).first().size)
+        val restoredAssets = repository.getAssetsByBranch(restoredBranchId).first()
+        assertEquals(1, restoredAssets.size)
+        assertEquals("SSA-7070-PC-001", restoredAssets.first().assetCode)
+        assertNotNull(restoredAssets.first().currentEmployeeId)
+        assertEquals(1, repository.getConsumablesByBranch(restoredBranchId).first().size)
+    }
+
+    @Test
+    fun `excel csv export includes UTF-8 BOM and branch metadata`() = runBlocking {
+        val branch = BranchEntity(branchCode = "8080", branchName = "شعبه ۸ رشت", province = "گیلان", itOfficerName = "مهندس امینی")
+        val asset = AssetEntity(
+            branchId = 1L,
+            assetCode = "SSA-8080-SC-001",
+            category = "اسکنر",
+            brand = "Kodak",
+            model = "i2600",
+            status = "فعال - تحویل",
+            currentLocationName = "دبیرخانه"
+        )
+        val file = ExcelExportHelper.exportAssetsToExcel(context, branch, listOf(asset))
+        assertNotNull(file)
+        assertTrue(file!!.exists())
+        val content = file.readText(Charsets.UTF_8)
+        assertTrue(content.startsWith("\uFEFF"))
+        assertTrue(content.contains("شعبه ۸ رشت"))
+        assertTrue(content.contains("SSA-8080-SC-001"))
+    }
+
+    @Test
+    fun `room entities Assets NetworkNodes and MaintenanceLogs persist and query locally`() = runBlocking {
+        val branchId = repository.createBranch(
+            branch = BranchEntity(branchCode = "9090", branchName = "شعبه ۹ ساری"),
+            seedDefaultPatchPanels = false
+        )
+
+        // 1. Direct NetworkNodes entity persistence via DAO
+        val nodeId = db.networkNodeDao().insertNode(
+            NetworkNodes(
+                branchId = branchId,
+                patchPanel = "B",
+                portNumber = 7,
+                nodeCode = "B07",
+                status = "idle",
+                vlan = "VLAN 20 (تلفن VoIP)",
+                switchPort = "Gi0/7",
+                rackLocation = "رک طبقه اول"
+            )
+        )
+        assertTrue(nodeId > 0L)
+
+        // 2. Direct Assets entity persistence & node sync
+        val assetId = repository.saveAsset(
+            Assets(
+                branchId = branchId,
+                assetCode = "SSA-9090-VP-007",
+                category = "تلفن VoIP",
+                brand = "Yealink",
+                model = "T27G",
+                voipExtension = "207",
+                networkNode = "B07",
+                ipAddress = "172.31.9.7",
+                isNetworkEnabled = true,
+                status = "فعال - تحویل",
+                currentLocationName = "مستمری‌ها"
+            )
+        )
+        val storedAsset = db.assetDao().getAssetById(assetId)
+        assertNotNull(storedAsset)
+        assertEquals("SSA-9090-VP-007", storedAsset?.assetCode)
+        val syncedNode = db.networkNodeDao().getNodeByCode(branchId, "B07")
+        assertEquals("active", syncedNode?.status)
+        assertEquals(assetId, syncedNode?.connectedAssetId)
+
+        // 3. MaintenanceLogs entity: automatic log on ticket + manual PM log + backup/restore
+        val ticketId = repository.insertTicket(
+            MaintenanceTicketEntity(
+                branchId = branchId,
+                ticketNumber = "TK-90901",
+                assetId = assetId,
+                assetCode = "SSA-9090-VP-007",
+                assetTitle = "تلفن VoIP Yealink T27G",
+                employeeName = "واحد مستمری‌ها",
+                locationName = "مستمری‌ها",
+                issueDescription = "قطعی خط داخلی",
+                repairType = "شبکه",
+                repairLocation = "درون‌سازمانی",
+                status = "در انتظار تعمیر"
+            )
+        )
+        val manualLogId = repository.insertMaintenanceLog(
+            MaintenanceLogs(
+                branchId = branchId,
+                assetId = assetId,
+                assetCode = "SSA-9090-VP-007",
+                ticketId = ticketId,
+                ticketNumber = "TK-90901",
+                actionTitle = "تعویض پچ‌کورد و تست PoE",
+                statusSnapshot = "در حال تعمیر",
+                technicianName = "مهندس رضوی",
+                partsUsed = "پچ‌کورد Cat6",
+                costAmount = 150000L,
+                notes = "پورت سوئیچ ریست و پچ‌کورد تعویض شد"
+            )
+        )
+        assertTrue(manualLogId > 0L)
+
+        val assetLogs = repository.getMaintenanceLogsForAsset(branchId, assetId).first()
+        assertEquals(2, assetLogs.size)
+        assertTrue(assetLogs.any { it.actionTitle == "تعویض پچ‌کورد و تست PoE" && it.partsUsed == "پچ‌کورد Cat6" })
+
+        val ticketLogs = repository.getMaintenanceLogsForTicket(branchId, ticketId).first()
+        assertEquals(2, ticketLogs.size)
+
+        // Verify MaintenanceLogs round-trip in JSON backup & restore
+        val snapshot = repository.getBranchSnapshot(branchId)!!
+        assertEquals(2, snapshot.maintenanceLogs.size)
+        val restoredBranchId = repository.importBranchSnapshot(BranchBackupHelper.fromJsonString(BranchBackupHelper.toJsonString(snapshot)))
+        val restoredLogs = repository.getMaintenanceLogsByBranch(restoredBranchId).first()
+        assertEquals(2, restoredLogs.size)
+        assertTrue(restoredLogs.any { it.partsUsed == "پچ‌کورد Cat6" })
+    }
+
+    @Test
+    fun `camera code parser normalizes standard 4-digit branch asset codes and extracts OCR serials`() {
+        // Standard Social Security format: 4-digit branch code / 4+ digit asset number
+        assertEquals("6810/1234", CameraCodeParser.normalizeCode("6810/1234", CameraScanTarget.ASSET_CODE, "6810"))
+        // Persian digits + backslash
+        assertEquals("6810/45678", CameraCodeParser.normalizeCode("۶۸۱۰\\۴۵۶۷۸", CameraScanTarget.ASSET_CODE, "6810"))
+        // Hyphen separator normalized to slash
+        assertEquals("6810/9876", CameraCodeParser.normalizeCode("6810-9876", CameraScanTarget.ASSET_CODE, "6810"))
+        // Continuous digits starting with branch code auto-insert slash
+        assertEquals("6810/1234", CameraCodeParser.normalizeCode("68101234", CameraScanTarget.ASSET_CODE, "6810"))
+        // Custom asset code from another branch or legacy format is preserved without forcing active branch prefix
+        assertEquals("1402/5588", CameraCodeParser.normalizeCode("1402/5588", CameraScanTarget.ASSET_CODE, "6810"))
+        assertEquals("998877", CameraCodeParser.normalizeCode("۹۹۸۸۷۷", CameraScanTarget.ASSET_CODE, "6810"))
+
+        // OCR candidate extraction for asset plates and serial numbers
+        val plateText = "سازمان تامین اجتماعی\nکد اموال: ۶۸۱۰/۷۸۹۰۱\nS/N: CNB1K90421"
+        val assetCandidates = CameraCodeParser.extractOcrCandidates(plateText, CameraScanTarget.ASSET_CODE, "6810")
+        assertTrue(assetCandidates.contains("6810/78901"))
+
+        val serialCandidates = CameraCodeParser.extractOcrCandidates(plateText, CameraScanTarget.SERIAL_NUMBER, "6810")
+        assertTrue(serialCandidates.contains("CNB1K90421"))
+    }
+
+    @Test
+    fun `smart device label parser extracts Persian plate, serial, brand and model together`() {
+        val stickerText = """
+            سازمان تامین اجتماعی
+            پلاک اموال: ۶۸۱۰/۲۵۸۰
+            HP LaserJet M404dn
+            Model: M404dn
+            S/N: VNC3K84912
+        """.trimIndent()
+        val parsed = CameraCodeParser.parseSmartDeviceLabel(stickerText, branchCodeHint = "6810")
+        assertEquals("6810/2580", parsed.assetCode)
+        assertEquals("VNC3K84912", parsed.serialNumber)
+        assertEquals("HP", parsed.brand)
+        assertTrue(parsed.model.contains("M404dn", ignoreCase = true))
+    }
+
+    @Test
+    fun `english brand-scoped models, Celeron CPU, and default racks match requirements`() {
+        // #9: English monitor brands (no Persian Samsung/LG)
+        val monitorBrands = BranchPresets.brandsForCategory("مانیتور")
+        assertTrue(monitorBrands.contains("Samsung"))
+        assertTrue(monitorBrands.contains("LG"))
+        assertFalse(monitorBrands.contains("سامسونگ"))
+        assertFalse(monitorBrands.contains("ال جی"))
+
+        // #10: Brand-specific models
+        val hpPrinterModels = BranchPresets.modelsForBrand("چاپگر", "HP")
+        assertTrue(hpPrinterModels.any { it.contains("M402dn") })
+        assertTrue(hpPrinterModels.none { it.contains("LBP6030") })
+
+        val canonPrinterModels = BranchPresets.modelsForBrand("چاپگر", "Canon")
+        assertTrue(canonPrinterModels.any { it.contains("LBP6030") })
+
+        // #15: Celeron CPU preset
+        assertTrue(BranchPresets.cpuTypes.contains("Celeron"))
+
+        // #23: User-friendly default network racks
+        assertTrue(BranchPresets.commonRacks.contains("رک سوئیچ‌ها"))
+        assertTrue(BranchPresets.commonRacks.contains("رک شعبه اصلی"))
+        assertTrue(BranchPresets.commonRacks.contains("رک شعبه ادغامی"))
+    }
+
+    @Test
+    fun `PC Case asset stores motherboard and caseName and RTL Excel handover receipt includes signatures`() = runBlocking {
+        val branch = BranchEntity(branchCode = "6810", branchName = "شعبه اردکان", province = "یزد", itOfficerName = "مهندس رضایی")
+        val branchId = repository.createBranch(branch)
+        val empId = repository.saveEmployee(
+            EmployeeEntity(
+                branchId = branchId,
+                fullName = "بیژن مولودی",
+                personnelNumber = "365290",
+                nationalCode = "4440011223",
+                defaultLocation = "فناوری اطلاعات",
+                roleTitle = "مسئول فناوری اطلاعات"
+            )
+        )
+        val assetId = repository.saveAsset(
+            Assets(
+                branchId = branchId,
+                assetCode = "6810/3001",
+                category = "کامپیوتر",
+                computerType = "کیس",
+                brand = "",
+                model = "",
+                caseName = "Green Pars Evo",
+                motherboard = "Asus H610M-K",
+                cpuType = "Celeron",
+                cpuSeries = "Gen 12",
+                ramSize = "8 GB",
+                storageDetails = "256GB SSD",
+                status = "فعال - تحویل",
+                currentEmployeeId = empId,
+                currentEmployeeName = "بیژن مولودی",
+                currentLocationName = "فناوری اطلاعات"
+            )
+        )
+        val saved = repository.getAssetById(assetId)!!
+        assertEquals("Green Pars Evo", saved.caseName)
+        assertEquals("Asus H610M-K", saved.motherboard)
+        assertEquals("Celeron", saved.cpuType)
+
+        // #6: RTL Excel handover receipt (.xls SpreadsheetML)
+        val emp = repository.getEmployeesByBranch(branchId).first().first()
+        val receiptFile = ExcelExportHelper.exportEmployeeAssetsToExcel(context, branch, emp, listOf(saved))
+        assertNotNull(receiptFile)
+        assertTrue(receiptFile!!.name.endsWith(".xls"))
+        val xml = receiptFile.readText(Charsets.UTF_8)
+        assertTrue(xml.contains("<DisplayRightToLeft/>"))
+        assertTrue(xml.contains("B Nazanin"))
+        assertTrue(xml.contains("امضاء تحویل‌گیرنده"))
+        assertTrue(xml.contains("امضاء مسئول فناوری اطلاعات شعبه"))
+        assertTrue(xml.contains("Green Pars Evo"))
+        assertTrue(xml.contains("Asus H610M-K"))
+
+        // #22: Network CSV export excludes VLAN and Switch Port columns
+        val node = NetworkNodes(
+            branchId = branchId,
+            patchPanel = "A",
+            portNumber = 1,
+            nodeCode = "A01",
+            status = "active",
+            connectedDeviceTitle = "کیس Green Pars Evo",
+            ipAddress = "172.31.11.45",
+            rackLocation = "رک شعبه اصلی"
+        )
+        val netFile = ExcelExportHelper.exportNetworkNodesToExcel(context, branch, listOf(node))
+        assertNotNull(netFile)
+        val netCsv = netFile!!.readText(Charsets.UTF_8)
+        assertFalse(netCsv.contains("VLAN"))
+        assertFalse(netCsv.contains("پورت سوئیچ"))
+        assertTrue(netCsv.contains("رک شعبه اصلی"))
+    }
+
+    @Test
+    fun `bulk employee Excel CSV import parses Persian columns and skips duplicates`() {
+        val csv = """
+            نام و نام خانوادگی,شماره پرسنلی,کد ملی,شماره موبایل
+            محمد حلوایی,۳۶۵۲۹۰,۴۴۴۹۹۸۸۷۷۶,۰۹۱۳۱۱۱۲۲۳۳
+            سارا کریمی,365291,4449988777,09134445566
+            محمد حلوایی,365290,4449988776,09131112233
+        """.trimIndent()
+
+        val result = EmployeeImportHelper.parseEmployeesFromBytes(
+            branchId = 1L,
+            rawBytes = csv.toByteArray(Charsets.UTF_8)
+        )
+        assertEquals(2, result.employees.size)
+        assertEquals(1, result.skippedDuplicates)
+        assertEquals("365290", result.employees[0].personnelNumber)
+        assertEquals("4449988776", result.employees[0].nationalCode)
+        assertEquals("09131112233", result.employees[0].phoneNumber)
+    }
+
+    @Test
+    fun `config options manager supports editing and resetting to standard defaults`() = runBlocking {
+        repository.resetPresetsToDefault(BranchPresets.OPT_RACK)
+        val racks = repository.allOptions.first().filter { it.category == BranchPresets.OPT_RACK }
+        assertEquals(3, racks.size)
+        assertTrue(racks.any { it.optionValue == "رک شعبه اصلی" })
+
+        val firstRack = racks.first()
+        repository.updateOption(firstRack.copy(optionValue = "رک طبقه همکف"))
+        val updated = repository.allOptions.first().filter { it.category == BranchPresets.OPT_RACK }
+        assertTrue(updated.any { it.optionValue == "رک طبقه همکف" })
+
+        repository.resetPresetsToDefault(BranchPresets.OPT_RACK)
+        val restored = repository.allOptions.first().filter { it.category == BranchPresets.OPT_RACK }
+        assertEquals(3, restored.size)
+        assertFalse(restored.any { it.optionValue == "رک طبقه همکف" })
+    }
+
+    @Test
+    fun `default branch creation seeds Patch Panels A through F with 24 ports each`() = runBlocking {
+        val branchId = repository.createBranch(
+            branch = BranchEntity(branchCode = "8670", branchName = "شعبه تست پچ‌پنل")
+        )
+        val nodes = repository.getAllNodesByBranch(branchId).first()
+        assertEquals(144, nodes.size)
+        val panels = nodes.map { it.patchPanel }.distinct().sorted()
+        assertEquals(listOf("A", "B", "C", "D", "E", "F"), panels)
+        panels.forEach { p ->
+            val pNodes = nodes.filter { it.patchPanel == p }
+            assertEquals(24, pNodes.size)
+            assertTrue(pNodes.any { it.nodeCode == "${p}01" })
+            assertTrue(pNodes.any { it.nodeCode == "${p}24" })
+        }
+    }
+
+    @Test
+    fun `persian plate OCR parser normalizes green sticker digits and fixes RTL reversal`() {
+        val direct = PersianPlateOcrEngine.extractPersianPlateCandidates("۸۶۷۰/۳۵۳۳", branchCodeHint = "8670")
+        assertEquals("8670/3533", direct.firstOrNull())
+
+        // RTL Tesseract reading right-to-left reversed order: 3533/8670 -> corrected to 8670/3533 via branchCodeHint
+        val reversed = PersianPlateOcrEngine.extractPersianPlateCandidates("۳۵۳۳/۸۶۷۰", branchCodeHint = "8670")
+        assertTrue(reversed.contains("8670/3533"))
+
+        // Interactive smart scan extracts MAC, serial, brand, model and clean selectable tokens
+        val denseSticker = """
+            Univo Technology
+            Model: UM2400
+            S/N: UNV24K99812
+            MAC: 00:1A:2B:3C:4D:5E
+            220V 50Hz CE RoHS
+        """.trimIndent()
+        val parsed = CameraCodeParser.parseSmartDeviceLabel(
+            fullText = denseSticker,
+            branchCodeHint = "8670",
+            persianPlateCandidates = listOf("8670/3533")
+        )
+        assertEquals("8670/3533", parsed.assetCode)
+        assertEquals("Univo", parsed.brand)
+        assertEquals("UM2400", parsed.model)
+        assertEquals("UNV24K99812", parsed.serialNumber)
+        assertEquals("00:1A:2B:3C:4D:5E", parsed.macAddress)
+
+        val chips = CameraCodeParser.extractInteractiveLabelTokens(
+            latinText = denseSticker,
+            persianPlateCandidates = listOf("8670/3533")
+        )
+        assertTrue(chips.contains("8670/3533"))
+        assertTrue(chips.contains("UM2400"))
+        assertTrue(chips.contains("UNV24K99812"))
+        assertTrue(chips.contains("00:1A:2B:3C:4D:5E"))
+    }
+
+    @Test
+    fun `bidirectional USB sync smart merge combines Windows and Android records without duplicates`() = runBlocking {
+        // 1. Existing Android branch with 1 employee + 1 PC Case (with motherboard & caseName)
+        val branchId = repository.createBranch(
+            branch = BranchEntity(branchCode = "8670", branchName = "شعبه اصلی", province = "تهران"),
+            seedStandardLocations = true,
+            seedDefaultPatchPanels = true
+        )
+        repository.saveEmployee(
+            EmployeeEntity(
+                branchId = branchId,
+                fullName = "مهدی رضایی",
+                personnelNumber = "1001",
+                defaultLocation = "فناوری اطلاعات",
+                phoneNumber = ""
+            )
+        )
+        repository.saveAsset(
+            AssetEntity(
+                branchId = branchId,
+                assetCode = "8670/3533",
+                category = "کامپیوتر",
+                brand = "",
+                computerType = "کیس",
+                caseName = "Green Pars Evo",
+                motherboard = "Asus H610M-K",
+                cpuType = "Core i5",
+                status = "موجود در انبار",
+                currentLocationName = "انبار فناوری اطلاعات"
+            )
+        )
+
+        // 2. Build incoming Windows SyncPackage for the SAME branchCode "8670"
+        val incomingBranchPayload = BranchBackupPayload(
+            branch = BranchEntity(
+                branchCode = "8670",
+                branchName = "شعبه اصلی",
+                province = "تهران",
+                itOfficerName = "مهندس کریمی"
+            ),
+            locations = emptyList(),
+            employees = listOf(
+                // Updates existing employee's empty phone number
+                EmployeeEntity(
+                    branchId = 0L,
+                    fullName = "مهدی رضایی",
+                    personnelNumber = "1001",
+                    defaultLocation = "فناوری اطلاعات",
+                    phoneNumber = "09121112233"
+                ),
+                // Adds a brand-new employee created on Windows
+                EmployeeEntity(
+                    branchId = 0L,
+                    fullName = "زهرا نوری",
+                    personnelNumber = "1002",
+                    defaultLocation = "وصول حق بیمه"
+                )
+            ),
+            assets = listOf(
+                // Updates existing PC Case with RAM info and newer timestamp
+                AssetEntity(
+                    branchId = 0L,
+                    assetCode = "8670/3533",
+                    category = "کامپیوتر",
+                    brand = "",
+                    computerType = "کیس",
+                    caseName = "Green Pars Evo",
+                    motherboard = "Asus H610M-K",
+                    cpuType = "Core i5",
+                    ramSize = "16 GB",
+                    status = "فعال - تحویل",
+                    currentEmployeeName = "مهدی رضایی",
+                    currentLocationName = "فناوری اطلاعات",
+                    assignedDate = System.currentTimeMillis() + 5000L
+                ),
+                // Adds a new monitor created on Windows
+                AssetEntity(
+                    branchId = 0L,
+                    assetCode = "8670/3534",
+                    category = "مانیتور",
+                    brand = "Univo",
+                    model = "UM2400",
+                    screenSize = "24 اینچ",
+                    status = "فعال - تحویل",
+                    currentEmployeeName = "زهرا نوری",
+                    currentLocationName = "وصول حق بیمه"
+                )
+            ),
+            transfers = emptyList(),
+            tickets = emptyList(),
+            maintenanceLogs = emptyList(),
+            nodes = emptyList(),
+            consumables = emptyList()
+        )
+
+        // Round-trip through Schema v5 JSON serializer/deserializer first
+        val json = BranchBackupHelper.toSyncPackageJson(
+            branches = listOf(incomingBranchPayload),
+            configOptions = listOf(
+                ConfigOptionEntity(category = BranchPresets.OPT_BRAND, itemGroup = "مانیتور", optionValue = "BenQ")
+            ),
+            deviceName = "IT-Office-PC",
+            platform = "windows"
+        )
+        val parsed = BranchBackupHelper.fromSyncPackageJson(json)
+        assertEquals("windows", parsed.platform)
+        assertEquals("IT-Office-PC", parsed.deviceName)
+        assertEquals(1, parsed.branches.size)
+        assertEquals(1, parsed.configOptions.size)
+        assertEquals(3, UsbSyncConflictPolicy.entries.size)
+
+        val stats = repository.mergeBranchPayload(
+            incoming = parsed.branches.first(),
+            preferIncomingOnConflict = false
+        )
+        assertEquals(0, stats.branchAdded)
+        assertEquals(1, stats.employeesAdded)
+        assertEquals(1, stats.employeesUpdated)
+        assertEquals(1, stats.assetsAdded)
+        assertEquals(1, stats.assetsUpdated)
+
+        // Verify zero duplicates & merged values
+        val mergedEmployees = repository.getEmployeesByBranch(branchId).first()
+        assertEquals(2, mergedEmployees.size)
+        assertEquals("09121112233", mergedEmployees.first { it.personnelNumber == "1001" }.phoneNumber)
+
+        val mergedAssets = repository.getAssetsByBranch(branchId).first()
+        assertEquals(2, mergedAssets.size)
+        val mergedCase = mergedAssets.first { it.assetCode == "8670/3533" }
+        assertEquals("16 GB", mergedCase.ramSize)
+        assertEquals("Asus H610M-K", mergedCase.motherboard)
+        assertEquals("Green Pars Evo", mergedCase.caseName)
+    }
+
+    @Test
+    fun `theme palettes dark modes and standard font scaling are configured properly`() {
+        assertEquals(5, AppThemePalette.entries.size)
+        assertEquals(3, AppDarkMode.entries.size)
+        assertEquals(4, AppFontScale.entries.size)
+
+        val stdTypo = buildAppTypography(AppFontScale.STANDARD.scale)
+        val largeTypo = buildAppTypography(AppFontScale.LARGE.scale)
+        assertEquals(13.5f, stdTypo.bodyMedium.fontSize.value, 0.01f)
+        assertTrue(largeTypo.bodyMedium.fontSize.value > stdTypo.bodyMedium.fontSize.value)
     }
 }

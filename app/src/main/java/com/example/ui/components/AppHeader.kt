@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,8 +18,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import com.example.R
 import com.example.ui.theme.*
 import com.example.utils.DateUtils
 import com.example.viewmodel.ScreenTab
@@ -26,172 +31,186 @@ import com.example.viewmodel.ScreenTab
 @Composable
 fun AppHeader(
     currentTab: ScreenTab,
-    branchName: String = "شعبه ۱۴",
+    branchName: String,
+    branchCode: String = "",
+    alertCount: Int = 0,
     onBackClick: (() -> Unit)? = null,
+    onBranchClick: () -> Unit,
     onSearchClick: () -> Unit,
     onNotificationClick: () -> Unit
 ) {
+    val themeExtras = LocalThemeExtras.current
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .shadow(elevation = 6.dp, spotColor = Color(0x33002444)),
-        color = BrandNavyPrimary
+        color = themeExtras.palette.headerStart
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
                     Brush.horizontalGradient(
-                        colors = listOf(
-                            BrandNavyPrimary,
-                            Color(0xFF0A3661),
-                            Color(0xFF001F3D)
-                        )
+                        colors = themeExtras.headerGradient
                     )
                 )
                 .statusBarsPadding()
         ) {
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // Main Header Row
+                // Start section: Back or Brand Icon + Title + Interactive Branch Pill
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    // Left Brand Section (RTL: Right Brand section)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        if (onBackClick != null) {
-                            IconButton(
-                                onClick = onBackClick,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color.White.copy(alpha = 0.15f))
-                                    .testTag("header_back_btn")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "بازگشت",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(RoundedCornerShape(13.dp))
-                                    .background(
-                                        Brush.linearGradient(
-                                            listOf(
-                                                BrandTealSecondary,
-                                                Color(0xFF0E7490)
-                                            )
-                                        )
-                                    )
-                                    .shadow(2.dp, RoundedCornerShape(13.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Hub,
-                                    contentDescription = "NetTamin Logo",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
+                    if (onBackClick != null) {
+                        IconButton(
+                            onClick = onBackClick,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .testTag("header_back_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "بازگشت",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
                         }
+                    } else {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_nettamin_icon_art),
+                            contentDescription = "تأمین نت",
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                        )
+                    }
 
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = if (onBackClick != null) currentTab.title else "تأمین نت",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                fontSize = 18.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+
+                            // Tappable Branch Switcher Pill
+                            Surface(
+                                color = Color.White.copy(alpha = 0.18f),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onBranchClick() }
+                                    .testTag("header_branch_pill")
                             ) {
-                                Text(
-                                    text = "نت تأمین",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    fontSize = 19.sp
-                                )
-                                Surface(
-                                    color = BrandTealSecondary.copy(alpha = 0.35f),
-                                    shape = RoundedCornerShape(8.dp)
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
                                     Text(
                                         text = branchName,
-                                        fontSize = 11.sp,
+                                        style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = BrandTealContainer,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.KeyboardArrowDown,
+                                        contentDescription = "تغییر شعبه",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(14.dp)
                                     )
                                 }
                             }
-
-                            Text(
-                                text = "مدیریت دارایی‌ها و نگهداری تجهیزات الکترونیکی",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontSize = 11.sp,
-                                color = Color.White.copy(alpha = 0.75f)
-                            )
                         }
+
+                        Text(
+                            text = if (branchCode.isNotBlank()) {
+                                "کد شعبه: ${DateUtils.toPersianDigits(branchCode)} | پایش اموال و فناوری اطلاعات"
+                            } else {
+                                "مدیریت دارایی‌ها، شبکه و تعمیرات شعبه"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            fontSize = 11.sp,
+                            color = Color.White.copy(alpha = 0.78f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                // End Action Buttons: Pure Icons ONLY (no box or border around Search & Alarm)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    IconButton(
+                        onClick = onSearchClick,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("header_search_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "جستجو و اسکن کد اموال",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
                     }
 
-                    // Action Buttons (Search & Notifications)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        // Quick Search Button
+                    Box(contentAlignment = Alignment.Center) {
                         IconButton(
-                            onClick = onSearchClick,
+                            onClick = onNotificationClick,
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(Color.White.copy(alpha = 0.12f))
-                                .testTag("header_search_btn")
+                                .size(48.dp)
+                                .testTag("header_notif_btn")
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = "جستجو",
+                                imageVector = Icons.Default.Notifications,
+                                contentDescription = "مرکز پایش و هشدارهای شعبه",
                                 tint = Color.White,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(24.dp)
                             )
                         }
-
-                        // Notification with Alert Badge
-                        Box {
-                            IconButton(
-                                onClick = onNotificationClick,
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(Color.White.copy(alpha = 0.12f))
-                                    .testTag("header_notif_btn")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Notifications,
-                                    contentDescription = "اعلان‌ها",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            // Alert badge dot
+                        if (alertCount > 0) {
                             Box(
                                 modifier = Modifier
-                                    .size(9.dp)
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = (-6).dp, y = 6.dp)
+                                    .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
                                     .clip(CircleShape)
                                     .background(Color(0xFFEF4444))
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = (-3).dp, y = 3.dp)
-                            )
+                                    .padding(horizontal = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = DateUtils.formatNumber(if (alertCount > 99) 99 else alertCount),
+                                    color = Color.White,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }

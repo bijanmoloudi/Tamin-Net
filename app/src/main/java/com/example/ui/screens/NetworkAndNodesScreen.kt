@@ -4,674 +4,784 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entities.NetworkNodeEntity
+import com.example.ui.components.ConfirmActionDialog
+import com.example.ui.components.ModernRtlDialog
+import com.example.ui.components.RequiredFieldLabel
 import com.example.ui.theme.*
+import com.example.utils.BranchPresets
 import com.example.utils.DateUtils
 import com.example.viewmodel.AppViewModel
 
 @Composable
 fun NetworkAndNodesScreen(
     viewModel: AppViewModel,
-    modifier: Modifier = Modifier
+    isTablet: Boolean = false
 ) {
+    val activeBranch by viewModel.activeBranch.collectAsState()
+    val availablePanels by viewModel.availablePanels.collectAsState()
     val selectedPanel by viewModel.selectedPatchPanel.collectAsState()
     val panelNodes by viewModel.currentPanelNodes.collectAsState()
     val selectedNode by viewModel.selectedNode.collectAsState()
-    val activeCount by viewModel.activeNodeCount.collectAsState()
-    val idleCount by viewModel.idleNodeCount.collectAsState()
-    val reservedCount by viewModel.reservedNodeCount.collectAsState()
+    val activeNodeCount by viewModel.activeNodeCount.collectAsState()
+    val idleNodeCount by viewModel.idleNodeCount.collectAsState()
+    val reservedNodeCount by viewModel.reservedNodeCount.collectAsState()
+    val ipConflicts by viewModel.ipConflicts.collectAsState()
+    val allOptions by viewModel.allOptions.collectAsState()
 
-    var selectedBranchLocation by remember { mutableStateOf("شعبه ۱ - طبقه همکف (اداری و پذیرش)") }
-    var showLocationDropdown by remember { mutableStateOf(false) }
-
-    val panels = listOf("A", "B", "C", "D", "E", "F")
-
-    LaunchedEffect(panelNodes) {
-        if (selectedNode == null && panelNodes.isNotEmpty()) {
-            val defaultNode = panelNodes.find { it.nodeCode == "B12" } ?: panelNodes.first()
-            viewModel.selectNode(defaultNode)
-        }
+    // #23: Dynamic user-defined Racks from ConfigOptionEntity
+    val rackOptions = remember(allOptions) {
+        val dbRacks = allOptions
+            .filter { it.category == BranchPresets.OPT_RACK }
+            .map { it.optionValue }
+        if (dbRacks.isNotEmpty()) dbRacks else BranchPresets.commonRacks
     }
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 16.dp, bottom = 100.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        // 1. Location / Floor Selector Card
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                shape = RoundedCornerShape(20.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 3.5.dp),
-                border = BorderStroke(1.dp, CardBorderStroke),
-                modifier = Modifier.fillMaxWidth().testTag("location_floor_selector")
-            ) {
-                Box {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showLocationDropdown = true }
-                            .padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFFE2EDFC)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Apartment,
-                                    contentDescription = "Location",
-                                    tint = BrandNavyPrimary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
+    var showCreatePanelDialog by remember { mutableStateOf(false) }
+    var panelToDelete by remember { mutableStateOf<String?>(null) }
+    var nodeToReset by remember { mutableStateOf<NetworkNodeEntity?>(null) }
 
-                            Column {
-                                Text(
-                                    text = "موقعیت پچ‌پنل و رک سازمانی",
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.outline,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Text(
-                                    text = selectedBranchLocation,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-
-                        Icon(
-                            imageVector = Icons.Default.UnfoldMore,
-                            contentDescription = "Expand",
-                            tint = BrandNavyPrimary
-                        )
-                    }
-
-                    DropdownMenu(
-                        expanded = showLocationDropdown,
-                        onDismissRequest = { showLocationDropdown = false }
-                    ) {
-                        listOf(
-                            "شعبه ۱ - طبقه همکف (اداری و پذیرش)",
-                            "شعبه ۱ - طبقه اول (امور مالی و اسناد)",
-                            "شعبه ۱ - طبقه دوم (ریاست و هیئت تشخیص)",
-                            "شعبه ۱ - طبقه منفی یک (اتاق سرور و رک‌ها)",
-                            "شعبه ۲ - مرکز بایگانی و اسناد راکد"
-                        ).forEach { loc ->
-                            DropdownMenuItem(
-                                text = { Text(loc, fontSize = 13.sp) },
-                                onClick = {
-                                    selectedBranchLocation = loc
-                                    showLocationDropdown = false
-                                    viewModel.showToast("پچ‌پنل و نودهای $loc بارگذاری شدند.")
-                                }
-                            )
-                        }
-                    }
-                }
-            }
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = { showCreatePanelDialog = true },
+                icon = { Icon(Icons.Rounded.Add, contentDescription = "افزودن پچ‌پنل") },
+                text = { Text("پچ‌پنل جدید") },
+                containerColor = BrandNavyPrimary,
+                contentColor = Color.White,
+                modifier = Modifier.testTag("fab_add_patch_panel")
+            )
         }
-
-        // 2. 3-Metric Summary with Elevated Cards
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ModernNodeMetricCard(
-                    title = "متصل و فعال",
-                    count = activeCount.toString(),
-                    subtitle = "نود در حال کار",
-                    accentColor = BrandTealSecondary,
-                    containerColor = Color.White,
-                    modifier = Modifier.weight(1f)
-                )
-
-                ModernNodeMetricCard(
-                    title = "آزاد",
-                    count = idleCount.toString(),
-                    subtitle = "آماده تخصیص",
-                    accentColor = Color(0xFF64748B),
-                    containerColor = Color.White,
-                    modifier = Modifier.weight(1f)
-                )
-
-                ModernNodeMetricCard(
-                    title = "رزرو / خطا",
-                    count = reservedCount.toString(),
-                    subtitle = "نیازمند بررسی",
-                    accentColor = Color(0xFFD97706),
-                    containerColor = Color.White,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        // 3. Patch Panel Switcher & Port Matrix
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                shape = RoundedCornerShape(22.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 3.5.dp),
-                border = BorderStroke(1.dp, CardBorderStroke)
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .testTag("network_nodes_screen")
+        ) {
+            // Top Branch Network Summary & Patch Panel Selector
+            Surface(
+                color = Color.White,
+                shadowElevation = 2.dp
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = if (isTablet) 24.dp else 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Header with Panel selection tabs
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Surface(
-                                color = BrandNavyPrimary.copy(alpha = 0.1f),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.size(28.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.GridView,
-                                        contentDescription = null,
-                                        tint = BrandNavyPrimary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
+                        Column {
                             Text(
-                                text = "ماتریس نودها (پچ‌پنل $selectedPanel)",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
+                                text = "نقشه شبکه ${activeBranch?.branchName ?: ""}",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = BrandNavyPrimary
+                            )
+                            Text(
+                                text = "رنج IP شعبه: ${activeBranch?.subnetPrefix ?: "---"}x",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                color = LightOnSurfaceVariant
                             )
                         }
 
-                        // Status Legend
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            NetworkLegendDot("متصل (${DateUtils.formatNumber(activeNodeCount)})", StatusSuccess)
+                            NetworkLegendDot("آزاد (${DateUtils.formatNumber(idleNodeCount)})", LightOutline)
+                            NetworkLegendDot("رزرو (${DateUtils.formatNumber(reservedNodeCount)})", StatusWarning)
+                        }
+                    }
+
+                    // IP Conflict Alert Strip
+                    if (ipConflicts.isNotEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = StatusErrorContainer,
+                            border = BorderStroke(1.dp, StatusError.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            LegendDot(color = BrandTealSecondary, label = "متصل")
-                            LegendDot(color = Color(0xFF94A3B8), label = "آزاد")
-                            LegendDot(color = Color(0xFFD97706), label = "رزرو")
-                        }
-                    }
-
-                    // Panel Selector Pills with elevation
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        panels.forEach { p ->
-                            val isSelected = selectedPanel == p
-                            Surface(
-                                onClick = { viewModel.selectPatchPanel(p) },
-                                color = if (isSelected) BrandNavyPrimary else Color(0xFFF1F5F9),
-                                contentColor = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                shape = RoundedCornerShape(10.dp),
-                                shadowElevation = if (isSelected) 2.dp else 0.dp,
-                                border = if (!isSelected) BorderStroke(1.dp, Color(0xFFE2E8F0)) else null
-                            ) {
-                                Text(
-                                    text = "پچ‌پنل $p",
-                                    fontSize = 11.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    // 4-Column Port Grid (1 to 24 ports)
-                    val rows = panelNodes.chunked(4)
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        rows.forEach { rowNodes ->
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                rowNodes.forEach { node ->
-                                    val isCurrentSelected = selectedNode?.id == node.id
-                                    TactilePortButton(
-                                        node = node,
-                                        isSelected = isCurrentSelected,
-                                        modifier = Modifier.weight(1f),
-                                        onClick = { viewModel.selectNode(node) }
-                                    )
-                                }
-                                repeat(4 - rowNodes.size) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 4. Focused Node Detail Card with Gradient Header
-        item {
-            selectedNode?.let { node ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    shape = RoundedCornerShape(20.dp),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-                    border = BorderStroke(1.dp, CardBorderStroke)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        // Card Header
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(Color(0xFFD4F7F2)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Lan,
-                                        contentDescription = "LAN",
-                                        tint = BrandTealSecondary,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-
-                                Column {
-                                    Text(
-                                        text = "نود ${node.nodeCode} - پورت ${DateUtils.toPersianDigits(node.portNumber.toString())}",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = node.rackLocation,
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.outline
-                                    )
-                                }
-                            }
-
-                            val (badgeBg, badgeText, badgeColor) = when (node.status) {
-                                "active" -> Triple(Color(0xFFECFDF5), "متصل و فعال", Color(0xFF047857))
-                                "reserved" -> Triple(Color(0xFFFEF3C7), "رزرو / بررسی", Color(0xFFB45309))
-                                else -> Triple(Color(0xFFF1F5F9), "پورت آزاد", Color(0xFF64748B))
-                            }
-
-                            Surface(
-                                color = badgeBg,
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(badgeColor)
-                                    )
-                                    Text(
-                                        text = badgeText,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = badgeColor
-                                    )
-                                }
-                            }
-                        }
-
-                        // Key Info Rows in styled cards (No boring flat lines)
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ModernNodeInfoPill(
-                                icon = Icons.Default.Devices,
-                                label = "دستگاه متصل:",
-                                value = node.connectedDeviceTitle.ifBlank { "بدون تجهیز متصل" }
-                            )
-
-                            ModernNodeInfoPill(
-                                icon = Icons.Default.Pin,
-                                label = "آدرس IP استاتیک:",
-                                value = node.ipAddress.ifBlank { "---" },
-                                isCode = true,
-                                valueColor = BrandTealSecondary
-                            )
-
-                            ModernNodeInfoPill(
-                                icon = Icons.Default.Person,
-                                label = "کاربر و اتاق:",
-                                value = node.locationOrUser.ifBlank { "پورت آزاد آماده بهره‌برداری" }
-                            )
-                        }
-
-                        // 3 Action Buttons with Elevation: Toggle status, Edit node, Delete/Reset node
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Button(
-                                onClick = { viewModel.togglePortStatus(node) },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF1F5F9)),
-                                shape = RoundedCornerShape(12.dp),
-                                elevation = ButtonDefaults.buttonElevation(defaultElevation = 1.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.SwapHoriz,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = "وضعیت",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                            }
-
-                            Button(
-                                onClick = { viewModel.showEditNodeDialog.value = node },
-                                colors = ButtonDefaults.buttonColors(containerColor = BrandNavyPrimary),
-                                shape = RoundedCornerShape(12.dp),
-                                elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Edit,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = "ویرایش نود",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                }
-                            }
-
-                            OutlinedButton(
-                                onClick = { viewModel.resetNodeToIdle(node) },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Delete,
-                                    contentDescription = "حذف انتساب",
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(18.dp)
+                                Icon(Icons.Rounded.Warning, contentDescription = null, tint = StatusError, modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = "تداخل IP شناسایی شد: " + ipConflicts.joinToString(" | ") { "${it.ipAddress} (${it.assetCodes.joinToString("، ")})" },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = StatusError,
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
                         }
                     }
+
+                    // Patch Panel Tabs
+                    if (availablePanels.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            LazyRow(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(availablePanels) { panel ->
+                                    val isSelected = panel == selectedPanel
+                                    FilterChip(
+                                        selected = isSelected,
+                                        onClick = { viewModel.selectPatchPanel(panel) },
+                                        label = {
+                                            Text(
+                                                "پچ‌پنل $panel",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Rounded.Dns,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = BrandNavyPrimary,
+                                            selectedLabelColor = Color.White,
+                                            selectedLeadingIconColor = BrandTealContainer
+                                        )
+                                    )
+                                }
+                            }
+                            selectedPanel?.let { curPanel ->
+                                IconButton(
+                                    onClick = { panelToDelete = curPanel },
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.DeleteOutline,
+                                        contentDescription = "حذف پچ‌پنل فعلی",
+                                        tint = StatusError
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Empty State if no Patch Panels exist in this branch
+            if (availablePanels.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lan,
+                            contentDescription = null,
+                            tint = LightOutline,
+                            modifier = Modifier.size(60.dp)
+                        )
+                        Text(
+                            text = "هنوز پچ‌پنل یا رک شبکه‌ای تعریف نشده است",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "با یک لمس پچ‌پنل ۲۴ یا ۴۸ پورت رک شعبه را بسازید و پورت‌ها را به تجهیزات و پرسنل متصل کنید.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LightOnSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                        Button(
+                            onClick = { viewModel.createPatchPanel("A", 24, rackOptions.firstOrNull() ?: "رک شعبه اصلی") },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = BrandTealSecondary),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("quick_seed_panel_a_btn")
+                        ) {
+                            Icon(Icons.Rounded.FlashOn, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("ایجاد سریع پچ‌پنل A (۲۴ پورت)")
+                        }
+                    }
+                }
+            } else if (isTablet) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 24.dp, vertical = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp)
+                ) {
+                    LazyColumn(
+                        modifier = Modifier.weight(1.3f),
+                        contentPadding = PaddingValues(bottom = 80.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        item {
+                            PatchPanelMatrixCard(
+                                panelName = selectedPanel ?: "",
+                                nodes = panelNodes,
+                                selectedNode = selectedNode,
+                                columns = 6,
+                                onNodeClick = { viewModel.selectNode(it) }
+                            )
+                        }
+                    }
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(bottom = 80.dp)
+                    ) {
+                        item {
+                            NodeInspectorCard(
+                                node = selectedNode,
+                                onEdit = { viewModel.showEditNodeDialog.value = it },
+                                onToggleStatus = { viewModel.togglePortStatus(it) },
+                                onResetIdle = { nodeToReset = it }
+                            )
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 88.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    item {
+                        PatchPanelMatrixCard(
+                            panelName = selectedPanel ?: "",
+                            nodes = panelNodes,
+                            selectedNode = selectedNode,
+                            columns = 4,
+                            onNodeClick = { viewModel.selectNode(it) }
+                        )
+                    }
+                    item {
+                        NodeInspectorCard(
+                            node = selectedNode,
+                            onEdit = { viewModel.showEditNodeDialog.value = it },
+                            onToggleStatus = { viewModel.togglePortStatus(it) },
+                            onResetIdle = { nodeToReset = it }
+                        )
+                    }
                 }
             }
         }
     }
-}
 
-@Composable
-fun ModernNodeMetricCard(
-    title: String,
-    count: String,
-    subtitle: String,
-    accentColor: Color,
-    containerColor: Color,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = containerColor),
-        shape = RoundedCornerShape(18.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-        border = BorderStroke(1.dp, CardBorderStroke),
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(accentColor)
-                )
-                Text(
-                    text = title,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = accentColor
-                )
+    if (showCreatePanelDialog) {
+        CreatePatchPanelDialog(
+            existingPanels = availablePanels,
+            rackOptions = rackOptions,
+            onAddNewRack = { newRack ->
+                viewModel.addConfigOption(BranchPresets.OPT_RACK, "GENERAL", newRack)
+            },
+            onDismiss = { showCreatePanelDialog = false },
+            onConfirm = { name, count, rack ->
+                if (rack.isNotBlank() && rack !in rackOptions) {
+                    viewModel.addConfigOption(BranchPresets.OPT_RACK, "GENERAL", rack)
+                }
+                viewModel.createPatchPanel(name, count, rack)
+                showCreatePanelDialog = false
             }
+        )
+    }
 
-            Spacer(modifier = Modifier.height(4.dp))
+    panelToDelete?.let { panelName ->
+        ConfirmActionDialog(
+            title = "حذف پچ‌پنل $panelName",
+            message = "آیا مطمئن هستید که می‌خواهید تمامی پورت‌های پچ‌پنل $panelName را از این شعبه حذف کنید؟",
+            confirmText = "بله، حذف پچ‌پنل",
+            isDestructive = true,
+            onConfirm = { viewModel.deletePatchPanel(panelName) },
+            onDismiss = { panelToDelete = null }
+        )
+    }
 
-            Text(
-                text = DateUtils.formatNumber(count),
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-
-            Text(
-                text = subtitle,
-                fontSize = 10.sp,
-                color = MaterialTheme.colorScheme.outline
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.85f)
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(accentColor)
-            )
-        }
+    nodeToReset?.let { node ->
+        ConfirmActionDialog(
+            title = "آزادسازی پورت ${node.nodeCode}",
+            message = "اتصال تجهیز و IP ثبت‌شده روی پورت ${node.nodeCode} پاک و وضعیت آن به «آزاد» بازگردانده می‌شود. آیا مطمئن هستید؟",
+            confirmText = "بله، آزادسازی پورت",
+            isDestructive = true,
+            onConfirm = { viewModel.resetNodeToIdle(node) },
+            onDismiss = { nodeToReset = null }
+        )
     }
 }
 
 @Composable
-fun TactilePortButton(
-    node: NetworkNodeEntity,
-    isSelected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val (bgColor, contentColor, icon) = when (node.status) {
-        "active" -> Triple(
-            Color(0xFFD4F7F2),
-            BrandTealSecondary,
-            if (node.connectedDeviceTitle.contains("چاپگر") || node.connectedDeviceTitle.contains("HP")) Icons.Default.Print else Icons.Default.Devices
-        )
-        "reserved" -> Triple(
-            Color(0xFFFEF3C7),
-            Color(0xFFB45309),
-            Icons.Default.Lock
-        )
-        else -> Triple(
-            Color(0xFFF1F5F9),
-            Color(0xFF64748B),
-            Icons.Default.CheckBoxOutlineBlank
-        )
-    }
-
-    Surface(
-        onClick = onClick,
-        color = if (isSelected) BrandNavyPrimary else bgColor,
-        contentColor = if (isSelected) Color.White else contentColor,
-        shape = RoundedCornerShape(12.dp),
-        border = if (isSelected) {
-            BorderStroke(2.dp, BrandTealContainer)
-        } else {
-            BorderStroke(1.dp, Color(0xFFE2E8F0))
-        },
-        shadowElevation = if (isSelected) 4.dp else 1.dp,
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier.padding(vertical = 10.dp, horizontal = 2.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = node.nodeCode,
-                tint = if (isSelected) Color.White else contentColor,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.height(3.dp))
-            Text(
-                text = node.nodeCode,
-                fontFamily = JetBrainsMonoFontFamily,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (isSelected) Color.White else contentColor
-            )
-        }
-    }
-}
-
-@Composable
-fun ModernNodeInfoPill(
-    icon: ImageVector,
-    label: String,
-    value: String,
-    isCode: Boolean = false,
-    valueColor: Color = MaterialTheme.colorScheme.onSurface
-) {
-    Surface(
-        color = Color(0xFFF8FAFC),
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, Color(0xFFE2E8F0))
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.outline,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = label,
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.outline,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-
-            Text(
-                text = value,
-                fontFamily = if (isCode) JetBrainsMonoFontFamily else null,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = valueColor
-            )
-        }
-    }
-}
-
-@Composable
-fun LegendDot(color: Color, label: String) {
+private fun NetworkLegendDot(label: String, color: Color) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(7.dp)
+                .size(8.dp)
                 .clip(CircleShape)
                 .background(color)
         )
         Text(
             text = label,
-            fontSize = 11.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            style = MaterialTheme.typography.labelSmall,
+            color = LightOnSurfaceVariant
         )
     }
 }
 
+@Composable
+private fun PatchPanelMatrixCard(
+    panelName: String,
+    nodes: List<NetworkNodeEntity>,
+    selectedNode: NetworkNodeEntity?,
+    columns: Int,
+    onNodeClick: (NetworkNodeEntity) -> Unit
+) {
+    val rackTitle = nodes.firstOrNull()?.rackLocation?.ifBlank { "رک شعبه اصلی" } ?: "رک شعبه اصلی"
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "ماتریس پورت‌های پچ‌پنل $panelName",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                ) {
+                    Text(
+                        text = rackTitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            val rows = remember(nodes, columns) { nodes.chunked(columns) }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                rows.forEach { rowNodes ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowNodes.forEach { node ->
+                            val isSelected = selectedNode?.id == node.id
+                            val (bg, borderCol, textCol) = when (node.status) {
+                                "active" -> Triple(StatusSuccess.copy(alpha = 0.14f), StatusSuccess, StatusSuccess)
+                                "reserved" -> Triple(StatusWarning.copy(alpha = 0.14f), StatusWarning, StatusWarning)
+                                else -> Triple(
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                    MaterialTheme.colorScheme.outlineVariant,
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isSelected) MaterialTheme.colorScheme.primary else bg)
+                                    .border(
+                                        width = if (isSelected) 2.dp else 1.dp,
+                                        color = if (isSelected) MaterialTheme.colorScheme.secondary else borderCol,
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+                                    .clickable { onNodeClick(node) }
+                                    .padding(vertical = 10.dp, horizontal = 4.dp)
+                                    .testTag("port_cell_${node.nodeCode}"),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = node.nodeCode,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary else textCol
+                                )
+                                Text(
+                                    text = when (node.status) {
+                                        "active" -> node.ipAddress.substringAfterLast(".").ifBlank { "متصل" }
+                                        "reserved" -> "رزرو"
+                                        else -> "آزاد"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 10.sp,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        repeat(columns - rowNodes.size) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NodeInspectorCard(
+    node: NetworkNodeEntity?,
+    onEdit: (NetworkNodeEntity) -> Unit,
+    onToggleStatus: (NetworkNodeEntity) -> Unit,
+    onResetIdle: (NetworkNodeEntity) -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        if (node == null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Rounded.TouchApp, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(36.dp))
+                Text(
+                    text = "یک پورت را از ماتریس انتخاب کنید",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "مشخصات رک، آدرس IP، تجهیز متصل و واحد/همکار در این بخش نمایش داده می‌شود.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.primary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = node.nodeCode,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = "نود شبکه ${node.nodeCode}",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = node.rackLocation.ifBlank { "رک شعبه اصلی" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    val statusText = when (node.status) {
+                        "active" -> "متصل"
+                        "reserved" -> "رزرو"
+                        else -> "آزاد"
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = when (node.status) {
+                            "active" -> StatusSuccess.copy(alpha = 0.14f)
+                            "reserved" -> StatusWarning.copy(alpha = 0.14f)
+                            else -> MaterialTheme.colorScheme.surfaceVariant
+                        }
+                    ) {
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = when (node.status) {
+                                "active" -> StatusSuccess
+                                "reserved" -> StatusWarning
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                // #22: VLAN and Switch Port intentionally removed
+                NodeDetailLine("تجهیز متصل", node.connectedDeviceTitle.ifBlank { "بدون تجهیز" })
+                NodeDetailLine("آدرس IP", node.ipAddress.ifBlank { "---" }, isMono = true)
+                NodeDetailLine("محل رک", node.rackLocation.ifBlank { "رک شعبه اصلی" })
+                NodeDetailLine("واحد / کاربر", node.locationOrUser.ifBlank { "---" })
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { onEdit(node) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("node_edit_btn"),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                    ) {
+                        Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("ویرایش / اتصال")
+                    }
+                    OutlinedButton(
+                        onClick = { onToggleStatus(node) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("تغییر وضعیت")
+                    }
+                }
+
+                if (node.status != "idle") {
+                    TextButton(
+                        onClick = { onResetIdle(node) },
+                        modifier = Modifier.align(Alignment.End),
+                        colors = ButtonDefaults.textButtonColors(contentColor = StatusError)
+                    ) {
+                        Icon(Icons.Rounded.LinkOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("آزادسازی کامل پورت")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NodeDetailLine(label: String, value: String, isMono: Boolean = false) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text = label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = if (isMono) JetBrainsMonoFontFamily else IranSansFontFamily,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+@Composable
+private fun CreatePatchPanelDialog(
+    existingPanels: List<String>,
+    rackOptions: List<String>,
+    onAddNewRack: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onConfirm: (panelName: String, portCount: Int, rackLocation: String) -> Unit
+) {
+    val suggestedName = remember(existingPanels) {
+        ('A'..'Z').map { it.toString() }.firstOrNull { it !in existingPanels } ?: "P${existingPanels.size + 1}"
+    }
+    var panelName by remember { mutableStateOf(suggestedName) }
+    var portCount by remember { mutableStateOf(24) }
+    var rackLocation by remember { mutableStateOf(rackOptions.firstOrNull() ?: "رک شعبه اصلی") }
+
+    ModernRtlDialog(onDismissRequest = onDismiss) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 520.dp),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(
+                    text = "ایجاد پچ‌پنل جدید",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    OutlinedTextField(
+                        value = panelName,
+                        onValueChange = { if (it.length <= 4) panelName = it.uppercase() },
+                        label = { RequiredFieldLabel("شناسه پچ‌پنل (مثلاً A، B، C)") },
+                        textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Bold, textAlign = TextAlign.Left),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("تعداد پورت:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(listOf(12, 16, 24, 48)) { count ->
+                            FilterChip(
+                                selected = portCount == count,
+                                onClick = { portCount = count },
+                                label = { Text("${DateUtils.formatNumber(count)} پورت") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = BrandNavyPrimary,
+                                    selectedLabelColor = Color.White
+                                )
+                            )
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("انتخاب یا تعریف رک محل نصب:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(rackOptions) { rack ->
+                            FilterChip(
+                                selected = rackLocation == rack,
+                                onClick = { rackLocation = rack },
+                                label = { Text(rack, style = MaterialTheme.typography.labelSmall) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = BrandTealSecondary,
+                                    selectedLabelColor = Color.White
+                                )
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = rackLocation,
+                            onValueChange = { rackLocation = it },
+                            label = { RequiredFieldLabel("نام رک") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        if (rackLocation.isNotBlank() && rackLocation !in rackOptions) {
+                            FilledTonalButton(
+                                onClick = { onAddNewRack(rackLocation.trim()) },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.height(52.dp)
+                            ) {
+                                Text("ذخیره رک", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("انصراف")
+                    }
+                    Button(
+                        onClick = {
+                            if (panelName.isNotBlank()) {
+                                onConfirm(panelName, portCount, rackLocation.ifBlank { rackOptions.firstOrNull() ?: "رک شعبه اصلی" })
+                            }
+                        },
+                        enabled = panelName.isNotBlank(),
+                        modifier = Modifier
+                            .weight(1.2f)
+                            .heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = BrandNavyPrimary)
+                    ) {
+                        Text("ساخت پچ‌پنل", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
