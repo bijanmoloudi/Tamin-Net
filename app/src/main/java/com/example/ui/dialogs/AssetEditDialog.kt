@@ -251,7 +251,7 @@ fun AssetEditDialog(
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                     Text(
-                                        text = "خوانش پلاک فارسی، سریال، برند، مدل و انتخاب دستی فیلدها با دوربین",
+                                        text = "خوانش برند، مدل، شماره سریال و آدرس MAC از برچسب دستگاه با دوربین",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -311,58 +311,39 @@ fun AssetEditDialog(
                     // 2. Asset Code (6810/1234 format) - #8: Numeric keyboard & LTR alignment!
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                    OutlinedTextField(
-                                        value = assetCode,
-                                        onValueChange = { input ->
-                                            assetCode = CameraCodeParser.normalizePersianAndPlateDigits(input)
-                                                .replace(" ", "")
-                                        },
-                                        label = {
-                                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                                RequiredFieldLabel("کد اموال شعبه")
-                                            }
-                                        },
-                                        placeholder = {
-                                            Text(
-                                                text = if (defaultCodePrefix.isNotEmpty()) "${defaultCodePrefix}1234" else "6810/1234",
-                                                fontFamily = JetBrainsMonoFontFamily,
-                                                textAlign = TextAlign.Left
-                                            )
-                                        },
-                                        textStyle = TextStyle(
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                OutlinedTextField(
+                                    value = assetCode,
+                                    onValueChange = { input ->
+                                        assetCode = CameraCodeParser.normalizePersianAndPlateDigits(input)
+                                            .replace(" ", "")
+                                    },
+                                    label = {
+                                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                            RequiredFieldLabel("کد اموال شعبه")
+                                        }
+                                    },
+                                    placeholder = {
+                                        Text(
+                                            text = if (defaultCodePrefix.isNotEmpty()) "${defaultCodePrefix}1234" else "6810/1234",
                                             fontFamily = JetBrainsMonoFontFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 17.sp,
-                                            textAlign = TextAlign.Left,
-                                            color = BrandNavyPrimary
-                                        ),
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                        singleLine = true,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("asset_code_input"),
-                                        shape = RoundedCornerShape(12.dp)
-                                    )
-                                }
-                                Button(
-                                    onClick = { activeCameraScanTarget = CameraScanTarget.ASSET_CODE },
+                                            textAlign = TextAlign.Left
+                                        )
+                                    },
+                                    textStyle = TextStyle(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 17.sp,
+                                        textAlign = TextAlign.Left,
+                                        color = BrandNavyPrimary
+                                    ),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                    singleLine = true,
                                     modifier = Modifier
-                                        .height(56.dp)
-                                        .testTag("scan_asset_code_camera_btn"),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = BrandTealSecondary),
-                                    contentPadding = PaddingValues(horizontal = 14.dp)
-                                ) {
-                                    Icon(Icons.Rounded.CameraAlt, contentDescription = "اسکن کد اموال با دوربین", modifier = Modifier.size(20.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("دوربین", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                                }
+                                        .fillMaxWidth()
+                                        .testTag("asset_code_input"),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -929,33 +910,26 @@ fun AssetEditDialog(
         }
     }
 
-    // Real Camera Scanner Modal (Smart Label OR Asset Code OR Serial Number)
+    // Real Camera Scanner Modal (Smart Label OR Serial Barcode)
     activeCameraScanTarget?.let { target ->
         CameraCodeScannerDialog(
             title = when (target) {
                 CameraScanTarget.SMART_LABEL -> "اسکن هوشمند برچسب تجهیز"
-                CameraScanTarget.ASSET_CODE -> "اسکن پلاک کد اموال"
-                else -> "اسکن شماره سریال دستگاه"
+                else -> "اسکن بارکد شماره سریال دستگاه"
             },
             scanTarget = target,
             branchCodeHint = branchCodeDigits,
             extraKnownBrands = suggestedBrands,
             initialMode = when (target) {
                 CameraScanTarget.SMART_LABEL -> CameraScanMode.SMART_LABEL
-                CameraScanTarget.ASSET_CODE -> CameraScanMode.OCR
                 else -> CameraScanMode.BARCODE
             },
             onCodeScanned = { scanned ->
-                if (target == CameraScanTarget.ASSET_CODE) {
-                    assetCode = scanned
-                } else {
-                    serialNumber = scanned
-                }
+                serialNumber = scanned
                 activeCameraScanTarget = null
             },
             onSmartLabelScanned = if (target == CameraScanTarget.SMART_LABEL) {
                 { result ->
-                    if (result.assetCode.isNotBlank()) assetCode = result.assetCode
                     if (result.serialNumber.isNotBlank()) serialNumber = result.serialNumber
                     if (result.macAddress.isNotBlank()) {
                         macAddress = result.macAddress
@@ -969,7 +943,6 @@ fun AssetEditDialog(
                         }
                     }
                     val summary = listOfNotNull(
-                        result.assetCode.takeIf { it.isNotBlank() }?.let { "کد $it" },
                         result.brand.takeIf { it.isNotBlank() }?.let { "برند $it" },
                         result.model.takeIf { it.isNotBlank() }?.let { "مدل $it" },
                         result.serialNumber.takeIf { it.isNotBlank() }?.let { "سریال $it" },

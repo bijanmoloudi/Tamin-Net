@@ -161,6 +161,42 @@ data class ConsumableEntity(
     val updatedAt: Long = System.currentTimeMillis()
 )
 
+@Entity(
+    tableName = "consumable_issues",
+    foreignKeys = [
+        ForeignKey(
+            entity = BranchEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["branchId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index("branchId"),
+        Index("consumableId"),
+        Index("employeeId"),
+        Index("issuedAt")
+    ]
+)
+data class ConsumableIssueEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0,
+    val branchId: Long,
+    val consumableId: Long = 0,
+    val consumableName: String,
+    val category: String = "",
+    val unit: String = "عدد",
+    val quantity: Int = 1,
+    val employeeId: Long? = null,
+    val employeeName: String,
+    val locationName: String = "",
+    val assetId: Long? = null,
+    val assetCode: String = "",
+    val assetTitle: String = "",
+    val issuedAt: Long = System.currentTimeMillis(),
+    val notes: String = ""
+)
+
 @Entity(tableName = "config_options")
 data class ConfigOptionEntity(
     @PrimaryKey(autoGenerate = true)

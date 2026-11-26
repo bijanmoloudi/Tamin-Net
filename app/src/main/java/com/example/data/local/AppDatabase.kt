@@ -24,9 +24,10 @@ import kotlinx.coroutines.launch
         MaintenanceLogs::class,
         NetworkNodes::class,
         ConsumableEntity::class,
+        ConsumableIssueEntity::class,
         ConfigOptionEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -39,6 +40,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun maintenanceLogDao(): MaintenanceLogDao
     abstract fun networkNodeDao(): NetworkNodeDao
     abstract fun consumableDao(): ConsumableDao
+    abstract fun consumableIssueDao(): ConsumableIssueDao
     abstract fun configOptionDao(): ConfigOptionDao
 
     companion object {
@@ -56,6 +58,41 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Preserves all existing user data when upgrading from Room v5 to v6
+         * by adding consumable_issues table for IT consumables issuance history & reporting.
+         */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `consumable_issues` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `branchId` INTEGER NOT NULL,
+                        `consumableId` INTEGER NOT NULL,
+                        `consumableName` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `unit` TEXT NOT NULL,
+                        `quantity` INTEGER NOT NULL,
+                        `employeeId` INTEGER,
+                        `employeeName` TEXT NOT NULL,
+                        `locationName` TEXT NOT NULL,
+                        `assetId` INTEGER,
+                        `assetCode` TEXT NOT NULL,
+                        `assetTitle` TEXT NOT NULL,
+                        `issuedAt` INTEGER NOT NULL,
+                        `notes` TEXT NOT NULL,
+                        FOREIGN KEY(`branchId`) REFERENCES `branches`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_consumable_issues_branchId` ON `consumable_issues` (`branchId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_consumable_issues_consumableId` ON `consumable_issues` (`consumableId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_consumable_issues_employeeId` ON `consumable_issues` (`employeeId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_consumable_issues_issuedAt` ON `consumable_issues` (`issuedAt`)")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -63,7 +100,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "nettamin_commercial_v4.db"
                 )
-                    .addMigrations(MIGRATION_4_5)
+                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .addCallback(object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {

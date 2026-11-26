@@ -115,13 +115,13 @@ fun NetTaminApp(viewModel: AppViewModel) {
         ScreenTab.Reports,
         ScreenTab.PresetsManager,
         ScreenTab.UsbSync,
+        ScreenTab.Branches,
         ScreenTab.Settings
     )
 
     // Handle Android system back button cleanly for all secondary screens
     BackHandler(enabled = currentTab != ScreenTab.Dashboard) {
         when {
-            currentTab == ScreenTab.PresetsManager -> viewModel.navigateTo(ScreenTab.Settings)
             isSubScreen -> viewModel.navigateTo(ScreenTab.MoreMenu)
             else -> viewModel.navigateTo(ScreenTab.Dashboard)
         }
@@ -150,6 +150,7 @@ fun NetTaminApp(viewModel: AppViewModel) {
                     ScreenTab.Reports -> ReportsAndExcelScreen(viewModel = viewModel, isTablet = isTablet)
                     ScreenTab.PresetsManager -> PresetsManagerScreen(viewModel = viewModel, isTablet = isTablet)
                     ScreenTab.UsbSync -> UsbSyncScreen(viewModel = viewModel, isTablet = isTablet)
+                    ScreenTab.Branches -> BranchesScreen(viewModel = viewModel, isTablet = isTablet)
                     ScreenTab.Settings -> SettingsScreen(viewModel = viewModel, isTablet = isTablet)
                 }
             }
@@ -170,13 +171,7 @@ fun NetTaminApp(viewModel: AppViewModel) {
                             branchCode = activeBranch?.branchCode ?: "",
                             alertCount = totalAlertCount,
                             onBackClick = if (isSubScreen) {
-                                {
-                                    if (currentTab == ScreenTab.PresetsManager) {
-                                        viewModel.navigateTo(ScreenTab.Settings)
-                                    } else {
-                                        viewModel.navigateTo(ScreenTab.MoreMenu)
-                                    }
-                                }
+                                { viewModel.navigateTo(ScreenTab.MoreMenu) }
                             } else null,
                             onBranchClick = { viewModel.showBranchSwitcherDialog.value = true },
                             onSearchClick = { viewModel.showBarcodeScanModal.value = true },
@@ -203,13 +198,7 @@ fun NetTaminApp(viewModel: AppViewModel) {
                         branchCode = activeBranch?.branchCode ?: "",
                         alertCount = totalAlertCount,
                         onBackClick = if (isSubScreen) {
-                            {
-                                if (currentTab == ScreenTab.PresetsManager) {
-                                    viewModel.navigateTo(ScreenTab.Settings)
-                                } else {
-                                    viewModel.navigateTo(ScreenTab.MoreMenu)
-                                }
-                            }
+                            { viewModel.navigateTo(ScreenTab.MoreMenu) }
                         } else null,
                         onBranchClick = { viewModel.showBranchSwitcherDialog.value = true },
                         onSearchClick = { viewModel.showBarcodeScanModal.value = true },

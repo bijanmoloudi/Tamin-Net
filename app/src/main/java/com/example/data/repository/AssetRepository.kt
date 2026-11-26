@@ -510,6 +510,54 @@ class AssetRepository(private val db: AppDatabase) {
     suspend fun deleteConsumable(item: ConsumableEntity) =
         db.consumableDao().deleteConsumable(item)
 
+    fun getConsumableIssuesByBranch(branchId: Long): Flow<List<ConsumableIssueEntity>> =
+        db.consumableIssueDao().getIssuesByBranch(branchId)
+
+    fun getConsumableIssuesForEmployee(branchId: Long, employeeId: Long): Flow<List<ConsumableIssueEntity>> =
+        db.consumableIssueDao().getIssuesForEmployee(branchId, employeeId)
+
+    /**
+     * Records delivery/issuance of an IT consumable to a colleague (with optional target asset/printer & date)
+     * and safely decrements warehouse stock (>= 0).
+     */
+    suspend fun issueConsumable(
+        consumable: ConsumableEntity,
+        issue: ConsumableIssueEntity
+    ): Long {
+        val qty = issue.quantity.coerceAtLeast(1)
+        val issueId = db.consumableIssueDao().insertIssue(
+            issue.copy(
+                branchId = consumable.branchId,
+                consumableId = consumable.id,
+                consumableName = consumable.name,
+                category = consumable.category,
+                unit = consumable.unit,
+                quantity = qty
+            )
+        )
+        val freshItem = db.consumableDao().getConsumableById(consumable.id) ?: consumable
+        val nextQty = (freshItem.quantity - qty).coerceAtLeast(0)
+        db.consumableDao().updateConsumable(
+            freshItem.copy(quantity = nextQty, updatedAt = System.currentTimeMillis())
+        )
+        return issueId
+    }
+
+    suspend fun deleteConsumableIssue(issue: ConsumableIssueEntity, restoreStock: Boolean = false) {
+        db.consumableIssueDao().deleteIssue(issue)
+        if (restoreStock && issue.consumableId > 0L) {
+            val item = db.consumableDao().getConsumableById(issue.consumableId)
+            if (item != null) {
+                db.consumableDao().updateConsumable(
+                    item.copy(
+                        quantity = item.quantity + issue.quantity.coerceAtLeast(1),
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+        }
+    }
+
     // ==================== CONFIG OPTIONS ====================
     val allOptions: Flow<List<ConfigOptionEntity>> = db.configOptionDao().getAllOptions()
 
@@ -591,7 +639,8 @@ class AssetRepository(private val db: AppDatabase) {
             tickets = db.maintenanceDao().getTicketsByBranchOnce(branchId),
             maintenanceLogs = db.maintenanceLogDao().getMaintenanceLogsByBranchOnce(branchId),
             nodes = db.networkNodeDao().getAllNodesByBranchOnce(branchId),
-            consumables = db.consumableDao().getConsumablesByBranchOnce(branchId)
+            consumables = db.consumableDao().getConsumablesByBranchOnce(branchId),
+            consumableIssues = db.consumableIssueDao().getIssuesByBranchOnce(branchId)
         )
     }
 
@@ -877,17 +926,57 @@ class AssetRepository(private val db: AppDatabase) {
         var consumablesAdded = 0
         val existingCons = db.consumableDao().getConsumablesByBranchOnce(targetBranchId)
             .associateBy { "${it.name.trim().lowercase(Locale.US)}|${it.compatibleModel.trim().lowercase(Locale.US)}" }
+            .toMutableMap()
+        val consumableIdMap = mutableMapOf<Long, Long>()
         incoming.consumables.forEach { c ->
             val key = "${c.name.trim().lowercase(Locale.US)}|${c.compatibleModel.trim().lowercase(Locale.US)}"
             val match = existingCons[key]
             if (match == null) {
-                db.consumableDao().insertConsumable(c.copy(id = 0L, branchId = targetBranchId))
+                val newId = db.consumableDao().insertConsumable(c.copy(id = 0L, branchId = targetBranchId))
+                existingCons[key] = c.copy(id = newId, branchId = targetBranchId)
+                if (c.id > 0L) consumableIdMap[c.id] = newId
                 consumablesAdded++
-            } else if (preferIncomingOnConflict || c.updatedAt > match.updatedAt) {
-                db.consumableDao().updateConsumable(
-                    c.copy(id = match.id, branchId = targetBranchId)
-                )
+            } else {
+                if (c.id > 0L) consumableIdMap[c.id] = match.id
+                if (preferIncomingOnConflict || c.updatedAt > match.updatedAt) {
+                    db.consumableDao().updateConsumable(
+                        c.copy(id = match.id, branchId = targetBranchId)
+                    )
+                }
             }
+        }
+
+        // 9. Consumable Issuance Logs (deduplicated by consumableName + employeeName + issuedAt + quantity)
+        var consumableIssuesAdded = 0
+        val existingIssues = db.consumableIssueDao().getIssuesByBranchOnce(targetBranchId)
+            .map { "${it.consumableName.trim().lowercase(Locale.US)}|${it.employeeName.trim().lowercase(Locale.US)}|${it.issuedAt}|${it.quantity}" }
+            .toMutableSet()
+        val issuesToInsert = mutableListOf<ConsumableIssueEntity>()
+        incoming.consumableIssues.forEach { issue ->
+            val sig = "${issue.consumableName.trim().lowercase(Locale.US)}|${issue.employeeName.trim().lowercase(Locale.US)}|${issue.issuedAt}|${issue.quantity}"
+            if (sig !in existingIssues) {
+                val mappedConsId = consumableIdMap[issue.consumableId]
+                    ?: existingCons.values.firstOrNull { it.name.equals(issue.consumableName.trim(), ignoreCase = true) }?.id
+                    ?: 0L
+                val mappedEmpId = issue.employeeId?.let { empIdMap[it] }
+                    ?: currentEmps.firstOrNull { it.fullName.equals(issue.employeeName.trim(), ignoreCase = true) }?.id
+                val mappedAssetId = issue.assetId?.let { assetIdMap[it] }
+                    ?: currentAssets[issue.assetCode.trim().uppercase(Locale.US)]?.id
+                issuesToInsert.add(
+                    issue.copy(
+                        id = 0L,
+                        branchId = targetBranchId,
+                        consumableId = mappedConsId,
+                        employeeId = mappedEmpId,
+                        assetId = mappedAssetId
+                    )
+                )
+                existingIssues.add(sig)
+                consumableIssuesAdded++
+            }
+        }
+        if (issuesToInsert.isNotEmpty()) {
+            db.consumableIssueDao().insertIssues(issuesToInsert)
         }
 
         return BranchMergeStats(
@@ -902,7 +991,8 @@ class AssetRepository(private val db: AppDatabase) {
             nodesUpdated = nodesUpdated,
             ticketsAdded = ticketsAdded,
             ticketsUpdated = ticketsUpdated,
-            consumablesAdded = consumablesAdded
+            consumablesAdded = consumablesAdded,
+            consumableIssuesAdded = consumableIssuesAdded
         )
     }
 
@@ -975,8 +1065,23 @@ class AssetRepository(private val db: AppDatabase) {
         }
         if (nodesToInsert.isNotEmpty()) db.networkNodeDao().insertNodes(nodesToInsert)
 
+        val consumableIdMap = mutableMapOf<Long, Long>()
         payload.consumables.forEach { c ->
-            db.consumableDao().insertConsumable(c.copy(id = 0L, branchId = newBranchId))
+            val newConsId = db.consumableDao().insertConsumable(c.copy(id = 0L, branchId = newBranchId))
+            if (c.id > 0L) consumableIdMap[c.id] = newConsId
+        }
+
+        if (payload.consumableIssues.isNotEmpty()) {
+            val mappedIssues = payload.consumableIssues.map { issue ->
+                issue.copy(
+                    id = 0L,
+                    branchId = newBranchId,
+                    consumableId = consumableIdMap[issue.consumableId] ?: 0L,
+                    employeeId = issue.employeeId?.let { empIdMap[it] },
+                    assetId = issue.assetId?.let { assetIdMap[it] }
+                )
+            }
+            db.consumableIssueDao().insertIssues(mappedIssues)
         }
 
         return newBranchId
@@ -988,6 +1093,7 @@ class AssetRepository(private val db: AppDatabase) {
         db.transferDao().deleteTransfersByBranch(branchId)
         db.maintenanceDao().deleteTicketsByBranch(branchId)
         db.maintenanceLogDao().deleteMaintenanceLogsByBranch(branchId)
+        db.consumableIssueDao().deleteIssuesByBranch(branchId)
         db.consumableDao().deleteConsumablesByBranch(branchId)
         db.networkNodeDao().resetAllNodesToIdle(branchId)
     }
@@ -1008,7 +1114,8 @@ data class BranchBackupPayload(
     val tickets: List<MaintenanceTicketEntity>,
     val maintenanceLogs: List<MaintenanceLogs> = emptyList(),
     val nodes: List<NetworkNodes>,
-    val consumables: List<ConsumableEntity>
+    val consumables: List<ConsumableEntity>,
+    val consumableIssues: List<ConsumableIssueEntity> = emptyList()
 )
 
 data class BranchMergeStats(
@@ -1023,5 +1130,6 @@ data class BranchMergeStats(
     val nodesUpdated: Int = 0,
     val ticketsAdded: Int = 0,
     val ticketsUpdated: Int = 0,
-    val consumablesAdded: Int = 0
+    val consumablesAdded: Int = 0,
+    val consumableIssuesAdded: Int = 0
 )

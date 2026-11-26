@@ -2,16 +2,20 @@ package com.example.ui.dialogs
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
 import android.util.Log
+import android.util.Size
+import android.view.MotionEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ExperimentalGetImage
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.BorderStroke
@@ -21,7 +25,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -46,7 +49,6 @@ import com.example.ui.components.ModernRtlDialog
 import com.example.ui.theme.*
 import com.example.utils.BranchPresets
 import com.example.utils.DateUtils
-import com.example.utils.PersianPlateOcrEngine
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
@@ -63,13 +65,11 @@ enum class CameraScanTarget {
 }
 
 enum class CameraScanMode(val label: String) {
-    SMART_LABEL("اسکن هوشمند"),
-    OCR("پلاک فارسی"),
-    BARCODE("بارکد / QR")
+    SMART_LABEL("اسکن هوشمند برچسب"),
+    BARCODE("بارکد / QR سریال")
 }
 
 enum class SmartFieldSlot(val label: String) {
-    ASSET_CODE("کد اموال"),
     BRAND("برند"),
     MODEL("مدل"),
     SERIAL("سریال"),
@@ -77,7 +77,6 @@ enum class SmartFieldSlot(val label: String) {
 }
 
 data class SmartLabelResult(
-    val assetCode: String = "",
     val serialNumber: String = "",
     val brand: String = "",
     val model: String = "",
@@ -86,8 +85,7 @@ data class SmartLabelResult(
     val rawText: String = ""
 ) {
     val hasAnyData: Boolean
-        get() = assetCode.isNotBlank() ||
-            serialNumber.isNotBlank() ||
+        get() = serialNumber.isNotBlank() ||
             brand.isNotBlank() ||
             model.isNotBlank() ||
             macAddress.isNotBlank() ||
@@ -178,9 +176,6 @@ object CameraCodeParser {
         val results = LinkedHashSet<String>()
 
         if (target == CameraScanTarget.ASSET_CODE || target == CameraScanTarget.ANY || target == CameraScanTarget.SMART_LABEL) {
-            PersianPlateOcrEngine.extractPersianPlateCandidates(fullText, branchCodeHint).forEach {
-                results.add(it)
-            }
             assetCodeRegex.findAll(ascii).forEach { m ->
                 val formatted = m.value
                     .replace(" ", "")
@@ -217,25 +212,20 @@ object CameraCodeParser {
     }
 
     /**
-     * Extracts clean, deduplicated text snippets from dense device labels so the user
-     * can interactively tap any snippet to assign it to any field with 1 tap!
+     * Extracts clean, deduplicated text snippets from dense English device labels so the user
+     * can interactively tap any snippet to assign it to Brand, Model, Serial, or MAC with 1 tap.
      */
     fun extractInteractiveLabelTokens(
         latinText: String,
-        persianPlateCandidates: List<String> = emptyList(),
         extraKnownBrands: List<String> = emptyList()
     ): List<String> {
         val tokens = LinkedHashSet<String>()
-
-        // 1. Highest priority: Persian plate codes (e.g. 8670/3533)
-        persianPlateCandidates.forEach { if (it.isNotBlank()) tokens.add(it) }
-
         val normalized = normalizePersianAndPlateDigits(latinText)
 
-        // 2. MAC addresses
+        // 1. MAC addresses
         macAddressRegex.findAll(normalized).forEach { tokens.add(it.value.uppercase()) }
 
-        // 3. Explicit labeled values (Model / S/N)
+        // 2. Explicit labeled values (Serial / Model)
         serialLabeledRegex.findAll(normalized).forEach { m ->
             m.groupValues.getOrNull(1)?.trim()?.uppercase()?.takeIf { it.length >= 4 }?.let { tokens.add(it) }
         }
@@ -243,7 +233,7 @@ object CameraCodeParser {
             m.groupValues.getOrNull(1)?.trim()?.take(28)?.takeIf { it.length >= 2 }?.let { tokens.add(it) }
         }
 
-        // 4. Detected known brands
+        // 3. Detected known brands
         val combinedBrands = (extraKnownBrands + allKnownEnglishBrands)
             .filter { it.isNotBlank() && !it.equals("Other", ignoreCase = true) }
             .distinctBy { it.lowercase() }
@@ -253,7 +243,7 @@ object CameraCodeParser {
             }
         }
 
-        // 5. Meaningful clean lines & code tokens (filtering electrical specs like 220V / 50Hz / MADE IN CHINA)
+        // 4. Meaningful clean lines & code tokens (filtering electrical specs like 220V / 50Hz / MADE IN CHINA)
         normalized.lines().forEach { rawLine ->
             val cleaned = rawLine.trim()
                 .replace(Regex("""(?i)^(?:MODEL|M/?N|S/?N|SERIAL|PRODUCT|TYPE|P/?N|MAC)\s*[:#\-]?\s*"""), "")
@@ -283,47 +273,24 @@ object CameraCodeParser {
     }
 
     /**
-     * Smart Device Label Extractor combining ML Kit Latin OCR + Offline Persian Plate OCR.
-     * Auto-fills confident fields AND preserves all detectedTokens for 1-tap user reassignment.
+     * Smart Device Label Extractor using ML Kit Latin OCR.
+     * Auto-fills confident fields (Brand, Model, Serial, MAC) AND preserves all detectedTokens
+     * for 1-tap user reassignment.
      */
     fun parseSmartDeviceLabel(
         fullText: String,
-        branchCodeHint: String = "",
-        extraKnownBrands: List<String> = emptyList(),
-        persianPlateCandidates: List<String> = emptyList()
+        extraKnownBrands: List<String> = emptyList()
     ): SmartLabelResult {
         val normalized = normalizePersianAndPlateDigits(fullText)
         val lines = normalized.lines().map { it.trim() }.filter { it.isNotBlank() }
 
-        // 1. Asset Code (Persian OCR candidates first, then Latin regex / branchCode match)
-        val cleanBranch = normalizePersianAndPlateDigits(branchCodeHint).filter { it.isDigit() }.take(4)
-        var detectedAssetCode = persianPlateCandidates.firstOrNull { it.contains("/") }.orEmpty()
-
-        if (detectedAssetCode.isBlank()) {
-            detectedAssetCode = assetCodeRegex.find(normalized)?.value
-                ?.replace(" ", "")
-                ?.replace("-", "/")
-                ?.replace("|", "/")
-                ?.replace("I", "/")
-                .orEmpty()
-        }
-        if (detectedAssetCode.isBlank() && cleanBranch.length == 4) {
-            val match = Regex("""\b${cleanBranch}\d{4,}\b""").find(normalized)?.value
-            if (match != null) {
-                detectedAssetCode = "${match.take(4)}/${match.drop(4)}"
-            }
-        }
-        if (detectedAssetCode.isBlank()) {
-            detectedAssetCode = persianPlateCandidates.firstOrNull().orEmpty()
-        }
-
-        // 2. MAC Address
+        // 1. MAC Address
         val detectedMac = macAddressRegex.find(normalized)?.value?.uppercase().orEmpty()
 
-        // 3. Serial Number (labeled first)
+        // 2. Serial Number (labeled first)
         var detectedSerial = serialLabeledRegex.find(normalized)?.groupValues?.getOrNull(1)?.trim()?.uppercase().orEmpty()
 
-        // 4. Brand detection
+        // 3. Brand detection
         val combinedBrands = (extraKnownBrands + allKnownEnglishBrands)
             .filter { it.isNotBlank() && !it.equals("Other", ignoreCase = true) }
             .distinctBy { it.lowercase() }
@@ -338,7 +305,7 @@ object CameraCodeParser {
             }
         }
 
-        // 5. Model detection
+        // 4. Model detection
         var detectedModel = ""
         val modelMatch = modelLabeledRegex.find(normalized)?.groupValues?.getOrNull(1)?.trim()
         if (!modelMatch.isNullOrBlank()) {
@@ -361,7 +328,7 @@ object CameraCodeParser {
             }
         }
 
-        // Fallback serial only if high-confidence alphanumeric token (len >= 8, mixed letters + digits, not noise)
+        // Fallback serial if high-confidence alphanumeric token (len >= 8, mixed letters + digits, not noise)
         if (detectedSerial.isBlank()) {
             val tokens = genericCodeTokenRegex.findAll(normalized.uppercase()).map { it.value }.toList()
             detectedSerial = tokens.firstOrNull { token ->
@@ -369,7 +336,6 @@ object CameraCodeParser {
                     token.any { it.isDigit() } &&
                     token.any { it.isLetter() } &&
                     !isElectricalOrNoiseLine(token) &&
-                    token != detectedAssetCode &&
                     token != detectedMac &&
                     !detectedModel.contains(token, ignoreCase = true) &&
                     !token.equals(detectedBrand, ignoreCase = true)
@@ -378,12 +344,10 @@ object CameraCodeParser {
 
         val allTokens = extractInteractiveLabelTokens(
             latinText = fullText,
-            persianPlateCandidates = persianPlateCandidates,
             extraKnownBrands = extraKnownBrands
         )
 
         return SmartLabelResult(
-            assetCode = detectedAssetCode,
             serialNumber = detectedSerial,
             brand = detectedBrand,
             model = detectedModel,
@@ -404,7 +368,6 @@ fun CameraCodeScannerDialog(
     extraKnownBrands: List<String> = emptyList(),
     initialMode: CameraScanMode = when (scanTarget) {
         CameraScanTarget.SMART_LABEL -> CameraScanMode.SMART_LABEL
-        CameraScanTarget.ASSET_CODE -> CameraScanMode.OCR
         else -> CameraScanMode.BARCODE
     },
     onCodeScanned: (String) -> Unit = {},
@@ -436,16 +399,15 @@ fun CameraCodeScannerDialog(
     var scanMode by remember { mutableStateOf(initialMode) }
     var torchEnabled by remember { mutableStateOf(false) }
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
-    var ocrCandidates by remember { mutableStateOf<List<String>>(emptyList()) }
     var smartResult by remember { mutableStateOf(SmartLabelResult()) }
     var isReviewingSmartScan by remember { mutableStateOf(false) }
-    var activeFieldSlot by remember { mutableStateOf(SmartFieldSlot.ASSET_CODE) }
+    var activeFieldSlot by remember { mutableStateOf(SmartFieldSlot.BRAND) }
     var isAnalyzingFrame by remember { mutableStateOf(false) }
     var cameraError by remember { mutableStateOf<String?>(null) }
 
     val delivered = remember { AtomicBoolean(false) }
     val captureRequested = remember { AtomicBoolean(false) }
-    val lastPersianOcrTs = remember { AtomicLong(0L) }
+    val lastSmartScanTs = remember { AtomicLong(0L) }
     val currentModeRef = rememberUpdatedState(scanMode)
     val isReviewingRef = rememberUpdatedState(isReviewingSmartScan)
     val onCodeScannedRef = rememberUpdatedState(onCodeScanned)
@@ -453,7 +415,6 @@ fun CameraCodeScannerDialog(
 
     val barcodeScanner = remember { BarcodeScanning.getClient() }
     val textRecognizer = remember { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
-    val persianOcrEngine = remember(context) { PersianPlateOcrEngine(context) }
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
 
     DisposableEffect(Unit) {
@@ -461,7 +422,6 @@ fun CameraCodeScannerDialog(
             try {
                 barcodeScanner.close()
                 textRecognizer.close()
-                persianOcrEngine.release()
                 analysisExecutor.shutdown()
             } catch (_: Exception) {
             }
@@ -470,27 +430,22 @@ fun CameraCodeScannerDialog(
 
     val visibleModes = remember(onSmartLabelScanned) {
         if (onSmartLabelScanned != null) {
-            listOf(CameraScanMode.SMART_LABEL, CameraScanMode.OCR, CameraScanMode.BARCODE)
+            listOf(CameraScanMode.SMART_LABEL, CameraScanMode.BARCODE)
         } else {
-            listOf(CameraScanMode.OCR, CameraScanMode.BARCODE)
+            listOf(CameraScanMode.BARCODE)
         }
     }
 
     fun assignTokenToSlot(slot: SmartFieldSlot, token: String) {
         val clean = token.trim()
         smartResult = when (slot) {
-            SmartFieldSlot.ASSET_CODE -> smartResult.copy(
-                assetCode = CameraCodeParser.normalizeCode(clean, CameraScanTarget.ASSET_CODE, branchCodeHint)
-            )
             SmartFieldSlot.BRAND -> smartResult.copy(brand = clean)
             SmartFieldSlot.MODEL -> smartResult.copy(model = clean)
             SmartFieldSlot.SERIAL -> smartResult.copy(serialNumber = clean.replace(" ", "").uppercase())
             SmartFieldSlot.MAC -> smartResult.copy(macAddress = clean.replace(" ", "").uppercase())
         }
-        // Auto-advance to the next empty slot for super fast workflow!
         val nextEmpty = SmartFieldSlot.entries.firstOrNull { candidateSlot ->
             when (candidateSlot) {
-                SmartFieldSlot.ASSET_CODE -> smartResult.assetCode.isBlank()
                 SmartFieldSlot.BRAND -> smartResult.brand.isBlank()
                 SmartFieldSlot.MODEL -> smartResult.model.isBlank()
                 SmartFieldSlot.SERIAL -> smartResult.serialNumber.isBlank()
@@ -556,52 +511,52 @@ fun CameraCodeScannerDialog(
                     }
                 }
 
-                // Mode Switcher Bar
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFF0A2239))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    visibleModes.forEach { mode ->
-                        val selected = scanMode == mode
-                        FilterChip(
-                            selected = selected,
-                            onClick = {
-                                scanMode = mode
-                                isReviewingSmartScan = false
-                                ocrCandidates = emptyList()
-                            },
-                            label = {
-                                Text(
-                                    mode.label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = when (mode) {
-                                        CameraScanMode.SMART_LABEL -> Icons.Rounded.AutoAwesome
-                                        CameraScanMode.BARCODE -> Icons.Rounded.QrCodeScanner
-                                        CameraScanMode.OCR -> Icons.Rounded.DocumentScanner
-                                    },
-                                    contentDescription = null,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = Color.White.copy(alpha = 0.08f),
-                                labelColor = Color.White.copy(alpha = 0.85f),
-                                iconColor = BrandTealContainer,
-                                selectedContainerColor = BrandTealSecondary,
-                                selectedLabelColor = Color.White,
-                                selectedLeadingIconColor = Color.White
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
+                // Mode Switcher Bar (shown when both Smart Label & Barcode modes are available)
+                if (visibleModes.size > 1) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF0A2239))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        visibleModes.forEach { mode ->
+                            val selected = scanMode == mode
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    scanMode = mode
+                                    isReviewingSmartScan = false
+                                },
+                                label = {
+                                    Text(
+                                        mode.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = when (mode) {
+                                            CameraScanMode.SMART_LABEL -> Icons.Rounded.AutoAwesome
+                                            CameraScanMode.BARCODE -> Icons.Rounded.QrCodeScanner
+                                        },
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = Color.White.copy(alpha = 0.08f),
+                                    labelColor = Color.White.copy(alpha = 0.85f),
+                                    iconColor = BrandTealContainer,
+                                    selectedContainerColor = BrandTealSecondary,
+                                    selectedLabelColor = Color.White,
+                                    selectedLeadingIconColor = Color.White
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
 
@@ -641,7 +596,7 @@ fun CameraCodeScannerDialog(
                             }
                         }
 
-                        // 5 Interactive Target Field Cards
+                        // 4 Interactive Target Field Cards (Brand, Model, Serial, MAC)
                         item {
                             Text(
                                 text = "فیلدهای آماده ثبت در فرم:",
@@ -653,7 +608,6 @@ fun CameraCodeScannerDialog(
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 SmartFieldSlot.entries.forEach { slot ->
                                     val value = when (slot) {
-                                        SmartFieldSlot.ASSET_CODE -> smartResult.assetCode
                                         SmartFieldSlot.BRAND -> smartResult.brand
                                         SmartFieldSlot.MODEL -> smartResult.model
                                         SmartFieldSlot.SERIAL -> smartResult.serialNumber
@@ -716,7 +670,6 @@ fun CameraCodeScannerDialog(
                                                     IconButton(
                                                         onClick = {
                                                             smartResult = when (slot) {
-                                                                SmartFieldSlot.ASSET_CODE -> smartResult.copy(assetCode = "")
                                                                 SmartFieldSlot.BRAND -> smartResult.copy(brand = "")
                                                                 SmartFieldSlot.MODEL -> smartResult.copy(model = "")
                                                                 SmartFieldSlot.SERIAL -> smartResult.copy(serialNumber = "")
@@ -752,7 +705,7 @@ fun CameraCodeScannerDialog(
                             Spacer(modifier = Modifier.height(8.dp))
                             if (smartResult.detectedTokens.isEmpty()) {
                                 Text(
-                                    text = "متنی از تصویر استخراج نشد. دکمه «اسکن مجدد» را لمس کنید.",
+                                    text = "متنی از برچسب استخراج نشد. دکمه «اسکن برچسب دیگر» را لمس کنید.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -764,8 +717,7 @@ fun CameraCodeScannerDialog(
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         smartResult.detectedTokens.forEach { token ->
-                                            val alreadyAssigned = token.equals(smartResult.assetCode, ignoreCase = true) ||
-                                                token.equals(smartResult.brand, ignoreCase = true) ||
+                                            val alreadyAssigned = token.equals(smartResult.brand, ignoreCase = true) ||
                                                 token.equals(smartResult.model, ignoreCase = true) ||
                                                 token.equals(smartResult.serialNumber, ignoreCase = true) ||
                                                 token.equals(smartResult.macAddress, ignoreCase = true)
@@ -859,7 +811,7 @@ fun CameraCodeScannerDialog(
                                     modifier = Modifier.size(52.dp)
                                 )
                                 Text(
-                                    text = "دسترسی دوربین برای اسکن برچسب، بارکد و پلاک اموال نیاز است",
+                                    text = "دسترسی دوربین برای اسکن برچسب مشخصات و بارکد شماره سریال نیاز است",
                                     style = MaterialTheme.typography.titleSmall,
                                     color = Color.White,
                                     textAlign = TextAlign.Center,
@@ -903,7 +855,16 @@ fun CameraCodeScannerDialog(
                                             val preview = Preview.Builder().build().also {
                                                 it.surfaceProvider = previewView.surfaceProvider
                                             }
+                                            val resolutionSelector = ResolutionSelector.Builder()
+                                                .setResolutionStrategy(
+                                                    ResolutionStrategy(
+                                                        Size(1280, 720),
+                                                        ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                                                    )
+                                                )
+                                                .build()
                                             val imageAnalysis = ImageAnalysis.Builder()
+                                                .setResolutionSelector(resolutionSelector)
                                                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                                                 .build()
 
@@ -927,8 +888,7 @@ fun CameraCodeScannerDialog(
                                                                     if (onSmartLabelRef.value != null && scanTarget == CameraScanTarget.SMART_LABEL) {
                                                                         ContextCompat.getMainExecutor(ctx).execute {
                                                                             smartResult = smartResult.copy(
-                                                                                assetCode = if (normalized.contains("/")) normalized else smartResult.assetCode,
-                                                                                serialNumber = if (!normalized.contains("/")) normalized else smartResult.serialNumber,
+                                                                                serialNumber = normalized,
                                                                                 detectedTokens = (listOf(normalized) + smartResult.detectedTokens).distinct()
                                                                             )
                                                                             isReviewingSmartScan = true
@@ -943,92 +903,25 @@ fun CameraCodeScannerDialog(
                                                             .addOnCompleteListener { imageProxy.close() }
                                                     }
 
-                                                    CameraScanMode.OCR -> {
-                                                        // Dual Engine: Offline Persian Tesseract OCR (for green/black Persian plates!) + ML Kit Latin fallback
-                                                        val now = System.currentTimeMillis()
-                                                        val shouldRunPersian = manualCapture || (now - lastPersianOcrTs.get() >= 550L)
-                                                        var persianCandidates = emptyList<String>()
-                                                        if (shouldRunPersian) {
-                                                            lastPersianOcrTs.set(now)
-                                                            val frameBitmap: Bitmap? = try {
-                                                                imageProxy.toBitmap()
-                                                            } catch (_: Throwable) {
-                                                                null
-                                                            }
-                                                            if (frameBitmap != null) {
-                                                                persianCandidates = persianOcrEngine.recognizePersianPlate(
-                                                                    frameBitmap = frameBitmap,
-                                                                    rotationDegrees = rotation,
-                                                                    branchCodeHint = branchCodeHint,
-                                                                    wideSmartMode = false
-                                                                ).plateCandidates
-                                                                frameBitmap.recycle()
-                                                            }
-                                                        }
-
-                                                        textRecognizer.process(inputImage)
-                                                            .addOnSuccessListener { visionText ->
-                                                                val latinCandidates = CameraCodeParser.extractOcrCandidates(
-                                                                    visionText.text,
-                                                                    scanTarget,
-                                                                    branchCodeHint
-                                                                )
-                                                                val merged = (persianCandidates + latinCandidates).distinct().take(6)
-                                                                if (merged.isNotEmpty()) {
-                                                                    ContextCompat.getMainExecutor(ctx).execute {
-                                                                        ocrCandidates = merged
-                                                                        isAnalyzingFrame = false
-                                                                    }
-                                                                } else if (manualCapture) {
-                                                                    ContextCompat.getMainExecutor(ctx).execute {
-                                                                        isAnalyzingFrame = false
-                                                                    }
-                                                                }
-                                                            }
-                                                            .addOnCompleteListener { imageProxy.close() }
-                                                    }
-
                                                     CameraScanMode.SMART_LABEL -> {
-                                                        // On manual capture OR throttled interval, run BOTH Persian Plate OCR & ML Kit Latin OCR
                                                         val now = System.currentTimeMillis()
-                                                        val runFullPass = manualCapture || (now - lastPersianOcrTs.get() >= 900L)
+                                                        val runFullPass = manualCapture || (now - lastSmartScanTs.get() >= 650L)
                                                         if (!runFullPass) {
                                                             imageProxy.close()
                                                             return@setAnalyzer
                                                         }
-                                                        lastPersianOcrTs.set(now)
-
-                                                        val frameBitmap: Bitmap? = try {
-                                                            imageProxy.toBitmap()
-                                                        } catch (_: Throwable) {
-                                                            null
-                                                        }
-                                                        val persianCandidates = if (frameBitmap != null) {
-                                                            val res = persianOcrEngine.recognizePersianPlate(
-                                                                frameBitmap = frameBitmap,
-                                                                rotationDegrees = rotation,
-                                                                branchCodeHint = branchCodeHint,
-                                                                wideSmartMode = true
-                                                            ).plateCandidates
-                                                            frameBitmap.recycle()
-                                                            res
-                                                        } else {
-                                                            emptyList()
-                                                        }
+                                                        lastSmartScanTs.set(now)
 
                                                         textRecognizer.process(inputImage)
                                                             .addOnSuccessListener { visionText ->
                                                                 val parsed = CameraCodeParser.parseSmartDeviceLabel(
                                                                     fullText = visionText.text,
-                                                                    branchCodeHint = branchCodeHint,
-                                                                    extraKnownBrands = extraKnownBrands,
-                                                                    persianPlateCandidates = persianCandidates
+                                                                    extraKnownBrands = extraKnownBrands
                                                                 )
                                                                 if (parsed.hasAnyData || manualCapture) {
                                                                     ContextCompat.getMainExecutor(ctx).execute {
                                                                         val mergedTokens = (parsed.detectedTokens + smartResult.detectedTokens).distinct().take(20)
                                                                         smartResult = SmartLabelResult(
-                                                                            assetCode = smartResult.assetCode.ifBlank { parsed.assetCode },
                                                                             serialNumber = smartResult.serialNumber.ifBlank { parsed.serialNumber },
                                                                             brand = smartResult.brand.ifBlank { parsed.brand },
                                                                             model = smartResult.model.ifBlank { parsed.model },
@@ -1049,12 +942,21 @@ fun CameraCodeScannerDialog(
                                             }
 
                                             cameraProvider.unbindAll()
-                                            boundCamera = cameraProvider.bindToLifecycle(
+                                            val cam = cameraProvider.bindToLifecycle(
                                                 lifecycleOwner,
                                                 CameraSelector.DEFAULT_BACK_CAMERA,
                                                 preview,
                                                 imageAnalysis
                                             )
+                                            boundCamera = cam
+                                            previewView.setOnTouchListener { _, event ->
+                                                if (event.action == MotionEvent.ACTION_UP) {
+                                                    val point = previewView.meteringPointFactory.createPoint(event.x, event.y)
+                                                    val action = FocusMeteringAction.Builder(point).build()
+                                                    cam.cameraControl.startFocusAndMetering(action)
+                                                }
+                                                true
+                                            }
                                         } catch (e: Exception) {
                                             Log.e("CameraScanner", "Camera bind failed", e)
                                             cameraError = "دوربین در این دستگاه در دسترس نیست یا توسط برنامه دیگری اشغال شده است."
@@ -1068,7 +970,7 @@ fun CameraCodeScannerDialog(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth(0.88f)
-                                    .height(if (scanMode == CameraScanMode.SMART_LABEL) 210.dp else 128.dp)
+                                    .height(if (scanMode == CameraScanMode.SMART_LABEL) 210.dp else 132.dp)
                                     .clip(RoundedCornerShape(18.dp))
                                     .border(2.5.dp, BrandTealContainer, RoundedCornerShape(18.dp))
                                     .background(Color.Transparent)
@@ -1090,7 +992,7 @@ fun CameraCodeScannerDialog(
                                             strokeWidth = 2.dp
                                         )
                                         Text(
-                                            text = "در حال تحلیل تصویر و خوانش ارقام فارسی...",
+                                            text = "در حال خوانش برچسب مشخصات دستگاه...",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = Color.White
                                         )
@@ -1112,7 +1014,6 @@ fun CameraCodeScannerDialog(
                             if (smartResult.hasAnyData) {
                                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        if (smartResult.assetCode.isNotBlank()) item { SmartTagPill("کد اموال", smartResult.assetCode) }
                                         if (smartResult.brand.isNotBlank()) item { SmartTagPill("برند", smartResult.brand) }
                                         if (smartResult.model.isNotBlank()) item { SmartTagPill("مدل", smartResult.model) }
                                         if (smartResult.serialNumber.isNotBlank()) item { SmartTagPill("سریال", smartResult.serialNumber) }
@@ -1121,7 +1022,7 @@ fun CameraCodeScannerDialog(
                                 }
                             } else {
                                 Text(
-                                    text = "پلاک فارسی یا برچسب مشخصات دستگاه را داخل کادر قرار دهید و دکمه «ثبت و انتخاب فیلدها» را بزنید.",
+                                    text = "برچسب مشخصات انگلیسی دستگاه را داخل کادر قرار دهید و دکمه «ثبت و انتخاب فیلدها» را بزنید.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color.White.copy(alpha = 0.88f),
                                     textAlign = TextAlign.Center,
@@ -1163,70 +1064,9 @@ fun CameraCodeScannerDialog(
                                     }
                                 }
                             }
-                        } else if (scanMode == CameraScanMode.OCR) {
-                            if (ocrCandidates.isNotEmpty()) {
-                                Text(
-                                    text = "کد پلاک شناسایی‌شده | برای ثبت لمس کنید:",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = BrandTealContainer,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        items(ocrCandidates) { candidate ->
-                                            Surface(
-                                                shape = RoundedCornerShape(12.dp),
-                                                color = BrandTealSecondary,
-                                                border = BorderStroke(1.dp, BrandTealContainer),
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(12.dp))
-                                                    .clickable {
-                                                        if (delivered.compareAndSet(false, true)) {
-                                                            onCodeScanned(
-                                                                CameraCodeParser.normalizeCode(candidate, scanTarget, branchCodeHint)
-                                                            )
-                                                        }
-                                                    }
-                                            ) {
-                                                Text(
-                                                    text = candidate,
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    fontFamily = JetBrainsMonoFontFamily,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color.White,
-                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            } else {
-                                Text(
-                                    text = "پلاک اموال با اعداد فارسی یا انگلیسی را افقی داخل کادر بگیرید تا با موتور OCR فارسی خوانده شود.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.88f),
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                            Button(
-                                onClick = {
-                                    isAnalyzingFrame = true
-                                    captureRequested.set(true)
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = BrandTealSecondary),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 46.dp)
-                            ) {
-                                Icon(Icons.Rounded.DocumentScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("خوانش فوری پلاک فارسی", fontWeight = FontWeight.Bold)
-                            }
                         } else {
                             Text(
-                                text = "دوربین را مقابل بارکد پلاک اموال یا بارکد شماره سریال قرار دهید تا خودکار خوانده شود.",
+                                text = "دوربین را مقابل بارکد یا QR شماره سریال دستگاه قرار دهید تا خودکار خوانده شود.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White.copy(alpha = 0.88f),
                                 textAlign = TextAlign.Center,

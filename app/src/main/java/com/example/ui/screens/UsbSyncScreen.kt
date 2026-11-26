@@ -438,7 +438,7 @@ fun UsbSyncScreen(
                             )
                         }
                         Text(
-                            text = "اموال جدید: ${DateUtils.formatNumber(report.assetsAdded)} | بروزرسانی اموال: ${DateUtils.formatNumber(report.assetsUpdated)} | پرسنل جدید: ${DateUtils.formatNumber(report.employeesAdded)} | نود شبکه بروزرسانی: ${DateUtils.formatNumber(report.nodesAdded + report.nodesUpdated)} | تیکت‌ها: ${DateUtils.formatNumber(report.ticketsAdded + report.ticketsUpdated)}",
+                            text = "اموال جدید: ${DateUtils.formatNumber(report.assetsAdded)} | بروزرسانی اموال: ${DateUtils.formatNumber(report.assetsUpdated)} | پرسنل جدید: ${DateUtils.formatNumber(report.employeesAdded)} | نود شبکه: ${DateUtils.formatNumber(report.nodesAdded + report.nodesUpdated)} | تیکت‌ها: ${DateUtils.formatNumber(report.ticketsAdded + report.ticketsUpdated)} | تحویل مصرفی: ${DateUtils.formatNumber(report.consumableIssuesAdded)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )

@@ -18,7 +18,6 @@ import com.example.utils.BranchPresets
 import com.example.utils.DateUtils
 import com.example.utils.EmployeeImportHelper
 import com.example.utils.ExcelExportHelper
-import com.example.utils.PersianPlateOcrEngine
 import com.example.utils.UsbSyncConflictPolicy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -29,6 +28,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
+import java.util.zip.ZipFile
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -367,12 +368,20 @@ class ExampleRobolectricTest {
         assertEquals(1, repository.getConsumablesByBranch(restoredBranchId).first().size)
     }
 
+    private fun readXlsxEntry(file: File, entryName: String): String {
+        ZipFile(file).use { zip ->
+            val entry = zip.getEntry(entryName)
+            assertNotNull("Missing XLSX entry $entryName in ${file.name}", entry)
+            return zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).readText()
+        }
+    }
+
     @Test
-    fun `excel csv export includes UTF-8 BOM and branch metadata`() = runBlocking {
+    fun `excel xlsx export is genuine RTL print-ready OpenXML workbook with Persian fonts`() = runBlocking {
         val branch = BranchEntity(branchCode = "8080", branchName = "شعبه ۸ رشت", province = "گیلان", itOfficerName = "مهندس امینی")
         val asset = AssetEntity(
             branchId = 1L,
-            assetCode = "SSA-8080-SC-001",
+            assetCode = "8080/1001",
             category = "اسکنر",
             brand = "Kodak",
             model = "i2600",
@@ -382,10 +391,20 @@ class ExampleRobolectricTest {
         val file = ExcelExportHelper.exportAssetsToExcel(context, branch, listOf(asset))
         assertNotNull(file)
         assertTrue(file!!.exists())
-        val content = file.readText(Charsets.UTF_8)
-        assertTrue(content.startsWith("\uFEFF"))
-        assertTrue(content.contains("شعبه ۸ رشت"))
-        assertTrue(content.contains("SSA-8080-SC-001"))
+        assertTrue(file.name.endsWith(".xlsx"))
+
+        val sheetXml = readXlsxEntry(file, "xl/worksheets/sheet1.xml")
+        val stylesXml = readXlsxEntry(file, "xl/styles.xml")
+        val workbookXml = readXlsxEntry(file, "xl/workbook.xml")
+
+        assertTrue(sheetXml.contains("""rightToLeft="1""""))
+        assertTrue(sheetXml.contains("""paperSize="9""""))
+        assertTrue(sheetXml.contains("""fitToWidth="1""""))
+        assertTrue(sheetXml.contains("شعبه ۸ رشت"))
+        assertTrue(sheetXml.contains("8080/1001"))
+        assertTrue(stylesXml.contains("B Nazanin"))
+        assertTrue(stylesXml.contains("Tahoma"))
+        assertTrue(workbookXml.contains("_xlnm.Print_Titles"))
     }
 
     @Test
@@ -506,16 +525,13 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `smart device label parser extracts Persian plate, serial, brand and model together`() {
+    fun `smart device label parser extracts serial, brand and model together`() {
         val stickerText = """
-            سازمان تامین اجتماعی
-            پلاک اموال: ۶۸۱۰/۲۵۸۰
             HP LaserJet M404dn
             Model: M404dn
             S/N: VNC3K84912
         """.trimIndent()
-        val parsed = CameraCodeParser.parseSmartDeviceLabel(stickerText, branchCodeHint = "6810")
-        assertEquals("6810/2580", parsed.assetCode)
+        val parsed = CameraCodeParser.parseSmartDeviceLabel(stickerText)
         assertEquals("VNC3K84912", parsed.serialNumber)
         assertEquals("HP", parsed.brand)
         assertTrue(parsed.model.contains("M404dn", ignoreCase = true))
@@ -586,20 +602,22 @@ class ExampleRobolectricTest {
         assertEquals("Asus H610M-K", saved.motherboard)
         assertEquals("Celeron", saved.cpuType)
 
-        // #6: RTL Excel handover receipt (.xls SpreadsheetML)
+        // #6 & #2 (v3.0): Genuine RTL Print-Ready XLSX handover receipt with signatures
         val emp = repository.getEmployeesByBranch(branchId).first().first()
         val receiptFile = ExcelExportHelper.exportEmployeeAssetsToExcel(context, branch, emp, listOf(saved))
         assertNotNull(receiptFile)
-        assertTrue(receiptFile!!.name.endsWith(".xls"))
-        val xml = receiptFile.readText(Charsets.UTF_8)
-        assertTrue(xml.contains("<DisplayRightToLeft/>"))
-        assertTrue(xml.contains("B Nazanin"))
-        assertTrue(xml.contains("امضاء تحویل‌گیرنده"))
-        assertTrue(xml.contains("امضاء مسئول فناوری اطلاعات شعبه"))
-        assertTrue(xml.contains("Green Pars Evo"))
-        assertTrue(xml.contains("Asus H610M-K"))
+        assertTrue(receiptFile!!.name.endsWith(".xlsx"))
+        val receiptSheet = readXlsxEntry(receiptFile, "xl/worksheets/sheet1.xml")
+        val receiptStyles = readXlsxEntry(receiptFile, "xl/styles.xml")
+        assertTrue(receiptSheet.contains("""rightToLeft="1""""))
+        assertTrue(receiptSheet.contains("""paperSize="9""""))
+        assertTrue(receiptStyles.contains("B Nazanin"))
+        assertTrue(receiptSheet.contains("امضاء تحویل‌گیرنده"))
+        assertTrue(receiptSheet.contains("امضاء مسئول فناوری اطلاعات شعبه"))
+        assertTrue(receiptSheet.contains("Green Pars Evo"))
+        assertTrue(receiptSheet.contains("Asus H610M-K"))
 
-        // #22: Network CSV export excludes VLAN and Switch Port columns
+        // #22 & #2 (v3.0): Network XLSX export excludes VLAN and Switch Port columns and is RTL print-ready
         val node = NetworkNodes(
             branchId = branchId,
             patchPanel = "A",
@@ -612,10 +630,12 @@ class ExampleRobolectricTest {
         )
         val netFile = ExcelExportHelper.exportNetworkNodesToExcel(context, branch, listOf(node))
         assertNotNull(netFile)
-        val netCsv = netFile!!.readText(Charsets.UTF_8)
-        assertFalse(netCsv.contains("VLAN"))
-        assertFalse(netCsv.contains("پورت سوئیچ"))
-        assertTrue(netCsv.contains("رک شعبه اصلی"))
+        assertTrue(netFile!!.name.endsWith(".xlsx"))
+        val netSheet = readXlsxEntry(netFile, "xl/worksheets/sheet1.xml")
+        assertTrue(netSheet.contains("""rightToLeft="1""""))
+        assertFalse(netSheet.contains("VLAN"))
+        assertFalse(netSheet.contains("پورت سوئیچ"))
+        assertTrue(netSheet.contains("رک شعبه اصلی"))
     }
 
     @Test
@@ -674,15 +694,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `persian plate OCR parser normalizes green sticker digits and fixes RTL reversal`() {
-        val direct = PersianPlateOcrEngine.extractPersianPlateCandidates("۸۶۷۰/۳۵۳۳", branchCodeHint = "8670")
-        assertEquals("8670/3533", direct.firstOrNull())
-
-        // RTL Tesseract reading right-to-left reversed order: 3533/8670 -> corrected to 8670/3533 via branchCodeHint
-        val reversed = PersianPlateOcrEngine.extractPersianPlateCandidates("۳۵۳۳/۸۶۷۰", branchCodeHint = "8670")
-        assertTrue(reversed.contains("8670/3533"))
-
-        // Interactive smart scan extracts MAC, serial, brand, model and clean selectable tokens
+    fun `smart label interactive tokens extract brand, model, serial and MAC cleanly`() {
         val denseSticker = """
             Univo Technology
             Model: UM2400
@@ -690,22 +702,13 @@ class ExampleRobolectricTest {
             MAC: 00:1A:2B:3C:4D:5E
             220V 50Hz CE RoHS
         """.trimIndent()
-        val parsed = CameraCodeParser.parseSmartDeviceLabel(
-            fullText = denseSticker,
-            branchCodeHint = "8670",
-            persianPlateCandidates = listOf("8670/3533")
-        )
-        assertEquals("8670/3533", parsed.assetCode)
+        val parsed = CameraCodeParser.parseSmartDeviceLabel(fullText = denseSticker)
         assertEquals("Univo", parsed.brand)
         assertEquals("UM2400", parsed.model)
         assertEquals("UNV24K99812", parsed.serialNumber)
         assertEquals("00:1A:2B:3C:4D:5E", parsed.macAddress)
 
-        val chips = CameraCodeParser.extractInteractiveLabelTokens(
-            latinText = denseSticker,
-            persianPlateCandidates = listOf("8670/3533")
-        )
-        assertTrue(chips.contains("8670/3533"))
+        val chips = CameraCodeParser.extractInteractiveLabelTokens(latinText = denseSticker)
         assertTrue(chips.contains("UM2400"))
         assertTrue(chips.contains("UNV24K99812"))
         assertTrue(chips.contains("00:1A:2B:3C:4D:5E"))
@@ -803,10 +806,35 @@ class ExampleRobolectricTest {
             tickets = emptyList(),
             maintenanceLogs = emptyList(),
             nodes = emptyList(),
-            consumables = emptyList()
+            consumables = listOf(
+                ConsumableEntity(
+                    branchId = 0L,
+                    name = "کارتریج HP 26A",
+                    category = "کارتریج و تونر",
+                    compatibleModel = "HP M402dn / M404dn",
+                    quantity = 4,
+                    minThreshold = 2,
+                    unit = "عدد"
+                )
+            ),
+            consumableIssues = listOf(
+                ConsumableIssueEntity(
+                    branchId = 0L,
+                    consumableName = "کارتریج HP 26A",
+                    category = "کارتریج و تونر",
+                    unit = "عدد",
+                    quantity = 1,
+                    employeeName = "زهرا نوری",
+                    locationName = "وصول حق بیمه",
+                    assetCode = "8670/3534",
+                    assetTitle = "چاپگر HP M404dn",
+                    issuedAt = 1760000001000L,
+                    notes = "تعویض کارتریج خالی"
+                )
+            )
         )
 
-        // Round-trip through Schema v5 JSON serializer/deserializer first
+        // Round-trip through Schema v6 JSON serializer/deserializer first
         val json = BranchBackupHelper.toSyncPackageJson(
             branches = listOf(incomingBranchPayload),
             configOptions = listOf(
@@ -815,10 +843,12 @@ class ExampleRobolectricTest {
             deviceName = "IT-Office-PC",
             platform = "windows"
         )
+        assertTrue(json.contains("\"schemaVersion\": 6") || json.contains("\"schemaVersion\":6"))
         val parsed = BranchBackupHelper.fromSyncPackageJson(json)
         assertEquals("windows", parsed.platform)
         assertEquals("IT-Office-PC", parsed.deviceName)
         assertEquals(1, parsed.branches.size)
+        assertEquals(1, parsed.branches.first().consumableIssues.size)
         assertEquals(1, parsed.configOptions.size)
         assertEquals(3, UsbSyncConflictPolicy.entries.size)
 
@@ -831,6 +861,15 @@ class ExampleRobolectricTest {
         assertEquals(1, stats.employeesUpdated)
         assertEquals(1, stats.assetsAdded)
         assertEquals(1, stats.assetsUpdated)
+        assertEquals(1, stats.consumablesAdded)
+        assertEquals(1, stats.consumableIssuesAdded)
+
+        // Running the exact same merge a second time must create ZERO duplicate consumable issues
+        val repeatStats = repository.mergeBranchPayload(
+            incoming = parsed.branches.first(),
+            preferIncomingOnConflict = false
+        )
+        assertEquals(0, repeatStats.consumableIssuesAdded)
 
         // Verify zero duplicates & merged values
         val mergedEmployees = repository.getEmployeesByBranch(branchId).first()
@@ -843,6 +882,11 @@ class ExampleRobolectricTest {
         assertEquals("16 GB", mergedCase.ramSize)
         assertEquals("Asus H610M-K", mergedCase.motherboard)
         assertEquals("Green Pars Evo", mergedCase.caseName)
+
+        val mergedIssues = repository.getConsumableIssuesByBranch(branchId).first()
+        assertEquals(1, mergedIssues.size)
+        assertEquals("زهرا نوری", mergedIssues.first().employeeName)
+        assertEquals("کارتریج HP 26A", mergedIssues.first().consumableName)
     }
 
     @Test
@@ -855,5 +899,103 @@ class ExampleRobolectricTest {
         val largeTypo = buildAppTypography(AppFontScale.LARGE.scale)
         assertEquals(13.5f, stdTypo.bodyMedium.fontSize.value, 0.01f)
         assertTrue(largeTypo.bodyMedium.fontSize.value > stdTypo.bodyMedium.fontSize.value)
+    }
+
+    @Test
+    fun `consumable issuance logs recipient device date decrements stock restores on undo and exports RTL xlsx`() = runBlocking {
+        val branch = BranchEntity(branchCode = "6810", branchName = "شعبه اردکان", province = "یزد", itOfficerName = "مهندس حیدری")
+        val branchId = repository.createBranch(branch)
+        val empId = repository.saveEmployee(
+            EmployeeEntity(
+                branchId = branchId,
+                fullName = "حسین احمدی",
+                personnelNumber = "4455",
+                defaultLocation = "وصول حق بیمه"
+            )
+        )
+        val printerId = repository.saveAsset(
+            AssetEntity(
+                branchId = branchId,
+                assetCode = "6810/5511",
+                category = "چاپگر",
+                brand = "HP",
+                model = "LaserJet M404dn",
+                status = "فعال - تحویل",
+                currentEmployeeId = empId,
+                currentEmployeeName = "حسین احمدی",
+                currentLocationName = "وصول حق بیمه"
+            )
+        )
+        val consumableId = repository.saveConsumable(
+            ConsumableEntity(
+                branchId = branchId,
+                name = "کارتریج HP 59A",
+                category = "کارتریج و تونر",
+                compatibleModel = "HP M404dn",
+                quantity = 5,
+                minThreshold = 2,
+                unit = "عدد"
+            )
+        )
+        val consumable = repository.getConsumablesByBranch(branchId).first().first { it.id == consumableId }
+        val printer = repository.getAssetById(printerId)!!
+
+        val issueId = repository.issueConsumable(
+            consumable = consumable,
+            issue = ConsumableIssueEntity(
+                branchId = branchId,
+                consumableId = consumable.id,
+                consumableName = consumable.name,
+                category = consumable.category,
+                unit = consumable.unit,
+                quantity = 2,
+                employeeId = empId,
+                employeeName = "حسین احمدی",
+                locationName = "وصول حق بیمه",
+                assetId = printer.id,
+                assetCode = printer.assetCode,
+                assetTitle = "چاپگر HP LaserJet M404dn",
+                notes = "تعویض کارتریج پرینتر واحد درآمد"
+            )
+        )
+        assertTrue(issueId > 0L)
+
+        // Stock decremented from 5 to 3
+        val updatedConsumable = repository.getConsumablesByBranch(branchId).first().first { it.id == consumableId }
+        assertEquals(3, updatedConsumable.quantity)
+
+        val issues = repository.getConsumableIssuesByBranch(branchId).first()
+        assertEquals(1, issues.size)
+        val logged = issues.first()
+        assertEquals("حسین احمدی", logged.employeeName)
+        assertEquals("6810/5511", logged.assetCode)
+        assertEquals(2, logged.quantity)
+
+        // Export genuine RTL print-ready XLSX of consumable issuance history
+        val xlsxFile = ExcelExportHelper.exportConsumableIssuesToExcel(
+            context = context,
+            branch = branch,
+            issues = issues,
+            reportTitle = "گزارش سوابق تحویل اقلام مصرفی — حسین احمدی"
+        )
+        assertNotNull(xlsxFile)
+        assertTrue(xlsxFile!!.name.endsWith(".xlsx"))
+        val sheetXml = readXlsxEntry(xlsxFile, "xl/worksheets/sheet1.xml")
+        val stylesXml = readXlsxEntry(xlsxFile, "xl/styles.xml")
+        val workbookXml = readXlsxEntry(xlsxFile, "xl/workbook.xml")
+        assertTrue(sheetXml.contains("""rightToLeft="1""""))
+        assertTrue(sheetXml.contains("""paperSize="9""""))
+        assertTrue(sheetXml.contains("حسین احمدی"))
+        assertTrue(sheetXml.contains("کارتریج HP 59A"))
+        assertTrue(sheetXml.contains("6810/5511"))
+        assertTrue(sheetXml.contains("تأیید و امضای ریاست / معاونت شعبه"))
+        assertTrue(stylesXml.contains("B Nazanin"))
+        assertTrue(workbookXml.contains("_xlnm.Print_Titles"))
+
+        // Undo issuance restores stock back from 3 to 5
+        repository.deleteConsumableIssue(logged, restoreStock = true)
+        assertTrue(repository.getConsumableIssuesByBranch(branchId).first().isEmpty())
+        val restoredConsumable = repository.getConsumablesByBranch(branchId).first().first { it.id == consumableId }
+        assertEquals(5, restoredConsumable.quantity)
     }
 }

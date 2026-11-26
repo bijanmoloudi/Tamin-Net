@@ -36,9 +36,11 @@ fun ReportsAndExcelScreen(
     val allTickets by viewModel.allTickets.collectAsState()
     val allNodes by viewModel.allBranchNodes.collectAsState()
     val allConsumables by viewModel.allConsumables.collectAsState()
+    val allConsumableIssues by viewModel.allConsumableIssues.collectAsState()
     val allLocations by viewModel.allLocations.collectAsState()
 
     var selectedExportLocation by remember { mutableStateOf("همه واحدها") }
+    var selectedIssueEmployee by remember { mutableStateOf("همه همکاران") }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -95,7 +97,7 @@ fun ReportsAndExcelScreen(
                             color = Color.White
                         )
                         Text(
-                            text = "کلیه خروجی‌ها با فرمت UTF-8 فارسی استاندارد اکسل و سربرگ اختصاصی همین شعبه تولید می‌شوند.",
+                            text = "کلیه خروجی‌ها با فرمت استاندارد اکسل (XLSX)، چیدمان راست‌به‌چپ، فونت فارسی و تنظیمات کامل چاپ A4 تولید می‌شوند.",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.White.copy(alpha = 0.85f)
                         )
@@ -107,7 +109,7 @@ fun ReportsAndExcelScreen(
         // Excel Reports Section
         item {
             Text(
-                text = "خروجی‌های رسمی Excel / CSV شعبه",
+                text = "خروجی‌های رسمی اکسل شعبه | فرمت XLSX آماده چاپ",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground
@@ -142,11 +144,19 @@ fun ReportsAndExcelScreen(
                 ),
                 ReportActionSpec(
                     title = "موجودی انبار قطعات مصرفی و تونر",
-                    subtitle = "${DateUtils.formatNumber(allConsumables.size)} قلم مصرفی با وضعیت کسری و نقطه سفارش",
+                    subtitle = "${DateUtils.formatNumber(allConsumables.size)} قلم مصرفی با وضعیت کسری، نقطه سفارش و آخرین تحویل",
                     icon = Icons.Rounded.Inventory,
                     accent = AccentPurple,
                     tag = "report_consumables",
                     onClick = { viewModel.exportConsumablesReport() }
+                ),
+                ReportActionSpec(
+                    title = "سوابق تحویل اقلام مصرفی به پرسنل",
+                    subtitle = "${DateUtils.formatNumber(allConsumableIssues.size)} نوبت تحویل کارتریج، ماوس، کیبورد و قطعات با تاریخ و دستگاه مرتبط",
+                    icon = Icons.Rounded.HowToReg,
+                    accent = StatusSuccess,
+                    tag = "report_consumable_issues",
+                    onClick = { viewModel.exportConsumableIssuesReport() }
                 )
             )
 
@@ -224,7 +234,73 @@ fun ReportsAndExcelScreen(
                         ) {
                             Icon(Icons.Rounded.FileDownload, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("دریافت اکسل ($selectedExportLocation - ${DateUtils.formatNumber(subset.size)} تجهیز)")
+                            Text("دریافت اکسل XLSX | $selectedExportLocation | ${DateUtils.formatNumber(subset.size)} تجهیز")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Employee-Scoped Consumable Issuance Report Card
+        val issueRecipients = allConsumableIssues.map { it.employeeName }.filter { it.isNotBlank() }.distinct()
+        if (issueRecipients.isNotEmpty()) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "خروجی تفکیکی اقلام مصرفی تحویل‌شده به هر همکار",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            item {
+                                FilterChip(
+                                    selected = selectedIssueEmployee == "همه همکاران",
+                                    onClick = { selectedIssueEmployee = "همه همکاران" },
+                                    label = { Text("همه همکاران") }
+                                )
+                            }
+                            items(issueRecipients) { empName ->
+                                FilterChip(
+                                    selected = selectedIssueEmployee == empName,
+                                    onClick = { selectedIssueEmployee = empName },
+                                    label = { Text(empName) }
+                                )
+                            }
+                        }
+                        val issueSubset = if (selectedIssueEmployee == "همه همکاران") {
+                            allConsumableIssues
+                        } else {
+                            allConsumableIssues.filter { it.employeeName == selectedIssueEmployee }
+                        }
+                        Button(
+                            onClick = {
+                                val title = if (selectedIssueEmployee == "همه همکاران") {
+                                    "گزارش سوابق تحویل اقلام مصرفی به پرسنل"
+                                } else {
+                                    "سوابق اقلام مصرفی تحویل‌شده به $selectedIssueEmployee"
+                                }
+                                viewModel.exportConsumableIssuesReport(issueSubset, title)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("report_consumable_issues_by_employee"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = StatusSuccess)
+                        ) {
+                            Icon(Icons.Rounded.FileDownload, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("دریافت اکسل XLSX | $selectedIssueEmployee | ${DateUtils.formatNumber(issueSubset.size)} تحویل")
                         }
                     }
                 }

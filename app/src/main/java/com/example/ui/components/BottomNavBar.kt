@@ -50,6 +50,7 @@ private fun isNavItemSelected(itemTab: ScreenTab, currentTab: ScreenTab): Boolea
             ScreenTab.Reports,
             ScreenTab.PresetsManager,
             ScreenTab.UsbSync,
+            ScreenTab.Branches,
             ScreenTab.Settings
         )
     )

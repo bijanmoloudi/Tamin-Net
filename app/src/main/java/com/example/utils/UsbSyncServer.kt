@@ -55,6 +55,7 @@ data class UsbSyncReport(
     val ticketsAdded: Int = 0,
     val ticketsUpdated: Int = 0,
     val consumablesAdded: Int = 0,
+    val consumableIssuesAdded: Int = 0,
     val optionsAdded: Int = 0
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
@@ -72,6 +73,7 @@ data class UsbSyncReport(
         put("ticketsAdded", ticketsAdded)
         put("ticketsUpdated", ticketsUpdated)
         put("consumablesAdded", consumablesAdded)
+        put("consumableIssuesAdded", consumableIssuesAdded)
         put("optionsAdded", optionsAdded)
     }
 }
@@ -205,7 +207,7 @@ class UsbSyncServer(
                         put("app", "TaminNet")
                         put("platform", "android")
                         put("deviceName", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
-                        put("schemaVersion", 5)
+                        put("schemaVersion", 6)
                         put("pinRequired", true)
                     }
                     onStatusUpdate("نسخه ویندوز از طریق کابل USB شناسایی شد")

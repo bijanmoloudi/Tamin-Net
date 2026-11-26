@@ -141,12 +141,16 @@ object BranchPresets {
         QuickConsumableTemplate("کارتریج HP 26A / 59A", "کارتریج و تونر", "HP LaserJet M402 / M404", 3, "کارتریج"),
         QuickConsumableTemplate("کارتریج HP 05A / 85A", "کارتریج و تونر", "HP P2035 / P1102 / Canon 6030", 3, "کارتریج"),
         QuickConsumableTemplate("کارتریج Canon 725 / 057", "کارتریج و تونر", "Canon LBP6030 / LBP223", 2, "کارتریج"),
-        QuickConsumableTemplate("رم DDR4 8GB", "قطعات سخت‌افزاری", "PC / Desktop", 2, "عدد"),
-        QuickConsumableTemplate("هارد SSD 256GB", "قطعات سخت‌افزاری", "SATA / NVMe", 2, "عدد"),
+        QuickConsumableTemplate("ماوس سیمی USB", "تجهیزات جانبی", "PC / Desktop", 5, "عدد"),
+        QuickConsumableTemplate("کیبورد فارسی سیمی USB", "تجهیزات جانبی", "PC / Desktop", 4, "عدد"),
+        QuickConsumableTemplate("ست کیبورد و ماوس", "تجهیزات جانبی", "USB", 3, "ست"),
+        QuickConsumableTemplate("کابل برق پاور / مانیتور", "کابل و شبکه", "PC / Monitor / Printer", 5, "عدد"),
+        QuickConsumableTemplate("کابل USB پرینتر", "کابل و شبکه", "HP / Canon / Scanner", 4, "عدد"),
         QuickConsumableTemplate("پچ‌کورد شبکه ۲ متری Cat6", "کابل و شبکه", "Patch Panel / Wall Jack", 10, "عدد"),
         QuickConsumableTemplate("سوکت شبکه RJ45", "کابل و شبکه", "Cat6", 1, "بسته"),
-        QuickConsumableTemplate("باتری UPS 12V 9Ah", "باتری و برق", "Faratel / APC / Pernik", 4, "عدد"),
-        QuickConsumableTemplate("کیبورد و ماوس سیمی", "تجهیزات جانبی", "USB", 3, "ست")
+        QuickConsumableTemplate("رم DDR4 8GB", "قطعات سخت‌افزاری", "PC / Desktop", 2, "عدد"),
+        QuickConsumableTemplate("هارد SSD 256GB", "قطعات سخت‌افزاری", "SATA / NVMe", 2, "عدد"),
+        QuickConsumableTemplate("باتری UPS 12V 9Ah", "باتری و برق", "Faratel / APC / Pernik", 4, "عدد")
     )
 
     /**

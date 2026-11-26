@@ -1,0 +1,324 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.local.entities.BranchEntity
+import com.example.ui.components.ConfirmActionDialog
+import com.example.ui.components.RequiredFieldLabel
+import com.example.ui.theme.*
+import com.example.utils.DateUtils
+import com.example.viewmodel.AppViewModel
+import com.example.viewmodel.ScreenTab
+
+/**
+ * Dedicated Multi-Branch & Active Branch Profile Management Screen.
+ * Separated cleanly from Application Settings so users can manage branch profiles,
+ * switch branches, create new branches, or remove obsolete branches without clutter.
+ */
+@Composable
+fun BranchesScreen(
+    viewModel: AppViewModel,
+    isTablet: Boolean = false
+) {
+    BackHandler {
+        viewModel.navigateTo(ScreenTab.MoreMenu)
+    }
+
+    val activeBranch by viewModel.activeBranch.collectAsStateWithLifecycle()
+    val allBranches by viewModel.allBranches.collectAsStateWithLifecycle()
+
+    var branchName by remember(activeBranch?.id) { mutableStateOf(activeBranch?.branchName.orEmpty()) }
+    var branchCode by remember(activeBranch?.id) { mutableStateOf(activeBranch?.branchCode.orEmpty()) }
+    var province by remember(activeBranch?.id) { mutableStateOf(activeBranch?.province.orEmpty()) }
+    var city by remember(activeBranch?.id) { mutableStateOf(activeBranch?.city.orEmpty()) }
+    var orgTitle by remember(activeBranch?.id) { mutableStateOf(activeBranch?.orgTitle ?: "سازمان تأمین اجتماعی") }
+    var itOfficer by remember(activeBranch?.id) { mutableStateOf(activeBranch?.itOfficerName.orEmpty()) }
+    var subnetPrefix by remember(activeBranch?.id) { mutableStateOf(activeBranch?.subnetPrefix ?: "172.31.") }
+
+    var branchToDelete by remember { mutableStateOf<BranchEntity?>(null) }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .testTag("branches_screen"),
+        contentPadding = PaddingValues(horizontal = if (isTablet) 24.dp else 16.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // 1. Active Branch Profile Editor
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.AccountBalance,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "مشخصات شعبه فعال",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = branchName,
+                            onValueChange = { branchName = it },
+                            label = { RequiredFieldLabel("نام شعبه") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1.5f),
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            OutlinedTextField(
+                                value = branchCode,
+                                onValueChange = { branchCode = DateUtils.toEnglishDigits(it).filter { c -> c.isDigit() }.take(6) },
+                                label = {
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                        Text("کد شعبه")
+                                    }
+                                },
+                                textStyle = TextStyle(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Left
+                                ),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = province,
+                            onValueChange = { province = it },
+                            label = { Text("استان") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        OutlinedTextField(
+                            value = city,
+                            onValueChange = { city = it },
+                            label = { Text("شهر") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = orgTitle,
+                        onValueChange = { orgTitle = it },
+                        label = { Text("عنوان سازمانی") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = itOfficer,
+                            onValueChange = { itOfficer = it },
+                            label = { Text("مسئول فناوری اطلاعات") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1.3f),
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            OutlinedTextField(
+                                value = subnetPrefix,
+                                onValueChange = { subnetPrefix = DateUtils.toEnglishDigits(it) },
+                                label = {
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                        Text("پیشوند IP")
+                                    }
+                                },
+                                textStyle = TextStyle(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Left
+                                ),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            if (branchName.isNotBlank()) {
+                                viewModel.updateActiveBranch(
+                                    branchCode = branchCode,
+                                    branchName = branchName,
+                                    province = province,
+                                    city = city,
+                                    orgTitle = orgTitle,
+                                    itOfficerName = itOfficer,
+                                    subnetPrefix = subnetPrefix
+                                )
+                            }
+                        },
+                        enabled = branchName.isNotBlank(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("branches_save_active_btn"),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                    ) {
+                        Icon(Icons.Rounded.Save, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("ذخیره مشخصات شعبه", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        // 2. All Defined Branches List
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "فهرست شعب تعریف‌شده | ${DateUtils.formatNumber(allBranches.size)}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        FilledTonalButton(
+                            onClick = { viewModel.showBranchSwitcherDialog.value = true },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.testTag("branches_add_new_btn")
+                        ) {
+                            Icon(Icons.Rounded.AddBusiness, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("شعبه جدید")
+                        }
+                    }
+
+                    allBranches.forEach { b ->
+                        val isCurrent = b.id == activeBranch?.id
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = b.branchName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = buildList {
+                                            if (b.branchCode.isNotBlank()) add("کد ${DateUtils.toPersianDigits(b.branchCode)}")
+                                            if (b.province.isNotBlank()) add(b.province)
+                                            if (b.city.isNotBlank()) add(b.city)
+                                        }.joinToString(" | "),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (!isCurrent) {
+                                        TextButton(onClick = { viewModel.switchBranch(b) }) {
+                                            Text("فعال‌سازی")
+                                        }
+                                    } else {
+                                        Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.secondary) {
+                                            Text(
+                                                text = "فعال",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSecondary,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+                                    IconButton(onClick = { branchToDelete = b }) {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "حذف شعبه", tint = StatusError)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(24.dp)) }
+    }
+
+    branchToDelete?.let { b ->
+        ConfirmActionDialog(
+            title = "هشدار حذف کامل شعبه",
+            message = "آیا از حذف شعبه «${b.branchName}» و تمامی اموال، پرسنل، نقشه شبکه و سوابق تعمیراتی آن اطمینان دارید؟ این عملیات غیرقابل بازگشت است.",
+            confirmText = "بله، حذف شعبه",
+            isDestructive = true,
+            onConfirm = { viewModel.deleteBranch(b) },
+            onDismiss = { branchToDelete = null }
+        )
+    }
+}

@@ -38,9 +38,10 @@ sealed class ScreenTab(val route: String, val title: String) {
     data object Locations : ScreenTab("locations", "واحدها و اتاق‌ها")
     data object Consumables : ScreenTab("consumables", "قطعات مصرفی")
     data object Reports : ScreenTab("reports", "گزارش‌ها")
-    data object PresetsManager : ScreenTab("presets_manager", "مدیریت انتخاب‌های سریع")
+    data object PresetsManager : ScreenTab("presets_manager", "تعاریف و انتخاب‌های سریع")
     data object UsbSync : ScreenTab("usb_sync", "همگام‌سازی USB ویندوز")
-    data object Settings : ScreenTab("settings", "تنظیمات و شعب")
+    data object Branches : ScreenTab("branches", "مدیریت شعب")
+    data object Settings : ScreenTab("settings", "تنظیمات اپلیکیشن")
 }
 
 enum class AssetSortOption(val label: String) {
@@ -509,6 +510,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         .flatMapLatest { b -> if (b == null) flowOf(emptyList()) else repository.getLowStockConsumables(b.id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val allConsumableIssues: StateFlow<List<ConsumableIssueEntity>> = activeBranch
+        .flatMapLatest { b -> if (b == null) flowOf(emptyList()) else repository.getConsumableIssuesByBranch(b.id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     fun saveConsumable(item: ConsumableEntity) {
         val branchId = activeBranch.value?.id ?: return
         viewModelScope.launch {
@@ -527,6 +532,57 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.deleteConsumable(item)
             showToast("«${item.name}» از انبار مصرفی حذف شد.")
+        }
+    }
+
+    fun issueConsumable(
+        consumable: ConsumableEntity,
+        quantity: Int,
+        employeeId: Long?,
+        employeeName: String,
+        locationName: String,
+        assetId: Long?,
+        assetCode: String,
+        assetTitle: String,
+        issuedAt: Long = System.currentTimeMillis(),
+        notes: String = ""
+    ) {
+        val branchId = activeBranch.value?.id ?: return
+        viewModelScope.launch {
+            val cleanEmp = employeeName.trim()
+            val qty = quantity.coerceAtLeast(1)
+            repository.issueConsumable(
+                consumable = consumable.copy(branchId = branchId),
+                issue = ConsumableIssueEntity(
+                    branchId = branchId,
+                    consumableId = consumable.id,
+                    consumableName = consumable.name,
+                    category = consumable.category,
+                    unit = consumable.unit,
+                    quantity = qty,
+                    employeeId = employeeId,
+                    employeeName = cleanEmp,
+                    locationName = locationName.trim(),
+                    assetId = assetId,
+                    assetCode = assetCode.trim(),
+                    assetTitle = assetTitle.trim(),
+                    issuedAt = issuedAt,
+                    notes = notes.trim()
+                )
+            )
+            showToast("تحویل ${qty} ${consumable.unit} «${consumable.name}» به «$cleanEmp» ثبت شد.")
+        }
+    }
+
+    fun deleteConsumableIssue(issue: ConsumableIssueEntity, restoreStock: Boolean = true) {
+        viewModelScope.launch {
+            repository.deleteConsumableIssue(issue, restoreStock = restoreStock)
+            val msg = if (restoreStock) {
+                "سابقه تحویل حذف و ${issue.quantity} ${issue.unit} به موجودی انبار برگشت."
+            } else {
+                "سابقه تحویل از تاریخچه حذف شد."
+            }
+            showToast(msg)
         }
     }
 
@@ -923,11 +979,34 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun exportConsumablesReport() {
         val branch = activeBranch.value
-        val file = ExcelExportHelper.exportConsumablesToExcel(getApplication(), branch, allConsumables.value)
+        val file = ExcelExportHelper.exportConsumablesToExcel(
+            context = getApplication(),
+            branch = branch,
+            items = allConsumables.value,
+            issues = allConsumableIssues.value
+        )
         if (file != null) {
             ExcelExportHelper.shareExportedFile(getApplication(), file, "گزارش قطعات مصرفی ${branch?.branchName ?: ""}")
         } else {
             showToast("خطا در ایجاد گزارش قطعات مصرفی")
+        }
+    }
+
+    fun exportConsumableIssuesReport(
+        subset: List<ConsumableIssueEntity> = allConsumableIssues.value,
+        reportTitle: String = "گزارش سوابق تحویل اقلام مصرفی به پرسنل"
+    ) {
+        val branch = activeBranch.value
+        val file = ExcelExportHelper.exportConsumableIssuesToExcel(
+            context = getApplication(),
+            branch = branch,
+            issues = subset,
+            reportTitle = reportTitle
+        )
+        if (file != null) {
+            ExcelExportHelper.shareExportedFile(getApplication(), file, "$reportTitle - ${branch?.branchName ?: ""}")
+        } else {
+            showToast("خطا در ایجاد گزارش تحویل اقلام مصرفی")
         }
     }
 
@@ -1036,6 +1115,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         var ticketsAdded = 0
         var ticketsUpdated = 0
         var consumablesAdded = 0
+        var consumableIssuesAdded = 0
         var firstTargetBranchId: Long? = null
 
         pkg.branches.forEach { branchPayload ->
@@ -1055,6 +1135,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             ticketsAdded += stats.ticketsAdded
             ticketsUpdated += stats.ticketsUpdated
             consumablesAdded += stats.consumablesAdded
+            consumableIssuesAdded += stats.consumableIssuesAdded
         }
 
         var optionsAdded = 0
@@ -1082,6 +1163,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             ticketsAdded = ticketsAdded,
             ticketsUpdated = ticketsUpdated,
             consumablesAdded = consumablesAdded,
+            consumableIssuesAdded = consumableIssuesAdded,
             optionsAdded = optionsAdded
         )
         _lastSyncReport.value = report

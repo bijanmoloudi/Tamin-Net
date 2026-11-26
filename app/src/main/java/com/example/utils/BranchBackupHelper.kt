@@ -17,7 +17,7 @@ object BranchBackupHelper {
 
     fun toBranchJsonObject(payload: BranchBackupPayload): JSONObject {
         val root = JSONObject()
-        root.put("schemaVersion", 5)
+        root.put("schemaVersion", 6)
         root.put("exportedAt", System.currentTimeMillis())
 
         val b = payload.branch
@@ -174,6 +174,7 @@ object BranchBackupHelper {
         root.put("consumables", JSONArray().apply {
             payload.consumables.forEach { c ->
                 put(JSONObject().apply {
+                    put("id", c.id)
                     put("name", c.name)
                     put("category", c.category)
                     put("compatibleModel", c.compatibleModel)
@@ -181,6 +182,27 @@ object BranchBackupHelper {
                     put("minThreshold", c.minThreshold)
                     put("unit", c.unit)
                     put("notes", c.notes)
+                    put("updatedAt", c.updatedAt)
+                })
+            }
+        })
+
+        root.put("consumableIssues", JSONArray().apply {
+            payload.consumableIssues.forEach { issue ->
+                put(JSONObject().apply {
+                    put("consumableId", issue.consumableId)
+                    put("consumableName", issue.consumableName)
+                    put("category", issue.category)
+                    put("unit", issue.unit)
+                    put("quantity", issue.quantity)
+                    put("employeeId", issue.employeeId ?: JSONObject.NULL)
+                    put("employeeName", issue.employeeName)
+                    put("locationName", issue.locationName)
+                    put("assetId", issue.assetId ?: JSONObject.NULL)
+                    put("assetCode", issue.assetCode)
+                    put("assetTitle", issue.assetTitle)
+                    put("issuedAt", issue.issuedAt)
+                    put("notes", issue.notes)
                 })
             }
         })
@@ -379,6 +401,7 @@ object BranchBackupHelper {
             val o = cArr.getJSONObject(i)
             consumables.add(
                 ConsumableEntity(
+                    id = o.optLong("id", 0L),
                     branchId = 0L,
                     name = o.optString("name"),
                     category = o.optString("category", "کارتریج و تونر"),
@@ -386,6 +409,31 @@ object BranchBackupHelper {
                     quantity = o.optInt("quantity", 0),
                     minThreshold = o.optInt("minThreshold", 2),
                     unit = o.optString("unit", "عدد"),
+                    notes = o.optString("notes", ""),
+                    updatedAt = o.optLong("updatedAt", System.currentTimeMillis())
+                )
+            )
+        }
+
+        val consumableIssues = mutableListOf<ConsumableIssueEntity>()
+        val ciArr = root.optJSONArray("consumableIssues") ?: JSONArray()
+        for (i in 0 until ciArr.length()) {
+            val o = ciArr.getJSONObject(i)
+            consumableIssues.add(
+                ConsumableIssueEntity(
+                    branchId = 0L,
+                    consumableId = o.optLong("consumableId", 0L),
+                    consumableName = o.optString("consumableName", ""),
+                    category = o.optString("category", ""),
+                    unit = o.optString("unit", "عدد"),
+                    quantity = o.optInt("quantity", 1),
+                    employeeId = if (o.isNull("employeeId")) null else o.optLong("employeeId"),
+                    employeeName = o.optString("employeeName", ""),
+                    locationName = o.optString("locationName", ""),
+                    assetId = if (o.isNull("assetId")) null else o.optLong("assetId"),
+                    assetCode = o.optString("assetCode", ""),
+                    assetTitle = o.optString("assetTitle", ""),
+                    issuedAt = o.optLong("issuedAt", System.currentTimeMillis()),
                     notes = o.optString("notes", "")
                 )
             )
@@ -400,13 +448,14 @@ object BranchBackupHelper {
             tickets = tickets,
             maintenanceLogs = maintenanceLogs,
             nodes = nodes,
-            consumables = consumables
+            consumables = consumables,
+            consumableIssues = consumableIssues
         )
     }
 
     /**
-     * Full cross-platform USB Sync Package (schema v5) shared between Android & Windows Desktop.
-     * Supports syncing all branches + all reusable quick-select ConfigOptions in one package.
+     * Full cross-platform USB Sync Package (schema v6) shared between Android & Windows Desktop.
+     * Supports syncing all branches + consumable issuance history + all ConfigOptions in one package.
      */
     fun toSyncPackageJson(
         branches: List<BranchBackupPayload>,
@@ -416,7 +465,7 @@ object BranchBackupHelper {
     ): String {
         val root = JSONObject()
         root.put("packageType", "taminnet_sync")
-        root.put("schemaVersion", 5)
+        root.put("schemaVersion", 6)
         root.put("platform", platform)
         root.put("deviceName", deviceName)
         root.put("exportedAt", System.currentTimeMillis())

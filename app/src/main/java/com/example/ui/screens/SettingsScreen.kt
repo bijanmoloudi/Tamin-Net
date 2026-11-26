@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,7 +13,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -20,24 +21,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
-import com.example.data.local.entities.BranchEntity
 import com.example.ui.components.ConfirmActionDialog
-import com.example.ui.components.RequiredFieldLabel
 import com.example.ui.theme.*
 import com.example.utils.DateUtils
 import com.example.viewmodel.AppViewModel
 import com.example.viewmodel.ScreenTab
 
+/**
+ * Clean, uncluttered Application Settings screen organized into 3 logical cards:
+ * 1. Appearance (Light/Dark/System mode, 5 color palettes, font scale with live preview)
+ * 2. Backup, Restore & USB Sync (1-tap JSON backup/restore + direct link to USB Sync)
+ * 3. Reset & Data Maintenance (protected behind explicit confirmation dialogs)
+ *
+ * Branch profile/directory lives separately in BranchesScreen, and Quick-Select Definitions
+ * lives directly in MoreMenuScreen.
+ */
 @Composable
 fun SettingsScreen(
     viewModel: AppViewModel,
@@ -48,24 +52,29 @@ fun SettingsScreen(
     }
 
     val activeBranch by viewModel.activeBranch.collectAsStateWithLifecycle()
-    val allBranches by viewModel.allBranches.collectAsStateWithLifecycle()
-    val allOptions by viewModel.allOptions.collectAsStateWithLifecycle()
     val currentPalette by viewModel.themePalette.collectAsStateWithLifecycle()
     val currentDarkMode by viewModel.darkMode.collectAsStateWithLifecycle()
     val currentFontScale by viewModel.fontScale.collectAsStateWithLifecycle()
 
-    var branchName by remember(activeBranch?.id) { mutableStateOf(activeBranch?.branchName.orEmpty()) }
-    var branchCode by remember(activeBranch?.id) { mutableStateOf(activeBranch?.branchCode.orEmpty()) }
-    var province by remember(activeBranch?.id) { mutableStateOf(activeBranch?.province.orEmpty()) }
-    var city by remember(activeBranch?.id) { mutableStateOf(activeBranch?.city.orEmpty()) }
-    var orgTitle by remember(activeBranch?.id) { mutableStateOf(activeBranch?.orgTitle ?: "سازمان تأمین اجتماعی") }
-    var itOfficer by remember(activeBranch?.id) { mutableStateOf(activeBranch?.itOfficerName.orEmpty()) }
-    var subnetPrefix by remember(activeBranch?.id) { mutableStateOf(activeBranch?.subnetPrefix ?: "172.31.") }
-
-    var branchToDelete by remember { mutableStateOf<BranchEntity?>(null) }
     var showClearBranchConfirm by remember { mutableStateOf(false) }
     var showResetPresetsConfirm by remember { mutableStateOf(false) }
     var showFullResetConfirm by remember { mutableStateOf(false) }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportBranchBackupToUri(uri)
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importBranchBackupFromUri(uri)
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -75,7 +84,7 @@ fun SettingsScreen(
         contentPadding = PaddingValues(horizontal = if (isTablet) 24.dp else 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 1. App Settings Section: Font Size, Color Theme & Dark Mode
+        // 1. Appearance: Display Mode, Color Palette & Font Size
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -102,7 +111,7 @@ fun SettingsScreen(
                                 tint = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = "تنظیمات اپلیکیشن",
+                                text = "ظاهر و نمایش برنامه",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
@@ -122,7 +131,7 @@ fun SettingsScreen(
                         }
                     }
 
-                    // Dark / Light / System Mode Selector
+                    // Light / Dark / System Mode
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             text = "حالت نمایش",
@@ -157,10 +166,10 @@ fun SettingsScreen(
                         }
                     }
 
-                    // Color Palette Swatches
+                    // 5 Color Palettes
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "تم رنگی برنامه",
+                            text = "تم رنگی",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -227,10 +236,10 @@ fun SettingsScreen(
                         }
                     }
 
-                    // Font Size Scale Selector + Live Preview
+                    // Font Size Scale + Live Preview
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "اندازه فونت برنامه",
+                            text = "اندازه فونت",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -274,58 +283,7 @@ fun SettingsScreen(
             }
         }
 
-        // 2. USB Sync with Windows Entry Card
-        item {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .clickable { viewModel.navigateTo(ScreenTab.UsbSync) }
-                    .testTag("settings_open_usb_sync_btn"),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)),
-                border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.primary),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Rounded.Usb,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "همگام‌سازی USB با نسخه ویندوز",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "اتصال دوطرفه از طریق کابل USB و ادغام هوشمند داده‌های گوشی و رایانه",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                }
-            }
-        }
-
-        // 3. Active Branch Profile Card
+        // 2. Backup, Restore & Windows USB Sync
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -341,274 +299,112 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Rounded.AccountBalance, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Icon(
+                            Icons.Rounded.Backup,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                         Text(
-                            text = "مشخصات شعبه فعال",
+                            text = "پشتیبان‌گیری و بازیابی اطلاعات",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedTextField(
-                            value = branchName,
-                            onValueChange = { branchName = it },
-                            label = { RequiredFieldLabel("نام شعبه") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1.5f),
-                            shape = RoundedCornerShape(14.dp)
-                        )
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                            OutlinedTextField(
-                                value = branchCode,
-                                onValueChange = { branchCode = DateUtils.toEnglishDigits(it).filter { c -> c.isDigit() }.take(6) },
-                                label = {
-                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                        Text("کد شعبه")
-                                    }
-                                },
-                                textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Bold, textAlign = TextAlign.Left),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(14.dp)
-                            )
-                        }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedTextField(
-                            value = province,
-                            onValueChange = { province = it },
-                            label = { Text("استان") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp)
-                        )
-                        OutlinedTextField(
-                            value = city,
-                            onValueChange = { city = it },
-                            label = { Text("شهر") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp)
-                        )
-                    }
-
-                    OutlinedTextField(
-                        value = orgTitle,
-                        onValueChange = { orgTitle = it },
-                        label = { Text("عنوان سازمانی") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
+                    Text(
+                        text = "از تمام اموال، پرسنل، واحدها، نقشه شبکه، تعمیرات و قطعات مصرفی شعبه «${activeBranch?.branchName ?: ""}» فایل پشتیبان تهیه کنید یا پشتیبان قبلی را بازیابی نمایید.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedTextField(
-                            value = itOfficer,
-                            onValueChange = { itOfficer = it },
-                            label = { Text("مسئول فناوری اطلاعات") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1.3f),
-                            shape = RoundedCornerShape(14.dp)
-                        )
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                            OutlinedTextField(
-                                value = subnetPrefix,
-                                onValueChange = { subnetPrefix = DateUtils.toEnglishDigits(it) },
-                                label = {
-                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                        Text("پیشوند IP")
-                                    }
-                                },
-                                textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Left),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(14.dp)
-                            )
-                        }
-                    }
-
-                    Button(
-                        onClick = {
-                            if (branchName.isNotBlank()) {
-                                viewModel.updateActiveBranch(
-                                    branchCode = branchCode,
-                                    branchName = branchName,
-                                    province = province,
-                                    city = city,
-                                    orgTitle = orgTitle,
-                                    itOfficerName = itOfficer,
-                                    subnetPrefix = subnetPrefix
-                                )
-                            }
-                        },
-                        enabled = branchName.isNotBlank(),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("settings_save_branch_btn"),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                    ) {
-                        Icon(Icons.Rounded.Save, contentDescription = null)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("ذخیره مشخصات شعبه", fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-
-        // 4. Unified Quick-Select Definitions Manager Entry Card
-        item {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .clickable { viewModel.navigateTo(ScreenTab.PresetsManager) }
-                    .testTag("settings_open_presets_manager_btn"),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)),
-                border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f))
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.secondary),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Rounded.Tune,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSecondary,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            text = "مدیریت تمامی تعاریف و انتخاب‌های سریع",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "برندها، مدل‌های هر برند، سخت‌افزار، سمت‌های سازمانی و رک‌های شبکه | ${DateUtils.formatNumber(allOptions.size)} گزینه",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                }
-            }
-        }
-
-        // 5. Multi-Branch Directory & Management
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(
-                            text = "شعب تعریف‌شده | ${DateUtils.formatNumber(allBranches.size)}",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        FilledTonalButton(
-                            onClick = { viewModel.showBranchSwitcherDialog.value = true },
-                            shape = RoundedCornerShape(10.dp)
+                        Button(
+                            onClick = {
+                                val code = activeBranch?.branchCode?.ifBlank { "branch" } ?: "branch"
+                                exportBackupLauncher.launch("TaminNet_Backup_${code}.json")
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_backup_export_btn"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                         ) {
-                            Icon(Icons.Rounded.AddBusiness, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("شعبه جدید")
+                            Icon(Icons.Rounded.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("تهیه پشتیبان", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+
+                        OutlinedButton(
+                            onClick = { importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_backup_restore_btn"),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("بازیابی پشتیبان", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
 
-                    allBranches.forEach { b ->
-                        val isCurrent = b.id == activeBranch?.id
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = BorderStroke(1.dp, if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { viewModel.navigateTo(ScreenTab.UsbSync) }
+                            .testTag("settings_open_usb_sync_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = b.branchName,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = buildList {
-                                            if (b.branchCode.isNotBlank()) add("کد ${DateUtils.toPersianDigits(b.branchCode)}")
-                                            if (b.province.isNotBlank()) add(b.province)
-                                        }.joinToString(" | "),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (!isCurrent) {
-                                        TextButton(onClick = { viewModel.switchBranch(b) }) {
-                                            Text("فعال‌سازی")
-                                        }
-                                    } else {
-                                        Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.secondary) {
-                                            Text(
-                                                text = "فعال",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSecondary,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                            )
-                                        }
-                                    }
-                                    IconButton(onClick = { branchToDelete = b }) {
-                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "حذف شعبه", tint = StatusError)
-                                    }
-                                }
+                            Icon(
+                                Icons.Rounded.Usb,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "همگام‌سازی USB با نسخه ویندوز",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "ادغام دوطرفه داده‌های گوشی و رایانه از طریق کابل USB",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
+                            Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
             }
         }
 
-        // 6. Data Maintenance & Standards Reset
+        // 3. Reset & Data Maintenance
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f)),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f))
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.38f)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.38f))
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -620,7 +416,7 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                         Text(
-                            text = "بازگردانی به استاندارد و پاکسازی داده‌ها",
+                            text = "بازگردانی به پیش‌فرض و پاکسازی",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.error
@@ -630,14 +426,15 @@ fun SettingsScreen(
                         onClick = { showResetPresetsConfirm = true },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 48.dp),
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_reset_presets_btn"),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusWarning),
                         border = BorderStroke(1.dp, StatusWarning.copy(alpha = 0.6f))
                     ) {
                         Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("بازگردانی تمام انتخاب‌های سریع به دیفالت", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Text("بازگردانی انتخاب‌های سریع به پیش‌فرض", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -647,18 +444,20 @@ fun SettingsScreen(
                             onClick = { showClearBranchConfirm = true },
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 48.dp),
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_clear_branch_btn"),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
                         ) {
-                            Text("پاکسازی این شعبه", style = MaterialTheme.typography.labelMedium)
+                            Text("پاکسازی شعبه فعال", style = MaterialTheme.typography.labelMedium)
                         }
                         Button(
                             onClick = { showFullResetConfirm = true },
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 48.dp),
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_full_reset_btn"),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = StatusError)
                         ) {
@@ -672,22 +471,11 @@ fun SettingsScreen(
         item { Spacer(modifier = Modifier.height(24.dp)) }
     }
 
-    branchToDelete?.let { b ->
-        ConfirmActionDialog(
-            title = "هشدار حذف کامل شعبه",
-            message = "آیا از حذف شعبه «${b.branchName}» و تمامی اموال، پرسنل، نقشه شبکه و سوابق تعمیراتی آن اطمینان دارید؟ این عملیات غیرقابل بازگشت است.",
-            confirmText = "بله، حذف شعبه",
-            isDestructive = true,
-            onConfirm = { viewModel.deleteBranch(b) },
-            onDismiss = { branchToDelete = null }
-        )
-    }
-
     if (showResetPresetsConfirm) {
         ConfirmActionDialog(
-            title = "هشدار بازگردانی تعاریف به دیفالت",
+            title = "هشدار بازگردانی تعاریف به پیش‌فرض",
             message = "تمامی برندها، مدل‌ها، مشخصات سخت‌افزاری، سمت‌های سازمانی و رک‌های شبکه به مقادیر استاندارد اولیه برمی‌گردند. ادامه می‌دهید؟",
-            confirmText = "بله، بازگردانی دیفالت",
+            confirmText = "بله، بازگردانی پیش‌فرض",
             isDestructive = true,
             onConfirm = { viewModel.resetPresetsToDefault(null) },
             onDismiss = { showResetPresetsConfirm = false }
@@ -696,7 +484,7 @@ fun SettingsScreen(
 
     if (showClearBranchConfirm) {
         ConfirmActionDialog(
-            title = "هشدار پاکسازی داده‌های عملیاتی شعبه",
+            title = "هشدار پاکسازی داده‌های شعبه",
             message = "کلیه اموال، پرسنل، تیکت‌ها، پچ‌پنل‌ها و قطعات مصرفی شعبه «${activeBranch?.branchName ?: ""}» حذف می‌شود اما خود شعبه و واحدها باقی می‌مانند. آیا مطمئن هستید؟",
             confirmText = "بله، پاکسازی شعبه",
             isDestructive = true,
@@ -707,9 +495,9 @@ fun SettingsScreen(
 
     if (showFullResetConfirm) {
         ConfirmActionDialog(
-            title = "هشدار بازنشانی کامل به حالت خام تجاری",
-            message = "تمامی شعب و کلیه اطلاعات ذخیره‌شده پاک شده و سامانه به صفحه راه‌اندازی اولیه شعبه بازمی‌گردد. آیا کاملاً مطمئن هستید؟",
-            confirmText = "بازنشانی کامل سامانه",
+            title = "هشدار بازنشانی کامل برنامه",
+            message = "تمامی شعب و کل داده‌های ثبت‌شده در دستگاه به صورت کامل حذف شده و برنامه به صفحه راه‌اندازی اولیه برمی‌گردد. پیش از ادامه حتماً فایل پشتیبان تهیه کنید.",
+            confirmText = "بله، بازنشانی کامل",
             isDestructive = true,
             onConfirm = { viewModel.resetEntireAppForCommercialDelivery() },
             onDismiss = { showFullResetConfirm = false }

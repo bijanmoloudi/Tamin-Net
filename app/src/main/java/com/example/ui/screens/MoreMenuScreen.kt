@@ -103,8 +103,8 @@ fun MoreMenuScreen(
                 onClick = { viewModel.navigateTo(ScreenTab.Consumables) }
             ),
             MoreMenuItem(
-                title = "گزارش‌های اکسل و پشتیبان‌گیری",
-                subtitle = "خروجی Excel اموال، تعمیرات، شبکه و بکاپ شعبه",
+                title = "گزارش‌های اکسل (XLSX)",
+                subtitle = "خروجی اکسل راست‌چین و آماده چاپ اموال، تعمیرات، شبکه و انبار",
                 badge = "${DateUtils.formatNumber(totalAssets)} دارایی",
                 icon = Icons.Rounded.Assessment,
                 tint = StatusSuccess,
@@ -113,9 +113,19 @@ fun MoreMenuScreen(
                 onClick = { viewModel.navigateTo(ScreenTab.Reports) }
             ),
             MoreMenuItem(
-                title = "تنظیمات اپلیکیشن و شعب",
-                subtitle = "تم رنگی، حالت شب، اندازه فونت، مشخصات شعبه و بازنشانی",
+                title = "مدیریت شعب",
+                subtitle = "ویرایش مشخصات شعبه فعال، تعریف شعبه جدید و تعویض یا حذف شعبه",
                 badge = "${DateUtils.formatNumber(allBranches.size)} شعبه",
+                icon = Icons.Rounded.AccountBalance,
+                tint = primaryColor,
+                bg = primaryContainer,
+                tag = "menu_branches",
+                onClick = { viewModel.navigateTo(ScreenTab.Branches) }
+            ),
+            MoreMenuItem(
+                title = "تنظیمات اپلیکیشن و پشتیبان‌گیری",
+                subtitle = "تم رنگی، حالت شب، اندازه فونت، بکاپ و بازیابی و بازنشانی",
+                badge = "تنظیمات",
                 icon = Icons.Rounded.Settings,
                 tint = StatusWarning,
                 bg = StatusWarning.copy(alpha = 0.16f),
