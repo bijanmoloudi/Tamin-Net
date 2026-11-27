@@ -52,14 +52,15 @@ fun MoreMenuScreen(
     val menuItems = remember(employees.size, locations.size, consumables.size, lowStock.size, totalAssets, allBranches.size, allOptions.size, primaryColor, secondaryColor) {
         listOf(
             MoreMenuItem(
-                title = "همگام‌سازی USB با ویندوز",
-                subtitle = "انتقال و ادغام دوطرفه اطلاعات گوشی و رایانه با کابل USB",
-                badge = "کابل USB",
-                icon = Icons.Rounded.Usb,
-                tint = primaryColor,
-                bg = primaryContainer,
-                tag = "menu_usb_sync",
-                onClick = { viewModel.navigateTo(ScreenTab.UsbSync) }
+                title = "انبارداری قطعات مصرفی",
+                subtitle = "ثبت سریال‌دار، تحویل به همکاران و تایم‌لاین گردش ماوس، کیبورد و کارتریج",
+                badge = "${DateUtils.formatNumber(consumables.size)} قلم",
+                badgeAlert = false,
+                icon = Icons.Rounded.Inventory,
+                tint = AccentPurple,
+                bg = AccentPurple.copy(alpha = 0.14f),
+                tag = "menu_consumables",
+                onClick = { viewModel.navigateTo(ScreenTab.Consumables) }
             ),
             MoreMenuItem(
                 title = "پرسنل و تحویل‌گیرندگان",
@@ -82,28 +83,7 @@ fun MoreMenuScreen(
                 onClick = { viewModel.navigateTo(ScreenTab.Locations) }
             ),
             MoreMenuItem(
-                title = "تعاریف و انتخاب‌های سریع",
-                subtitle = "ویرایش برندها، مدل‌های هر برند، سخت‌افزار، رک‌ها و سمت‌ها",
-                badge = "${DateUtils.formatNumber(allOptions.size)} مورد",
-                icon = Icons.Rounded.Tune,
-                tint = secondaryColor,
-                bg = secondaryContainer,
-                tag = "menu_presets_manager",
-                onClick = { viewModel.navigateTo(ScreenTab.PresetsManager) }
-            ),
-            MoreMenuItem(
-                title = "قطعات مصرفی و کارتریج",
-                subtitle = "موجودی تونر، پچ‌کورد، باتری UPS و قطعات یدکی",
-                badge = if (lowStock.isNotEmpty()) "${DateUtils.formatNumber(lowStock.size)} کمبود" else "${DateUtils.formatNumber(consumables.size)} قلم",
-                badgeAlert = lowStock.isNotEmpty(),
-                icon = Icons.Rounded.Inventory,
-                tint = AccentPurple,
-                bg = AccentPurple.copy(alpha = 0.14f),
-                tag = "menu_consumables",
-                onClick = { viewModel.navigateTo(ScreenTab.Consumables) }
-            ),
-            MoreMenuItem(
-                title = "گزارش‌های اکسل (XLSX)",
+                title = "گزارش‌های اکسل",
                 subtitle = "خروجی اکسل راست‌چین و آماده چاپ اموال، تعمیرات، شبکه و انبار",
                 badge = "${DateUtils.formatNumber(totalAssets)} دارایی",
                 icon = Icons.Rounded.Assessment,
@@ -111,6 +91,26 @@ fun MoreMenuScreen(
                 bg = StatusSuccess.copy(alpha = 0.14f),
                 tag = "menu_reports",
                 onClick = { viewModel.navigateTo(ScreenTab.Reports) }
+            ),
+            MoreMenuItem(
+                title = "همگام‌سازی USB با ویندوز",
+                subtitle = "انتقال و ادغام دوطرفه اطلاعات گوشی و رایانه با کابل USB",
+                badge = "کابل USB",
+                icon = Icons.Rounded.Usb,
+                tint = primaryColor,
+                bg = primaryContainer,
+                tag = "menu_usb_sync",
+                onClick = { viewModel.navigateTo(ScreenTab.UsbSync) }
+            ),
+            MoreMenuItem(
+                title = "تعاریف و انتخاب‌های سریع",
+                subtitle = "ویرایش برندها، مدل‌های هر برند، سخت‌افزار و رک‌های شبکه",
+                badge = "${DateUtils.formatNumber(allOptions.size)} مورد",
+                icon = Icons.Rounded.Tune,
+                tint = secondaryColor,
+                bg = secondaryContainer,
+                tag = "menu_presets_manager",
+                onClick = { viewModel.navigateTo(ScreenTab.PresetsManager) }
             ),
             MoreMenuItem(
                 title = "مدیریت شعب",
@@ -143,7 +143,7 @@ fun MoreMenuScreen(
         contentPadding = PaddingValues(horizontal = if (isTablet) 24.dp else 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Active Branch Identity Card (100% live from activeBranch — zero hardcoded text!)
+        // Active Branch Identity Card — clean top-aligned layout matching Dashboard
         item {
             Box(
                 modifier = Modifier
@@ -152,50 +152,70 @@ fun MoreMenuScreen(
                     .background(Brush.linearGradient(themeExtras.headerGradient))
                     .padding(20.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = activeBranch?.orgTitle ?: "سازمان تأمین اجتماعی",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = BrandTealContainer
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = activeBranch?.branchName ?: "شعبه فعال",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = buildList {
-                                activeBranch?.branchCode?.takeIf { it.isNotBlank() }?.let { add("کد: ${DateUtils.toPersianDigits(it)}") }
-                                activeBranch?.province?.takeIf { it.isNotBlank() }?.let { add(it) }
-                                activeBranch?.city?.takeIf { it.isNotBlank() }?.let { add(it) }
-                                activeBranch?.itOfficerName?.takeIf { it.isNotBlank() }?.let { add("مسئول IT: $it") }
-                            }.joinToString(" | "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.85f)
-                        )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = activeBranch?.orgTitle ?: "سازمان تأمین اجتماعی",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = BrandTealContainer
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = activeBranch?.branchName ?: "شعبه فعال",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color.White.copy(alpha = 0.14f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { viewModel.showBranchSwitcherDialog.value = true }
+                                .testTag("more_switch_branch_btn")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SwapHoriz,
+                                    contentDescription = "تغییر شعبه",
+                                    tint = BrandTealContainer,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "تغییر شعبه",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
                     }
 
-                    FilledTonalButton(
-                        onClick = { viewModel.showBranchSwitcherDialog.value = true },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = Color.White.copy(alpha = 0.16f),
-                            contentColor = Color.White
+                    val metaParts = buildList {
+                        activeBranch?.branchCode?.takeIf { it.isNotBlank() }?.let { add("کد شعبه: ${DateUtils.toPersianDigits(it)}") }
+                        activeBranch?.itOfficerName?.takeIf { it.isNotBlank() }?.let { add("مسئول IT: $it") }
+                    }
+                    if (metaParts.isNotEmpty()) {
+                        Text(
+                            text = metaParts.joinToString("  |  "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.88f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
-                    ) {
-                        Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("تعویض شعبه")
                     }
                 }
             }

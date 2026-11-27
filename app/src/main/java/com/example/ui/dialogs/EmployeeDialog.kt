@@ -40,7 +40,7 @@ fun EmployeeDialog(
         val dbRoles = allOptions
             .filter { it.category == BranchPresets.OPT_JOB_ROLE }
             .map { it.optionValue }
-            .distinct()
+            .distinctBy { it.trim().lowercase() }
         if (dbRoles.isNotEmpty()) dbRoles else BranchPresets.commonJobRoles
     }
 
@@ -143,7 +143,7 @@ fun EmployeeDialog(
 
                     item {
                         Text(
-                            text = "سمت سازمانی (قابل ویرایش در بخش واحدها و سمت‌ها):",
+                            text = "سمت سازمانی:",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = BrandNavyPrimary
@@ -207,7 +207,7 @@ fun EmployeeDialog(
                             OutlinedTextField(
                                 value = phoneNumber,
                                 onValueChange = { phoneNumber = DateUtils.toEnglishDigits(it) },
-                                label = { Text("تلفن همراه (اختیاری)") },
+                                label = { Text("تلفن همراه") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
@@ -216,7 +216,7 @@ fun EmployeeDialog(
                             OutlinedTextField(
                                 value = nationalCode,
                                 onValueChange = { nationalCode = DateUtils.toEnglishDigits(it) },
-                                label = { Text("کد ملی (اختیاری)") },
+                                label = { Text("کد ملی") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
@@ -247,7 +247,7 @@ fun EmployeeDialog(
                             if (fullName.isNotBlank()) {
                                 val cleanRole = roleTitle.trim().ifBlank { "کارشناس اداری" }
                                 if (jobRoles.none { it.equals(cleanRole, ignoreCase = true) }) {
-                                    viewModel.addConfigOption(BranchPresets.OPT_JOB_ROLE, "عمومی", cleanRole)
+                                    viewModel.addConfigOption(BranchPresets.OPT_JOB_ROLE, "GENERAL", cleanRole)
                                 }
                                 viewModel.saveEmployee(
                                     initialEmployee.copy(

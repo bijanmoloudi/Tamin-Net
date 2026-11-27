@@ -468,4 +468,42 @@ val Icons.Rounded.FolderCopy: ImageVector
 
 val Icons.Rounded.DownloadForOffline: ImageVector get() = Icons.Rounded.FileDownload
 
+private var _wifi: ImageVector? = null
+val Icons.Rounded.Wifi: ImageVector
+    get() = _wifi ?: buildAppIcon(
+        "Rounded.Wifi",
+        "M1,9l2,2c4.97,-4.97 13.03,-4.97 18,0l2,-2C16.93,2.93 7.08,2.93 1,9z M9,17l3,3l3,-3C13.35,15.34 10.66,15.34 9,17z M5,13l2,2c2.76,-2.76 7.24,-2.76 10,0l2,-2C15.14,9.14 8.87,9.14 5,13z"
+    ).also { _wifi = it }
+
+private var _timeline: ImageVector? = null
+val Icons.Rounded.Timeline: ImageVector
+    get() = _timeline ?: buildAppIcon(
+        "Rounded.Timeline",
+        "M23,8c0,1.1 -0.9,2 -2,2c-0.18,0 -0.35,-0.02 -0.51,-0.07l-3.56,3.55C16.98,13.64 17,13.82 17,14c0,1.1 -0.9,2 -2,2s-2,-0.9 -2,-2c0,-0.18 0.02,-0.36 0.07,-0.52l-2.55,-2.55C10.36,10.98 10.18,11 10,11s-0.36,-0.02 -0.52,-0.07l-4.55,4.56C4.98,15.65 5,15.82 5,16c0,1.1 -0.9,2 -2,2s-2,-0.9 -2,-2s0.9,-2 2,-2c0.18,0 0.35,0.02 0.51,0.07l4.56,-4.55C8.02,9.36 8,9.18 8,9c0,-1.1 0.9,-2 2,-2s2,0.9 2,2c0,0.18 -0.02,0.36 -0.07,0.52l2.55,2.55C14.64,12.02 14.82,12 15,12s0.36,0.02 0.52,0.07l3.55,-3.56C19.02,8.35 19,8.18 19,8c0,-1.1 0.9,-2 2,-2S23,6.9 23,8z"
+    ).also { _timeline = it }
+
+private var _expandLess: ImageVector? = null
+val Icons.Rounded.ExpandLess: ImageVector
+    get() = _expandLess ?: buildAppIcon(
+        "Rounded.ExpandLess",
+        "M12,8l-6,6l1.41,1.41L12,10.83l4.59,4.58L18,14L12,8z"
+    ).also { _expandLess = it }
+
+val Icons.Rounded.ExpandMore: ImageVector get() = Icons.Rounded.KeyboardArrowDown
+
+private var _mouse: ImageVector? = null
+val Icons.Rounded.Mouse: ImageVector
+    get() = _mouse ?: buildAppIcon(
+        "Rounded.Mouse",
+        "M13,1.07V9h7C20,4.92 16.95,1.56 13,1.07z M4,15c0,4.42 3.58,8 8,8s8,-3.58 8,-8v-4H4V15z M11,1.07C7.05,1.56 4,4.92 4,9h7V1.07z"
+    ).also { _mouse = it }
+
+private var _keyboard: ImageVector? = null
+val Icons.Rounded.Keyboard: ImageVector
+    get() = _keyboard ?: buildAppIcon(
+        "Rounded.Keyboard",
+        "M20,5H4C2.9,5 2.01,5.9 2.01,7L2,17c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V7C22,5.9 21.1,5 20,5z M11,8h2v2h-2V8z M11,11h2v2h-2V11z M8,8h2v2H8V8z M8,11h2v2H8V11z M7,13H5v-2h2V13z M7,10H5V8h2V10z M16,17H8v-2h8V17z M16,13h-2v-2h2V13z M16,10h-2V8h2V10z M19,13h-2v-2h2V13z M19,10h-2V8h2V10z"
+    ).also { _keyboard = it }
+
+
 

@@ -132,11 +132,30 @@ fun AssetEditDialog(
         val dbBrands = allOptions
             .filter { it.category == BranchPresets.OPT_BRAND && it.itemGroup == category }
             .map { it.optionValue }
-        if (dbBrands.isNotEmpty()) dbBrands.distinct()
-        else BranchPresets.brandsForCategory(category, subType)
+            .distinctBy { it.trim().lowercase() }
+        val preferredOrder = BranchPresets.brandsForCategory(category, subType)
+        if (category == "تجهیزات شبکه" && subType.isNotBlank()) {
+            // Focus on brands relevant to the selected network subtype (Server, Modem, NAS, VoIP Gateway, KVM, etc.)
+            // plus any custom user-added brands not part of other default subtypes
+            val allDefaultNetBrands = BranchPresets.brandsForCategory("تجهیزات شبکه")
+            val customUserBrands = dbBrands.filter { db ->
+                allDefaultNetBrands.none { it.equals(db, ignoreCase = true) }
+            }
+            (preferredOrder + customUserBrands).distinctBy { it.trim().lowercase() }
+        } else if (dbBrands.isNotEmpty()) {
+            val prioritized = preferredOrder.filter { pref ->
+                dbBrands.any { it.equals(pref, ignoreCase = true) }
+            }
+            val remaining = dbBrands.filter { db ->
+                prioritized.none { it.equals(db, ignoreCase = true) }
+            }
+            prioritized + remaining
+        } else {
+            preferredOrder
+        }
     }
 
-    val suggestedModels = remember(allOptions, category, brand) {
+    val suggestedModels = remember(allOptions, category, brand, subType) {
         if (brand.isBlank()) {
             emptyList()
         } else {
@@ -147,8 +166,23 @@ fun AssetEditDialog(
                         it.itemGroup.equals(groupKey, ignoreCase = true)
                 }
                 .map { it.optionValue }
-            if (dbModels.isNotEmpty()) dbModels.distinct()
-            else BranchPresets.modelsForBrand(category, brand)
+                .distinctBy { it.trim().lowercase() }
+            if (category == "تجهیزات شبکه" && subType.isNotBlank()) {
+                val subSpecific = BranchPresets.modelsForBrand(category, brand, subType)
+                val allDefaultForBrand = BranchPresets.modelsForBrand(category, brand, "")
+                val customUserModels = dbModels.filter { db ->
+                    allDefaultForBrand.none { it.equals(db, ignoreCase = true) }
+                }
+                if (subSpecific.isNotEmpty()) {
+                    (subSpecific + customUserModels).distinctBy { it.trim().lowercase() }
+                } else {
+                    dbModels.ifEmpty { allDefaultForBrand }
+                }
+            } else if (dbModels.isNotEmpty()) {
+                dbModels
+            } else {
+                BranchPresets.modelsForBrand(category, brand, subType)
+            }
         }
     }
 
@@ -160,7 +194,8 @@ fun AssetEditDialog(
         val dbList = allOptions
             .filter { it.category == BranchPresets.OPT_HARDWARE && it.itemGroup == group }
             .map { it.optionValue }
-        return if (dbList.isNotEmpty()) dbList.distinct() else fallback
+            .distinctBy { it.trim().lowercase() }
+        return if (dbList.isNotEmpty()) dbList else fallback
     }
 
     val cpuTypeOptions = remember(allOptions) { hwOptions(BranchPresets.HW_CPU_TYPE, BranchPresets.cpuTypes) }

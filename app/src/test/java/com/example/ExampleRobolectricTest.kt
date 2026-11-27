@@ -834,7 +834,7 @@ class ExampleRobolectricTest {
             )
         )
 
-        // Round-trip through Schema v6 JSON serializer/deserializer first
+        // Round-trip through Schema v7 JSON serializer/deserializer first
         val json = BranchBackupHelper.toSyncPackageJson(
             branches = listOf(incomingBranchPayload),
             configOptions = listOf(
@@ -843,7 +843,7 @@ class ExampleRobolectricTest {
             deviceName = "IT-Office-PC",
             platform = "windows"
         )
-        assertTrue(json.contains("\"schemaVersion\": 6") || json.contains("\"schemaVersion\":6"))
+        assertTrue(json.contains("\"schemaVersion\": 7") || json.contains("\"schemaVersion\":7"))
         val parsed = BranchBackupHelper.fromSyncPackageJson(json)
         assertEquals("windows", parsed.platform)
         assertEquals("IT-Office-PC", parsed.deviceName)
@@ -997,5 +997,186 @@ class ExampleRobolectricTest {
         assertTrue(repository.getConsumableIssuesByBranch(branchId).first().isEmpty())
         val restoredConsumable = repository.getConsumablesByBranch(branchId).first().first { it.id == consumableId }
         assertEquals(5, restoredConsumable.quantity)
+    }
+
+    @Test
+    fun `v1_1 presets verify Yazd default, exact printer and monitor presets, units, job roles, and no POS`() {
+        assertEquals("یزد", BranchPresets.DEFAULT_PROVINCE)
+        assertEquals("یزد", BranchEntity(branchCode = "6810", branchName = "اردکان").province)
+
+        // No POS category
+        assertFalse(BranchPresets.assetCategories.contains("پوز / نوبت‌دهی"))
+
+        // Printer brands first 3: HP, G&B, Gplus
+        val printerBrands = BranchPresets.brandsForCategory("چاپگر")
+        assertEquals(listOf("HP", "G&B", "Gplus"), printerBrands.take(3))
+        val hpModels = BranchPresets.modelsForBrand("چاپگر", "HP")
+        assertTrue(hpModels.contains("LaserJet P2014"))
+        assertTrue(hpModels.contains("LaserJet P2015dn"))
+        assertTrue(hpModels.contains("LaserJet P2035"))
+        assertTrue(hpModels.contains("LaserJet P2055dn"))
+        assertTrue(hpModels.contains("LaserJet Pro 400 M401dn"))
+        assertTrue(hpModels.contains("LaserJet Pro M501dn"))
+        assertTrue(BranchPresets.modelsForBrand("چاپگر", "G&B").contains("1402DN"))
+        assertTrue(BranchPresets.modelsForBrand("چاپگر", "Gplus").contains("GP-G123DN"))
+
+        // Monitor brands first 4 & sizes 19..24 (no 27")
+        val monitorBrands = BranchPresets.brandsForCategory("مانیتور")
+        assertEquals(listOf("Samsung", "LG", "MSI", "Master Tech"), monitorBrands.take(4))
+        assertEquals(listOf("19\"", "20\"", "22\"", "24\""), BranchPresets.monitorSizes)
+        assertFalse(BranchPresets.monitorSizes.any { it.contains("27") })
+
+        // Standard units renamed cleanly
+        val locNames = BranchPresets.standardBranchLocations(1L).map { it.name }
+        assertTrue(locNames.contains("مستمری‌ها"))
+        assertTrue(locNames.contains("اجرائیات"))
+        assertFalse(locNames.contains("امور فنی مستمری‌ها"))
+        assertFalse(locNames.contains("اجرائیات و مطالبات"))
+
+        // Exact 18 organizational job roles
+        assertEquals(18, BranchPresets.commonJobRoles.size)
+        assertTrue(BranchPresets.commonJobRoles.contains("رئیس شعبه"))
+        assertTrue(BranchPresets.commonJobRoles.contains("معاون شعبه"))
+        assertTrue(BranchPresets.commonJobRoles.contains("مسئول مطالبات"))
+        assertTrue(BranchPresets.commonJobRoles.contains("مسئول تعهدات بیمه‌ای"))
+
+        // Consumables default strictly Mouse, Keyboard, Cartridge
+        assertEquals(listOf("ماوس", "کیبورد", "کارتریج"), BranchPresets.consumableCategories)
+    }
+
+    @Test
+    fun `config_options unique index prevents duplicate racks, units, or categories`() = runBlocking {
+        val dup1 = ConfigOptionEntity(category = BranchPresets.OPT_RACK, itemGroup = "GENERAL", optionValue = "رک سوئیچ‌ها")
+        val dup2 = ConfigOptionEntity(category = BranchPresets.OPT_RACK, itemGroup = "GENERAL", optionValue = "رک سوئیچ‌ها")
+        db.configOptionDao().insertOptions(listOf(dup1, dup2))
+        db.configOptionDao().insertOption(dup1)
+
+        val racks = db.configOptionDao().getAllOptionsOnce().filter { it.category == BranchPresets.OPT_RACK }
+        assertEquals(1, racks.count { it.optionValue == "رک سوئیچ‌ها" })
+    }
+
+    @Test
+    fun `serial-tracked consumable lifecycle tracks warehouse to colleague transfer and return timeline`() = runBlocking {
+        val branchId = repository.createBranch(
+            BranchEntity(branchCode = "6810", branchName = "شعبه اردکان")
+        )
+        val emp1 = repository.saveEmployee(
+            EmployeeEntity(branchId = branchId, fullName = "علی رضایی", personnelNumber = "1101", defaultLocation = "مستمری‌ها")
+        )
+        val emp2 = repository.saveEmployee(
+            EmployeeEntity(branchId = branchId, fullName = "مریم کریمی", personnelNumber = "1102", defaultLocation = "اجرائیات")
+        )
+
+        val consId = repository.saveConsumable(
+            ConsumableEntity(
+                branchId = branchId,
+                name = "کارتریج HP 05A",
+                category = "کارتریج",
+                model = "HP 05A",
+                serialNumber = "CRG-05A-9901",
+                compatibleModel = "HP LaserJet P2035 | HP LaserJet P2055dn",
+                status = "موجود در انبار",
+                quantity = 1,
+                unit = "کارتریج"
+            )
+        )
+
+        // 1. Issue from Warehouse -> Ali Rezaei
+        val initialItem = repository.getConsumablesByBranch(branchId).first().first { it.id == consId }
+        repository.issueConsumable(
+            consumable = initialItem,
+            issue = ConsumableIssueEntity(
+                branchId = branchId,
+                consumableId = consId,
+                consumableName = initialItem.name,
+                category = initialItem.category,
+                serialNumber = initialItem.serialNumber,
+                employeeId = emp1,
+                employeeName = "علی رضایی",
+                locationName = "مستمری‌ها",
+                issuedAt = 1760000001000L
+            )
+        )
+        val withEmp1 = repository.getConsumablesByBranch(branchId).first().first { it.id == consId }
+        assertEquals("تحویل به همکار", withEmp1.status)
+        assertEquals("علی رضایی", withEmp1.currentEmployeeName)
+
+        // 2. Transfer from Ali Rezaei -> Maryam Karimi
+        repository.issueConsumable(
+            consumable = withEmp1,
+            issue = ConsumableIssueEntity(
+                branchId = branchId,
+                consumableId = consId,
+                consumableName = withEmp1.name,
+                category = withEmp1.category,
+                serialNumber = withEmp1.serialNumber,
+                employeeId = emp2,
+                employeeName = "مریم کریمی",
+                locationName = "اجرائیات",
+                issuedAt = 1760000002000L
+            )
+        )
+        val withEmp2 = repository.getConsumablesByBranch(branchId).first().first { it.id == consId }
+        assertEquals("مریم کریمی", withEmp2.currentEmployeeName)
+
+        // 3. Return from Maryam Karimi -> Warehouse
+        repository.returnConsumableToWarehouse(withEmp2, "تخلیه تونر و عودت")
+        val backInWarehouse = repository.getConsumablesByBranch(branchId).first().first { it.id == consId }
+        assertEquals("موجود در انبار", backInWarehouse.status)
+        assertEquals("", backInWarehouse.currentEmployeeName)
+
+        // 4. Verify complete 3-step chronological timeline for serial CRG-05A-9901
+        val timeline = db.consumableIssueDao().getIssuesBySerial(branchId, "CRG-05A-9901").first()
+        assertEquals(3, timeline.size)
+        assertEquals("تحویل به همکار", timeline[0].actionType)
+        assertEquals("انبار IT", timeline[0].fromEmployeeName)
+        assertEquals("علی رضایی", timeline[0].employeeName)
+        assertEquals("جابجایی بین همکاران", timeline[1].actionType)
+        assertEquals("علی رضایی", timeline[1].fromEmployeeName)
+        assertEquals("مریم کریمی", timeline[1].employeeName)
+        assertEquals("عودت به انبار", timeline[2].actionType)
+        assertEquals("مریم کریمی", timeline[2].fromEmployeeName)
+
+        // 5. Verify Schema v7 JSON backup round-trip preserves serial timeline fields
+        val snapshot = repository.getBranchSnapshot(branchId)!!
+        val json = BranchBackupHelper.toJsonString(snapshot)
+        assertTrue(json.contains("CRG-05A-9901"))
+        assertTrue(json.contains("HP LaserJet P2035 | HP LaserJet P2055dn"))
+        val restoredBranchId = repository.importBranchSnapshot(BranchBackupHelper.fromJsonString(json))
+        val restoredCons = repository.getConsumablesByBranch(restoredBranchId).first()
+        assertEquals(1, restoredCons.size)
+        assertEquals("CRG-05A-9901", restoredCons.first().serialNumber)
+        assertEquals(3, repository.getConsumableIssuesByBranch(restoredBranchId).first().size)
+    }
+
+    @Test
+    fun `network equipment includes Server, Modem, NAS, VoIP Gateway, KVM Switch with brands and models and excludes AP and Fiber`() {
+        val netSubTypes = BranchPresets.subTypesForCategory("تجهیزات شبکه")
+        assertTrue(netSubTypes.containsAll(listOf("سرور", "مودم", "ذخیره‌ساز NAS", "ویپ Gateway", "KVM سوییچ")))
+        assertFalse(netSubTypes.contains("اکسس‌پوینت"))
+        assertFalse(netSubTypes.contains("مبدل فیبر"))
+
+        // Server brands & models
+        assertTrue(BranchPresets.brandsForCategory("تجهیزات شبکه", "سرور").containsAll(listOf("HPE", "Dell", "Lenovo")))
+        assertTrue(BranchPresets.modelsForBrand("تجهیزات شبکه", "HPE", "سرور").contains("ProLiant DL380 Gen10"))
+
+        // Modem brands & subtype-scoped models
+        assertTrue(BranchPresets.brandsForCategory("تجهیزات شبکه", "مودم").containsAll(listOf("D-Link", "TP-Link", "Huawei")))
+        val dlinkModems = BranchPresets.modelsForBrand("تجهیزات شبکه", "D-Link", "مودم")
+        assertTrue(dlinkModems.contains("DSL-2740U"))
+        assertFalse(dlinkModems.contains("DGS-1210-28"))
+
+        // NAS brands & models
+        assertTrue(BranchPresets.brandsForCategory("تجهیزات شبکه", "ذخیره‌ساز NAS").containsAll(listOf("QNAP", "Synology")))
+        assertTrue(BranchPresets.modelsForBrand("تجهیزات شبکه", "QNAP", "ذخیره‌ساز NAS").contains("TS-464"))
+
+        // VoIP Gateway brands & models
+        assertTrue(BranchPresets.brandsForCategory("تجهیزات شبکه", "ویپ Gateway").containsAll(listOf("Grandstream", "NewRock", "Dinstar", "Yeastar")))
+        assertTrue(BranchPresets.modelsForBrand("تجهیزات شبکه", "Grandstream", "ویپ Gateway").contains("GXW4104 4-FXO"))
+
+        // KVM Switch brands & subtype-scoped models
+        assertTrue(BranchPresets.brandsForCategory("تجهیزات شبکه", "KVM سوییچ").containsAll(listOf("ATEN", "D-Link")))
+        assertTrue(BranchPresets.modelsForBrand("تجهیزات شبکه", "ATEN", "KVM سوییچ").contains("CS1308 8-Port"))
+        assertTrue(BranchPresets.modelsForBrand("تجهیزات شبکه", "D-Link", "KVM سوییچ").contains("KVM-440 8-Port"))
     }
 }

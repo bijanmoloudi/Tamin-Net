@@ -36,7 +36,7 @@ sealed class ScreenTab(val route: String, val title: String) {
     // Sub-screens under MoreMenu
     data object Employees : ScreenTab("employees", "پرسنل")
     data object Locations : ScreenTab("locations", "واحدها و اتاق‌ها")
-    data object Consumables : ScreenTab("consumables", "قطعات مصرفی")
+    data object Consumables : ScreenTab("consumables", "انبارداری قطعات مصرفی")
     data object Reports : ScreenTab("reports", "گزارش‌ها")
     data object PresetsManager : ScreenTab("presets_manager", "تعاریف و انتخاب‌های سریع")
     data object UsbSync : ScreenTab("usb_sync", "همگام‌سازی USB ویندوز")
@@ -172,7 +172,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 branch = BranchEntity(
                     branchCode = branchCode.trim(),
                     branchName = branchName.trim(),
-                    province = province.trim(),
+                    province = province.trim().ifBlank { BranchPresets.DEFAULT_PROVINCE },
                     city = city.trim(),
                     itOfficerName = itOfficerName.trim(),
                     subnetPrefix = subnetPrefix.trim().ifBlank { "172.31." }
@@ -545,12 +545,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         assetCode: String,
         assetTitle: String,
         issuedAt: Long = System.currentTimeMillis(),
-        notes: String = ""
+        notes: String = "",
+        actionType: String = ""
     ) {
         val branchId = activeBranch.value?.id ?: return
         viewModelScope.launch {
             val cleanEmp = employeeName.trim()
-            val qty = quantity.coerceAtLeast(1)
+            val qty = if (consumable.serialNumber.isNotBlank()) 1 else quantity.coerceAtLeast(1)
             repository.issueConsumable(
                 consumable = consumable.copy(branchId = branchId),
                 issue = ConsumableIssueEntity(
@@ -567,10 +568,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     assetCode = assetCode.trim(),
                     assetTitle = assetTitle.trim(),
                     issuedAt = issuedAt,
-                    notes = notes.trim()
+                    notes = notes.trim(),
+                    serialNumber = consumable.serialNumber,
+                    actionType = actionType
                 )
             )
-            showToast("تحویل ${qty} ${consumable.unit} «${consumable.name}» به «$cleanEmp» ثبت شد.")
+            val actionLabel = if (consumable.currentEmployeeName.isNotBlank()) "جابجایی" else "تحویل"
+            showToast("$actionLabel «${consumable.name}» به «$cleanEmp» ثبت شد.")
+        }
+    }
+
+    fun returnConsumableToWarehouse(consumable: ConsumableEntity, notes: String = "") {
+        viewModelScope.launch {
+            repository.returnConsumableToWarehouse(consumable, notes)
+            showToast("«${consumable.name}» به انبار فناوری اطلاعات عودت داده شد.")
         }
     }
 
@@ -578,7 +589,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.deleteConsumableIssue(issue, restoreStock = restoreStock)
             val msg = if (restoreStock) {
-                "سابقه تحویل حذف و ${issue.quantity} ${issue.unit} به موجودی انبار برگشت."
+                "سابقه تحویل حذف و وضعیت کالا به موجود در انبار بازگردانده شد."
             } else {
                 "سابقه تحویل از تاریخچه حذف شد."
             }

@@ -97,7 +97,7 @@ fun ReportsAndExcelScreen(
                             color = Color.White
                         )
                         Text(
-                            text = "کلیه خروجی‌ها با فرمت استاندارد اکسل (XLSX)، چیدمان راست‌به‌چپ، فونت فارسی و تنظیمات کامل چاپ A4 تولید می‌شوند.",
+                            text = "کلیه خروجی‌ها با فرمت استاندارد اکسل XLSX، چیدمان راست‌به‌چپ، فونت فارسی و تنظیمات کامل چاپ A4 تولید می‌شوند.",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.White.copy(alpha = 0.85f)
                         )
@@ -120,7 +120,7 @@ fun ReportsAndExcelScreen(
             val cards = listOf(
                 ReportActionSpec(
                     title = "فهرست کامل اموال و تجهیزات",
-                    subtitle = "${DateUtils.formatNumber(allAssets.size)} تجهیز ثبت‌شده در این شعبه (شامل IP، نود، مشخصات فنی و تحویل‌گیرنده)",
+                    subtitle = "${DateUtils.formatNumber(allAssets.size)} تجهیز ثبت‌شده در این شعبه شامل IP، نود، مشخصات فنی و تحویل‌گیرنده",
                     icon = Icons.Rounded.Devices,
                     accent = BrandNavyPrimary,
                     tag = "report_all_assets",
@@ -143,16 +143,16 @@ fun ReportsAndExcelScreen(
                     onClick = { viewModel.exportNetworkMap() }
                 ),
                 ReportActionSpec(
-                    title = "موجودی انبار قطعات مصرفی و تونر",
-                    subtitle = "${DateUtils.formatNumber(allConsumables.size)} قلم مصرفی با وضعیت کسری، نقطه سفارش و آخرین تحویل",
+                    title = "انبارداری قطعات مصرفی و سریال‌ها",
+                    subtitle = "${DateUtils.formatNumber(allConsumables.size)} قلم سریال‌دار شامل برند، مدل، نوع اتصال، وضعیت و تحویل‌گیرنده فعلی",
                     icon = Icons.Rounded.Inventory,
                     accent = AccentPurple,
                     tag = "report_consumables",
                     onClick = { viewModel.exportConsumablesReport() }
                 ),
                 ReportActionSpec(
-                    title = "سوابق تحویل اقلام مصرفی به پرسنل",
-                    subtitle = "${DateUtils.formatNumber(allConsumableIssues.size)} نوبت تحویل کارتریج، ماوس، کیبورد و قطعات با تاریخ و دستگاه مرتبط",
+                    title = "سوابق تحویل و جابجایی قطعات مصرفی",
+                    subtitle = "${DateUtils.formatNumber(allConsumableIssues.size)} نوبت تحویل و جابجایی کارتریج، ماوس، کیبورد و قطعات با تاریخ و سریال",
                     icon = Icons.Rounded.HowToReg,
                     accent = StatusSuccess,
                     tag = "report_consumable_issues",
@@ -310,7 +310,7 @@ fun ReportsAndExcelScreen(
         // JSON Backup & Restore Section (Transfer between devices / archiving)
         item {
             Text(
-                text = "پشتیبان‌گیری و انتقال کامل اطلاعات شعبه (JSON)",
+                text = "پشتیبان‌گیری و انتقال کامل اطلاعات شعبه",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground

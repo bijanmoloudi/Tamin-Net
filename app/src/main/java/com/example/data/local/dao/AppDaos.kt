@@ -261,7 +261,7 @@ interface NetworkNodeDao {
 
 @Dao
 interface ConsumableDao {
-    @Query("SELECT * FROM consumables WHERE branchId = :branchId ORDER BY (quantity <= minThreshold) DESC, name ASC")
+    @Query("SELECT * FROM consumables WHERE branchId = :branchId ORDER BY (status = 'موجود در انبار') DESC, updatedAt DESC, name ASC")
     fun getConsumablesByBranch(branchId: Long): Flow<List<ConsumableEntity>>
 
     @Query("SELECT * FROM consumables WHERE branchId = :branchId ORDER BY name ASC")
@@ -270,7 +270,10 @@ interface ConsumableDao {
     @Query("SELECT * FROM consumables WHERE id = :id LIMIT 1")
     suspend fun getConsumableById(id: Long): ConsumableEntity?
 
-    @Query("SELECT * FROM consumables WHERE branchId = :branchId AND quantity <= minThreshold ORDER BY quantity ASC")
+    @Query("SELECT * FROM consumables WHERE branchId = :branchId AND serialNumber = :serialNumber LIMIT 1")
+    suspend fun getConsumableBySerial(branchId: Long, serialNumber: String): ConsumableEntity?
+
+    @Query("SELECT * FROM consumables WHERE branchId = :branchId AND serialNumber = '' AND quantity <= minThreshold ORDER BY quantity ASC")
     fun getLowStockConsumables(branchId: Long): Flow<List<ConsumableEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -297,6 +300,9 @@ interface ConsumableIssueDao {
     @Query("SELECT * FROM consumable_issues WHERE branchId = :branchId AND consumableId = :consumableId ORDER BY issuedAt DESC, id DESC")
     fun getIssuesForConsumable(branchId: Long, consumableId: Long): Flow<List<ConsumableIssueEntity>>
 
+    @Query("SELECT * FROM consumable_issues WHERE branchId = :branchId AND serialNumber = :serialNumber ORDER BY issuedAt ASC, id ASC")
+    fun getIssuesBySerial(branchId: Long, serialNumber: String): Flow<List<ConsumableIssueEntity>>
+
     @Query("SELECT * FROM consumable_issues WHERE branchId = :branchId AND employeeId = :employeeId ORDER BY issuedAt DESC, id DESC")
     fun getIssuesForEmployee(branchId: Long, employeeId: Long): Flow<List<ConsumableIssueEntity>>
 
@@ -315,7 +321,7 @@ interface ConsumableIssueDao {
 
 @Dao
 interface ConfigOptionDao {
-    @Query("SELECT * FROM config_options WHERE category = :category AND (itemGroup = :group OR itemGroup = 'GENERAL')")
+    @Query("SELECT * FROM config_options WHERE category = :category AND (itemGroup = :group OR itemGroup = 'GENERAL') ORDER BY id ASC")
     fun getOptions(category: String, group: String): Flow<List<ConfigOptionEntity>>
 
     @Query("SELECT * FROM config_options ORDER BY id ASC")
@@ -338,6 +344,9 @@ interface ConfigOptionDao {
 
     @Delete
     suspend fun deleteOption(option: ConfigOptionEntity)
+
+    @Query("DELETE FROM config_options WHERE id NOT IN (SELECT MIN(id) FROM config_options GROUP BY category, itemGroup, optionValue)")
+    suspend fun deleteDuplicateOptions()
 
     @Query("DELETE FROM config_options WHERE category = :category")
     suspend fun deleteOptionsByCategory(category: String)

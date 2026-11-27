@@ -89,7 +89,7 @@ fun LocationDialog(
                     }
 
                     item {
-                        Text("طبقه (پیش‌فرض همکف):", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        Text("طبقه:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                         Spacer(modifier = Modifier.height(6.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(BranchPresets.commonFloors) { fl ->
@@ -128,7 +128,7 @@ fun LocationDialog(
                         OutlinedTextField(
                             value = roomCode,
                             onValueChange = { roomCode = DateUtils.toEnglishDigits(it) },
-                            label = { Text("شماره اتاق (اختیاری)") },
+                            label = { Text("شماره اتاق") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp)
@@ -142,7 +142,7 @@ fun LocationDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("کاربری انبار (انبار IT یا راکد)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text("کاربری انبار", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                 Text(
                                     "تجهیزات مستقر در انبار به عنوان موجودی آماده تحویل محاسبه می‌شوند.",
                                     style = MaterialTheme.typography.bodySmall,

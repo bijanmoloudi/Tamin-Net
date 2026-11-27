@@ -4,15 +4,12 @@ import com.example.data.local.entities.LocationEntity
 
 /**
  * Standard, domain-authentic presets for Iranian Social Security Organization (سازمان تأمین اجتماعی) branches.
- * - All brand and model names strictly in English (#9).
- * - Brand-specific real-world default models (#10).
- * - Celeron + full PC Case hardware presets (motherboard, caseName) (#14, #15).
- * - Standard branch locations: all default to "همکف", no reception, clean unit names (#19).
- * - User-configurable network rack defaults (#23).
  */
 object BranchPresets {
 
-    // ConfigOptionEntity category keys for unified presets management (#2)
+    const val DEFAULT_PROVINCE = "یزد"
+
+    // ConfigOptionEntity category keys for unified presets management
     const val OPT_BRAND = "BRAND"
     const val OPT_MODEL = "MODEL"
     const val OPT_HARDWARE = "HARDWARE"
@@ -34,15 +31,6 @@ object BranchPresets {
     const val HW_MONITOR_SIZE = "MONITOR_SIZE"
     const val HW_UPS_RATING = "UPS_RATING"
 
-    val provinces = listOf(
-        "تهران", "البرز", "اصفهان", "خراسان رضوی", "فارس", "آذربایجان شرقی",
-        "خوزستان", "مازندران", "گیلان", "قم", "کرمان", "آذربایجان غربی",
-        "یزد", "قزوین", "مرکزی", "همدان", "کرمانشاه", "گلستان", "اردبیل",
-        "زنجان", "لرستان", "بوشهر", "هرمزگان", "سمنان", "سیستان و بلوچستان",
-        "کردستان", "چهارمحال و بختیاری", "خراسان شمالی", "خراسان جنوبی",
-        "کهگیلویه و بویراحمد", "ایلام"
-    )
-
     val commonSubnets = listOf("172.31.", "172.16.", "10.10.", "192.168.1.")
 
     val assetCategories = listOf(
@@ -54,7 +42,6 @@ object BranchPresets {
         "UPS",
         "تجهیزات شبکه",
         "تبلت و لپ‌تاپ",
-        "پوز / نوبت‌دهی",
         "سایر"
     )
 
@@ -72,40 +59,36 @@ object BranchPresets {
 
     val commonBuildings = listOf("ساختمان مرکزی", "ساختمان الحاقی", "ساختمان بایگانی", "واحد کارگزاری")
 
-    // Default network racks (#23) — also seeded into ConfigOptionEntity for full user editing!
+    // Default network racks — strictly deduplicated
     val commonRacks = listOf(
         "رک سوئیچ‌ها",
         "رک شعبه اصلی",
         "رک شعبه ادغامی"
     )
 
-    // Organizational job roles (#1, #19) — seeded into ConfigOptionEntity for full editing in Locations & Settings!
+    // Organizational job roles — editable in Locations & Roles screen
     val commonJobRoles = listOf(
         "رئیس شعبه",
         "معاون شعبه",
-        "معاون بیمه‌ای",
-        "معاون منابع و پشتیبانی",
         "مسئول فناوری اطلاعات",
         "کارشناس فناوری اطلاعات",
-        "رئیس اداره نام‌نویسی و حساب‌های انفرادی",
-        "کارشناس نام‌نویسی",
-        "رئیس اداره وصول حق بیمه",
-        "کارشناس وصول حق بیمه",
-        "کارشناس بازرسی کارگاه‌ها",
-        "رئیس اداره امور فنی بیمه‌شدگان",
-        "کارشناس امور فنی بیمه‌شدگان",
-        "رئیس اداره مستمری‌ها",
-        "کارشناس مستمری‌ها",
-        "رئیس اداره مطالبات و اجرائیات",
+        "مسئول اداری",
+        "کارشناس اداری",
+        "مسئول مالی",
+        "کارشناس مالی",
+        "مسئول اجرائیات",
         "کارشناس اجرائیات",
-        "مسئول دبیرخانه و بایگانی",
-        "کارشناس اداری و منابع انسانی",
-        "کارشناس مالی و حسابداری",
-        "کارشناس حقوقی",
-        "متصدی حراست و انتظامات"
+        "مسئول وصول حق بیمه",
+        "کارشناس وصول حق بیمه",
+        "مسئول نام‌نویسی",
+        "کارشناس نام‌نویسی",
+        "مسئول بازرسی",
+        "کارشناس بازرسی",
+        "مسئول مطالبات",
+        "مسئول تعهدات بیمه‌ای"
     )
 
-    // Hardware specs (#14, #15) — Celeron included + Motherboards + Case Names
+    // Hardware specs
     val cpuTypes = listOf("Celeron", "Pentium", "Core i3", "Core i5", "Core i7", "Core i9", "Ryzen 3", "Ryzen 5", "Ryzen 7", "Xeon")
     val cpuSeriesList = listOf("Gen 4", "Gen 6", "Gen 7", "Gen 8", "Gen 9", "Gen 10", "Gen 11", "Gen 12", "Gen 13", "Gen 14")
     val ramSizes = listOf("4 GB", "8 GB", "16 GB", "32 GB", "64 GB")
@@ -119,42 +102,26 @@ object BranchPresets {
         "Green Ava", "Green Oraman", "Green Pars Evo", "Green Aria", "Green Wee",
         "Green Hiwa", "Master Tech T300", "TSCO TC 4480", "Viera", "Next", "Perfect", "Generic ATX"
     )
-    val monitorSizes = listOf("19\"", "20\"", "22\"", "24\"", "27\"")
+    val monitorSizes = listOf("19\"", "20\"", "22\"", "24\"")
     val upsRatings = listOf("650VA", "1000VA", "1500VA", "2000VA", "3000VA", "6KVA", "10KVA")
 
-    val repairTypes = listOf("سخت‌افزاری", "نرم‌افزاری", "شبکه", "سرویس دوره‌ای (PM)", "تعویض قطعه / کارتریج")
+    val repairTypes = listOf("سخت‌افزاری", "نرم‌افزاری", "شبکه", "سرویس دوره‌ای", "تعویض قطعه / کارتریج")
     val repairPriorities = listOf("عادی", "فوری", "حیاتی")
     val repairVendors = listOf("واحد IT شعبه", "واحد IT اداره کل استان", "پیمانکار سخت‌افزار طرف قرارداد", "شرکت خدمات ماشین‌های اداری", "سایر")
     val transferReasons = listOf("تخصیص به همکار", "جابجایی بین واحدها", "عودت به انبار IT", "جایگزینی تجهیز معیوب", "ارسال جهت اسقاط")
-    val consumableCategories = listOf("کارتریج و تونر", "قطعات سخت‌افزاری", "تجهیزات جانبی", "کابل و شبکه", "باتری و برق")
-    val consumableUnits = listOf("عدد", "بسته", "حلقه", "ست", "کارتریج")
 
-    data class QuickConsumableTemplate(
-        val name: String,
-        val category: String,
-        val compatibleModel: String,
-        val minThreshold: Int,
-        val unit: String
+    // Serial-tracked consumables defaults
+    val consumableCategories = listOf("ماوس", "کیبورد", "کارتریج")
+    val consumableUnits = listOf("عدد", "بسته", "کارتریج")
+    val peripheralBrands = listOf(
+        "Logitech", "Rapoo", "TSCO", "Farassoo", "Green", "A4Tech",
+        "Genius", "HP", "Lenovo", "Microsoft", "Master Tech", "Other"
     )
-
-    val quickConsumableTemplates = listOf(
-        QuickConsumableTemplate("کارتریج HP 26A / 59A", "کارتریج و تونر", "HP LaserJet M402 / M404", 3, "کارتریج"),
-        QuickConsumableTemplate("کارتریج HP 05A / 85A", "کارتریج و تونر", "HP P2035 / P1102 / Canon 6030", 3, "کارتریج"),
-        QuickConsumableTemplate("کارتریج Canon 725 / 057", "کارتریج و تونر", "Canon LBP6030 / LBP223", 2, "کارتریج"),
-        QuickConsumableTemplate("ماوس سیمی USB", "تجهیزات جانبی", "PC / Desktop", 5, "عدد"),
-        QuickConsumableTemplate("کیبورد فارسی سیمی USB", "تجهیزات جانبی", "PC / Desktop", 4, "عدد"),
-        QuickConsumableTemplate("ست کیبورد و ماوس", "تجهیزات جانبی", "USB", 3, "ست"),
-        QuickConsumableTemplate("کابل برق پاور / مانیتور", "کابل و شبکه", "PC / Monitor / Printer", 5, "عدد"),
-        QuickConsumableTemplate("کابل USB پرینتر", "کابل و شبکه", "HP / Canon / Scanner", 4, "عدد"),
-        QuickConsumableTemplate("پچ‌کورد شبکه ۲ متری Cat6", "کابل و شبکه", "Patch Panel / Wall Jack", 10, "عدد"),
-        QuickConsumableTemplate("سوکت شبکه RJ45", "کابل و شبکه", "Cat6", 1, "بسته"),
-        QuickConsumableTemplate("رم DDR4 8GB", "قطعات سخت‌افزاری", "PC / Desktop", 2, "عدد"),
-        QuickConsumableTemplate("هارد SSD 256GB", "قطعات سخت‌افزاری", "SATA / NVMe", 2, "عدد"),
-        QuickConsumableTemplate("باتری UPS 12V 9Ah", "باتری و برق", "Faratel / APC / Pernik", 4, "عدد")
-    )
+    val connectionTypes = listOf("باسیم", "بی‌سیم")
+    val consumableStatuses = listOf("موجود در انبار", "تحویل به همکار", "مصرف‌شده / اسقاط")
 
     /**
-     * All brands strictly in English (#9).
+     * All brands strictly in English, ordered by operational priority.
      */
     fun brandsForCategory(category: String, subType: String = ""): List<String> = when (category) {
         "کامپیوتر" -> when (subType) {
@@ -162,19 +129,34 @@ object BranchPresets {
             "آل‌این‌وان" -> listOf("Master Tech", "Univo", "HP", "Lenovo", "Asus", "MSI", "Dell", "Other")
             else -> listOf("HP", "Lenovo", "Dell", "Asus", "MSI", "Master Tech", "ThinAva", "SimAva", "Univo", "Green", "Other")
         }
-        "مانیتور" -> listOf("Samsung", "LG", "MSI", "Asus", "HP", "Dell", "BenQ", "AOC", "Gplus", "Master Tech", "Univo", "X.Vision", "Other")
-        "چاپگر" -> listOf("HP", "Canon", "Brother", "Epson", "Bixolon", "Samsung", "Kyocera", "Lexmark", "Gplus", "ThinAva", "Other")
+        "مانیتور" -> listOf("Samsung", "LG", "MSI", "Master Tech", "Asus", "HP", "Dell", "BenQ", "AOC", "Gplus", "Univo", "X.Vision", "Other")
+        "چاپگر" -> listOf("HP", "G&B", "Gplus", "Canon", "Brother", "Epson", "Samsung", "Kyocera", "Lexmark", "ThinAva", "Other")
         "اسکنر" -> listOf("Kodak", "Avision", "Fujitsu", "Canon", "Epson", "HP", "Plustek", "Other")
         "تلفن VoIP" -> listOf("Yealink", "Fanvil", "Cisco", "Grandstream", "Avaya", "Panasonic", "Other")
         "UPS" -> listOf("Faratel", "APC", "Pernik", "Hazhir Sanat", "Alef-Ba", "Master", "Other")
-        "تجهیزات شبکه" -> listOf("Cisco", "MikroTik", "D-Link", "TP-Link", "HP Aruba", "Ubiquiti", "Nexans", "Other")
+        "تجهیزات شبکه" -> when (subType) {
+            "سوئیچ" -> listOf("Cisco", "HP Aruba", "MikroTik", "D-Link", "TP-Link", "Ubiquiti", "Other")
+            "روتر" -> listOf("MikroTik", "Cisco", "Ubiquiti", "TP-Link", "D-Link", "Other")
+            "سرور" -> listOf("HPE", "Dell", "Lenovo", "Supermicro", "Other")
+            "مودم" -> listOf("D-Link", "TP-Link", "Huawei", "UTel", "Cisco", "Zyxel", "Other")
+            "ذخیره‌ساز NAS" -> listOf("QNAP", "Synology", "WD", "Asustor", "Other")
+            "ویپ Gateway" -> listOf("Grandstream", "NewRock", "Dinstar", "Yeastar", "Cisco", "Sangoma", "Other")
+            "KVM سوییچ" -> listOf("ATEN", "D-Link", "TP-Link", "TRENDnet", "UGREEN", "Other")
+            "رک" -> listOf("HPix", "Kaveh", "Nexans", "Other")
+            else -> listOf(
+                "Cisco", "MikroTik", "HP Aruba", "HPE", "Dell", "Lenovo", "Supermicro",
+                "D-Link", "TP-Link", "Huawei", "UTel", "Zyxel",
+                "QNAP", "Synology", "WD", "Asustor",
+                "Grandstream", "NewRock", "Dinstar", "Yeastar", "Sangoma",
+                "ATEN", "TRENDnet", "UGREEN", "Ubiquiti", "HPix", "Kaveh", "Nexans", "Other"
+            )
+        }
         "تبلت و لپ‌تاپ" -> listOf("Lenovo", "HP", "Asus", "Dell", "Samsung", "Acer", "Apple", "Microsoft", "Other")
-        "پوز / نوبت‌دهی" -> listOf("Bixolon", "Epson", "Wincor", "Ingenico", "PAX", "TakCom", "Ava Nobat", "Other")
         else -> listOf("HP", "Samsung", "LG", "Sony", "Hikvision", "Dahua", "Other")
     }
 
     /**
-     * Brand-specific real-world default models (#10).
+     * Brand-specific real-world default models.
      * Key format in ConfigOptionEntity: category = OPT_MODEL, itemGroup = "$assetCategory|$brand"
      */
     val defaultBrandModels: Map<String, Map<String, List<String>>> = mapOf(
@@ -192,27 +174,39 @@ object BranchPresets {
         "مانیتور" to mapOf(
             "Samsung" to listOf("S22R350", "S24R350", "F22T350", "F24T350", "LS24C310", "S19F355"),
             "LG" to listOf("22MK400H", "24MK430H", "22MP410", "24MP400", "20MK400A", "19M38A"),
-            "MSI" to listOf("PRO MP223", "PRO MP242", "PRO MP243X", "PRO MP273"),
+            "MSI" to listOf("PRO MP223", "PRO MP242", "PRO MP243X"),
+            "Master Tech" to listOf("PA225", "PA245", "GC245"),
             "Asus" to listOf("VA229HR", "VA24EHE", "VY249HE", "VP228HE"),
             "HP" to listOf("P22v G4", "P24v G4", "M22f", "M24f", "E24 G4"),
             "Dell" to listOf("E2222H", "E2422H", "P2222H", "P2422H", "SE2422H"),
             "BenQ" to listOf("GW2283", "GW2480", "BL2480"),
             "AOC" to listOf("22B2H", "24B2XH", "E2270SWN"),
             "Gplus" to listOf("GDM-225JN", "GDM-245JN", "GDM-245LN"),
-            "Master Tech" to listOf("PA225", "PA245", "GC245"),
             "Univo" to listOf("U22F", "U24F"),
             "X.Vision" to listOf("XL2220AIH", "XL2420AIH")
         ),
         "چاپگر" to mapOf(
-            "HP" to listOf("LaserJet M402dn", "LaserJet M404dn", "LaserJet 4003dn", "LaserJet P2035", "LaserJet P2055dn", "LaserJet M428fdn", "LaserJet P1102", "LaserJet M130a"),
+            "HP" to listOf(
+                "LaserJet P2014",
+                "LaserJet P2015dn",
+                "LaserJet P2035",
+                "LaserJet P2055dn",
+                "LaserJet Pro 400 M401dn",
+                "LaserJet Pro M501dn",
+                "LaserJet M402dn",
+                "LaserJet M404dn",
+                "LaserJet 4003dn",
+                "LaserJet M428fdn",
+                "LaserJet P1102"
+            ),
+            "G&B" to listOf("1402DN"),
+            "Gplus" to listOf("GP-G123DN", "GP-L2540"),
             "Canon" to listOf("i-SENSYS LBP6030", "i-SENSYS LBP223dw", "i-SENSYS LBP2900", "i-SENSYS MF3010", "i-SENSYS MF237w", "i-SENSYS MF445dw"),
             "Brother" to listOf("HL-L2365DW", "HL-L5100DN", "DCP-L2540DW", "MFC-L2700DW", "MFC-L5700DN"),
             "Epson" to listOf("LQ-350", "LQ-2190", "LQ-2090II", "EcoTank L3250", "TM-T88V"),
-            "Bixolon" to listOf("SRP-350III", "SRP-350plusIII", "SRP-E300", "SLP-TX400"),
             "Samsung" to listOf("ML-2160", "M2020", "M2835DW", "SCX-4623F"),
             "Kyocera" to listOf("ECOSYS P2040dn", "ECOSYS M2040dn", "FS-1040"),
             "Lexmark" to listOf("MS321dn", "MS431dn", "MX431adn"),
-            "Gplus" to listOf("GP-L2540", "GP-M2545"),
             "ThinAva" to listOf("MP500", "TP-300")
         ),
         "اسکنر" to mapOf(
@@ -240,12 +234,54 @@ object BranchPresets {
             "Alef-Ba" to listOf("AB-1000", "AB-2000", "AB-3000")
         ),
         "تجهیزات شبکه" to mapOf(
-            "Cisco" to listOf("Catalyst 2960-X 24P", "Catalyst 2960-X 48P", "Catalyst 9200L-24P", "SG350-28", "ISR 4321"),
-            "MikroTik" to listOf("RB2011UiAS-RM", "RB3011UiAS-RM", "CRS326-24G-2S+", "hEX RB750Gr3", "CCR1009"),
-            "D-Link" to listOf("DGS-1210-28", "DGS-1024D", "DES-1024D", "DAP-2610"),
-            "TP-Link" to listOf("TL-SG1024D", "TL-SG1016D", "TL-SG2428P", "EAP225"),
+            // سوئیچ و روتر و مودم و ویپ Gateway
+            "Cisco" to listOf(
+                "Catalyst 2960-X 24P", "Catalyst 2960-X 48P", "Catalyst 9200L-24P", "SG350-28",
+                "ISR 4321", "ISR 1100", "RV340",
+                "887VA", "897VA",
+                "VG204XM", "VG224", "SPA8000"
+            ),
+            "MikroTik" to listOf("RB2011UiAS-RM", "RB3011UiAS-RM", "CRS326-24G-2S+", "CRS328-24P-4S+", "hEX RB750Gr3", "CCR1009", "CCR2004-16G-2S+"),
             "HP Aruba" to listOf("Aruba 2530-24G", "Aruba 2930F-24G", "Instant On 1930 24G"),
-            "Ubiquiti" to listOf("UniFi Switch 24", "UniFi U6-Lite", "EdgeRouter X")
+            "Ubiquiti" to listOf("UniFi Switch 24", "EdgeRouter X", "EdgeRouter 4"),
+            // سرور
+            "HPE" to listOf("ProLiant DL380 Gen10", "ProLiant DL380 Gen9", "ProLiant DL360 Gen10", "ProLiant ML350 Gen10", "ProLiant ML110 Gen10"),
+            "Dell" to listOf("PowerEdge R740", "PowerEdge R730", "PowerEdge R640", "PowerEdge T440"),
+            "Lenovo" to listOf("ThinkSystem SR650", "ThinkSystem SR550", "ThinkSystem ST550"),
+            "Supermicro" to listOf("SuperServer 6029P", "SuperServer 1029P", "SuperServer 5019S"),
+            // مودم، سوئیچ و KVM
+            "D-Link" to listOf(
+                "DGS-1210-28", "DGS-1024D", "DES-1024D",
+                "DSL-2740U", "DSL-2750U", "DSL-224", "DWR-921 4G",
+                "KVM-440 8-Port", "KVM-450 16-Port", "KVM-221"
+            ),
+            "TP-Link" to listOf(
+                "TL-SG1024D", "TL-SG1016D", "TL-SG2428P",
+                "TD-W8961N", "TD-W9960 VDSL", "Archer VR300", "TL-MR6400 4G",
+                "TL-KVM202", "TL-KVM402"
+            ),
+            "Huawei" to listOf("B315s 4G", "B535 4G", "HG8245H", "E5577"),
+            "UTel" to listOf("V304F VDSL", "A304", "L443 4G"),
+            "Zyxel" to listOf("VMG1312-T20B", "AMG1202", "LTE3301"),
+            // ذخیره‌ساز NAS
+            "QNAP" to listOf("TS-233", "TS-431P3", "TS-453D", "TS-464", "TS-664", "TS-873A"),
+            "Synology" to listOf("DS220+", "DS224+", "DS423+", "DS920+", "DS923+", "RS822+"),
+            "WD" to listOf("My Cloud EX2 Ultra", "My Cloud PR4100", "My Cloud EX4100"),
+            "Asustor" to listOf("Drivestor 2 AS1102T", "Lockerstor 4 AS6604T", "Nimbustor 4 AS5304T"),
+            // ویپ Gateway
+            "Grandstream" to listOf("GXW4104 4-FXO", "GXW4108 8-FXO", "GXW4216 16-FXS", "HT814", "HT818"),
+            "NewRock" to listOf("MX8G", "MX60E", "OM20G", "HX4G"),
+            "Dinstar" to listOf("DAG1000-4O", "DAG1000-8O", "DAG2000-16S", "DAG2000-24S"),
+            "Yeastar" to listOf("TA410 4-FXO", "TA810 8-FXO", "TA800 8-FXS", "TG400"),
+            "Sangoma" to listOf("Vega 60G 4-FXO", "Vega 60G 8-FXO", "Vega 100G"),
+            // KVM سوییچ
+            "ATEN" to listOf("CS1308 8-Port", "CS1316 16-Port", "CS1708A", "CL1008M Rack LCD", "CS62US"),
+            "TRENDnet" to listOf("TK-803R 8-Port", "TK-1603R 16-Port", "TK-207K"),
+            "UGREEN" to listOf("CM206", "CM194", "CM293"),
+            // رک
+            "HPix" to listOf("Rack 42U", "Rack 27U", "Rack 12U Wall", "Rack 9U Wall"),
+            "Kaveh" to listOf("Rack 42U", "Rack 27U", "Rack 12U"),
+            "Nexans" to listOf("Rack 42U", "Rack 24U", "Rack 9U")
         ),
         "تبلت و لپ‌تاپ" to mapOf(
             "Lenovo" to listOf("ThinkPad E14", "ThinkPad E15", "ThinkPad T14", "IdeaPad 3", "V15 G3"),
@@ -254,22 +290,81 @@ object BranchPresets {
             "Dell" to listOf("Latitude 3520", "Latitude 5420", "Vostro 3510"),
             "Samsung" to listOf("Galaxy Tab A8", "Galaxy Tab S9 FE", "Galaxy Tab Active4 Pro"),
             "Acer" to listOf("Aspire 5", "TravelMate P2", "Extensa 15")
-        ),
-        "پوز / نوبت‌دهی" to mapOf(
-            "Bixolon" to listOf("SRP-350III", "SRP-330II", "SRP-E300"),
-            "Epson" to listOf("TM-T20III", "TM-T88VI"),
-            "Ingenico" to listOf("Move/5000", "Desk/3500", "iCT220"),
-            "PAX" to listOf("S90", "S910", "A920"),
-            "TakCom" to listOf("Kiosk Q1", "Display LED-4D"),
-            "Ava Nobat" to listOf("Kiosk AN-200", "Counter Display AN-10")
         )
     )
 
     /**
-     * Strictly returns models belonging ONLY to the selected Brand in the selected Category (#10).
+     * Subtype-scoped models for Network Equipment so multi-role brands (Cisco, D-Link, TP-Link)
+     * surface only the relevant models when a specific subtype (Modem, Switch, VoIP Gateway, KVM, etc.) is active.
      */
-    fun modelsForBrand(category: String, brand: String): List<String> {
+    private val networkSubTypeBrandModels: Map<String, Map<String, List<String>>> = mapOf(
+        "سوئیچ" to mapOf(
+            "Cisco" to listOf("Catalyst 2960-X 24P", "Catalyst 2960-X 48P", "Catalyst 9200L-24P", "SG350-28"),
+            "HP Aruba" to listOf("Aruba 2530-24G", "Aruba 2930F-24G", "Instant On 1930 24G"),
+            "MikroTik" to listOf("CRS326-24G-2S+", "CRS328-24P-4S+"),
+            "D-Link" to listOf("DGS-1210-28", "DGS-1024D", "DES-1024D"),
+            "TP-Link" to listOf("TL-SG1024D", "TL-SG1016D", "TL-SG2428P"),
+            "Ubiquiti" to listOf("UniFi Switch 24")
+        ),
+        "روتر" to mapOf(
+            "MikroTik" to listOf("RB2011UiAS-RM", "RB3011UiAS-RM", "hEX RB750Gr3", "CCR1009", "CCR2004-16G-2S+"),
+            "Cisco" to listOf("ISR 4321", "ISR 1100", "RV340"),
+            "Ubiquiti" to listOf("EdgeRouter X", "EdgeRouter 4"),
+            "TP-Link" to listOf("ER605", "ER7206"),
+            "D-Link" to listOf("DSR-250N", "DSR-500")
+        ),
+        "سرور" to mapOf(
+            "HPE" to listOf("ProLiant DL380 Gen10", "ProLiant DL380 Gen9", "ProLiant DL360 Gen10", "ProLiant ML350 Gen10", "ProLiant ML110 Gen10"),
+            "Dell" to listOf("PowerEdge R740", "PowerEdge R730", "PowerEdge R640", "PowerEdge T440"),
+            "Lenovo" to listOf("ThinkSystem SR650", "ThinkSystem SR550", "ThinkSystem ST550"),
+            "Supermicro" to listOf("SuperServer 6029P", "SuperServer 1029P", "SuperServer 5019S")
+        ),
+        "مودم" to mapOf(
+            "D-Link" to listOf("DSL-2740U", "DSL-2750U", "DSL-224", "DWR-921 4G"),
+            "TP-Link" to listOf("TD-W8961N", "TD-W9960 VDSL", "Archer VR300", "TL-MR6400 4G"),
+            "Huawei" to listOf("B315s 4G", "B535 4G", "HG8245H", "E5577"),
+            "UTel" to listOf("V304F VDSL", "A304", "L443 4G"),
+            "Cisco" to listOf("887VA", "897VA"),
+            "Zyxel" to listOf("VMG1312-T20B", "AMG1202", "LTE3301")
+        ),
+        "ذخیره‌ساز NAS" to mapOf(
+            "QNAP" to listOf("TS-233", "TS-431P3", "TS-453D", "TS-464", "TS-664", "TS-873A"),
+            "Synology" to listOf("DS220+", "DS224+", "DS423+", "DS920+", "DS923+", "RS822+"),
+            "WD" to listOf("My Cloud EX2 Ultra", "My Cloud PR4100", "My Cloud EX4100"),
+            "Asustor" to listOf("Drivestor 2 AS1102T", "Lockerstor 4 AS6604T", "Nimbustor 4 AS5304T")
+        ),
+        "ویپ Gateway" to mapOf(
+            "Grandstream" to listOf("GXW4104 4-FXO", "GXW4108 8-FXO", "GXW4216 16-FXS", "HT814", "HT818"),
+            "NewRock" to listOf("MX8G", "MX60E", "OM20G", "HX4G"),
+            "Dinstar" to listOf("DAG1000-4O", "DAG1000-8O", "DAG2000-16S", "DAG2000-24S"),
+            "Yeastar" to listOf("TA410 4-FXO", "TA810 8-FXO", "TA800 8-FXS", "TG400"),
+            "Cisco" to listOf("VG204XM", "VG224", "SPA8000"),
+            "Sangoma" to listOf("Vega 60G 4-FXO", "Vega 60G 8-FXO", "Vega 100G")
+        ),
+        "KVM سوییچ" to mapOf(
+            "ATEN" to listOf("CS1308 8-Port", "CS1316 16-Port", "CS1708A", "CL1008M Rack LCD", "CS62US"),
+            "D-Link" to listOf("KVM-440 8-Port", "KVM-450 16-Port", "KVM-221"),
+            "TP-Link" to listOf("TL-KVM202", "TL-KVM402"),
+            "TRENDnet" to listOf("TK-803R 8-Port", "TK-1603R 16-Port", "TK-207K"),
+            "UGREEN" to listOf("CM206", "CM194", "CM293")
+        ),
+        "رک" to mapOf(
+            "HPix" to listOf("Rack 42U", "Rack 27U", "Rack 12U Wall", "Rack 9U Wall"),
+            "Kaveh" to listOf("Rack 42U", "Rack 27U", "Rack 12U"),
+            "Nexans" to listOf("Rack 42U", "Rack 24U", "Rack 9U")
+        )
+    )
+
+    /**
+     * Strictly returns models belonging ONLY to the selected Brand in the selected Category (and optional subType).
+     */
+    fun modelsForBrand(category: String, brand: String, subType: String = ""): List<String> {
         if (brand.isBlank()) return emptyList()
+        if (category == "تجهیزات شبکه" && subType.isNotBlank()) {
+            val subMap = networkSubTypeBrandModels[subType]
+            val subModels = subMap?.entries?.firstOrNull { it.key.equals(brand.trim(), ignoreCase = true) }?.value
+            if (!subModels.isNullOrEmpty()) return subModels
+        }
         val catMap = defaultBrandModels[category] ?: return emptyList()
         val exact = catMap[brand]
         if (exact != null) return exact
@@ -279,8 +374,8 @@ object BranchPresets {
     fun subTypesForCategory(category: String): List<String> = when (category) {
         "کامپیوتر" -> listOf("کیس", "مینی‌کیس", "آل‌این‌وان", "تین‌کلاینت", "سرور")
         "چاپگر" -> listOf("لیزری تک‌کاره", "چندکاره", "سوزنی", "لیبل/فیش‌پرینتر")
-        "اسکنر" -> listOf("فیدردار پرسرعت", "تخت (Flatbed)", "پاسپورت/کارت")
-        "تجهیزات شبکه" -> listOf("سوئیچ", "روتر", "اکسس‌پوینت", "مبدل فیبر", "رک")
+        "اسکنر" -> listOf("فیدردار پرسرعت", "تخت", "پاسپورت/کارت")
+        "تجهیزات شبکه" -> listOf("سوئیچ", "روتر", "سرور", "مودم", "ذخیره‌ساز NAS", "ویپ Gateway", "KVM سوییچ", "رک")
         "UPS" -> listOf("آنلاین", "لاین‌اینترکتیو", "کابینت باتری")
         "تبلت و لپ‌تاپ" -> listOf("لپ‌تاپ", "تبلت")
         else -> emptyList()
@@ -290,22 +385,22 @@ object BranchPresets {
         "کامپیوتر", "تبلت و لپ‌تاپ" -> listOf(
             "روشن نمی‌شود / خرابی پاور",
             "کندی شدید سیستم و نیاز به نصب مجدد ویندوز",
-            "صفحه آبی (BSOD) و خطای رم/هارد",
-            "عدم نمایش تصویر (خرابی مادربورد/کارت گرافیک)",
+            "صفحه آبی و خطای رم/هارد",
+            "عدم نمایش تصویر و خرابی مادربورد/گرافیک",
             "قطعی ارتباط شبکه و سامانه متمرکز",
             "سرویس دوره‌ای، گردگیری و تعویض خمیر سیلیکون"
         )
         "چاپگر" -> listOf(
-            "گیر کردن مکرر کاغذ (Paper Jam)",
+            "گیر کردن مکرر کاغذ",
             "کمرنگ چاپ کردن / نیاز به شارژ کارتریج",
-            "خط سیاه عمودی روی برگه (خرابی درام/فیوزر)",
+            "خط سیاه عمودی روی برگه و خرابی درام/فیوزر",
             "عدم شناسایی در شبکه شعبه",
-            "کشیدن چند برگه همزمان (خرابی پیکاپ رولر)"
+            "کشیدن چند برگه همزمان و خرابی پیکاپ رولر"
         )
         "اسکنر" -> listOf(
             "خرابی فیدر و نکشیدن سند",
             "ایجاد خط رنگی روی تصویر اسکن‌شده",
-            "عدم اتصال به درایور TWAIN / سامانه",
+            "عدم اتصال به درایور و سامانه",
             "تمیزکاری لنز و رولرهای فیدر"
         )
         "مانیتور" -> listOf(
@@ -319,8 +414,8 @@ object BranchPresets {
             "عدم دریافت برق PoE از پورت شبکه"
         )
         "UPS" -> listOf(
-            "عدم نگهداری شارژ (خرابی باتری‌ها)",
-            "بوق ممتد خطا و هشدار Overload",
+            "عدم نگهداری شارژ و خرابی باتری‌ها",
+            "بوق ممتد خطا و هشدار بار اضافی",
             "روشن نشدن در زمان قطع برق"
         )
         else -> listOf(
@@ -340,11 +435,7 @@ object BranchPresets {
     )
 
     /**
-     * 16 Standard organizational units for Iranian Social Security Organization branches (#19):
-     * - All default to floor = "همکف"
-     * - Removed "پذیرش و نوبت‌دهی"
-     * - Renamed "وصول حق بیمه (درآمد)" -> "وصول حق بیمه"
-     * - Renamed "اتاق برق و UPS" -> "اتاق برق"
+     * 16 Standard organizational units for Iranian Social Security Organization branches.
      */
     fun standardBranchLocations(branchId: Long): List<LocationEntity> = listOf(
         LocationEntity(branchId = branchId, name = "ریاست شعبه", floor = "همکف", building = "ساختمان مرکزی"),
@@ -354,8 +445,8 @@ object BranchPresets {
         LocationEntity(branchId = branchId, name = "وصول حق بیمه", floor = "همکف", building = "ساختمان مرکزی"),
         LocationEntity(branchId = branchId, name = "نام‌نویسی و حساب‌های انفرادی", floor = "همکف", building = "ساختمان مرکزی"),
         LocationEntity(branchId = branchId, name = "امور فنی بیمه‌شدگان", floor = "همکف", building = "ساختمان مرکزی"),
-        LocationEntity(branchId = branchId, name = "امور فنی مستمری‌ها", floor = "همکف", building = "ساختمان مرکزی"),
-        LocationEntity(branchId = branchId, name = "اجرائیات و مطالبات", floor = "همکف", building = "ساختمان مرکزی"),
+        LocationEntity(branchId = branchId, name = "مستمری‌ها", floor = "همکف", building = "ساختمان مرکزی"),
+        LocationEntity(branchId = branchId, name = "اجرائیات", floor = "همکف", building = "ساختمان مرکزی"),
         LocationEntity(branchId = branchId, name = "بازرسی کارگاه‌ها", floor = "همکف", building = "ساختمان مرکزی"),
         LocationEntity(branchId = branchId, name = "مالی و حسابداری", floor = "همکف", building = "ساختمان مرکزی"),
         LocationEntity(branchId = branchId, name = "اداری و دبیرخانه", floor = "همکف", building = "ساختمان مرکزی"),

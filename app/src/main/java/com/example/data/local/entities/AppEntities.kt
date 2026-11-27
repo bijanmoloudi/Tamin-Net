@@ -11,7 +11,7 @@ data class BranchEntity(
     val id: Long = 0,
     val branchCode: String,
     val branchName: String,
-    val province: String = "تهران",
+    val province: String = "یزد",
     val city: String = "",
     val orgTitle: String = "سازمان تأمین اجتماعی",
     val itOfficerName: String = "",
@@ -145,7 +145,7 @@ data class MaintenanceTicketEntity(
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index("branchId")]
+    indices = [Index("branchId"), Index("serialNumber")]
 )
 data class ConsumableEntity(
     @PrimaryKey(autoGenerate = true)
@@ -154,11 +154,22 @@ data class ConsumableEntity(
     val name: String,
     val category: String,
     val compatibleModel: String = "",
-    val quantity: Int = 0,
-    val minThreshold: Int = 2,
+    val quantity: Int = 1,
+    val minThreshold: Int = 1,
     val unit: String = "عدد",
     val notes: String = "",
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    // v7: Serial-tracked consumables inventory fields
+    val serialNumber: String = "",
+    val brand: String = "",
+    val model: String = "",
+    val connectionType: String = "",
+    val status: String = "موجود در انبار",
+    val currentEmployeeId: Long? = null,
+    val currentEmployeeName: String = "",
+    val currentLocationName: String = "",
+    val currentAssetCode: String = "",
+    val currentAssetTitle: String = ""
 )
 
 @Entity(
@@ -175,7 +186,8 @@ data class ConsumableEntity(
         Index("branchId"),
         Index("consumableId"),
         Index("employeeId"),
-        Index("issuedAt")
+        Index("issuedAt"),
+        Index("serialNumber")
     ]
 )
 data class ConsumableIssueEntity(
@@ -194,10 +206,19 @@ data class ConsumableIssueEntity(
     val assetCode: String = "",
     val assetTitle: String = "",
     val issuedAt: Long = System.currentTimeMillis(),
-    val notes: String = ""
+    val notes: String = "",
+    // v7: Serial movement timeline fields
+    val serialNumber: String = "",
+    val actionType: String = "تحویل به همکار",
+    val fromEmployeeName: String = ""
 )
 
-@Entity(tableName = "config_options")
+@Entity(
+    tableName = "config_options",
+    indices = [
+        Index(value = ["category", "itemGroup", "optionValue"], unique = true)
+    ]
+)
 data class ConfigOptionEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,

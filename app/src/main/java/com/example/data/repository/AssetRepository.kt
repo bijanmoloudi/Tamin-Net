@@ -517,30 +517,104 @@ class AssetRepository(private val db: AppDatabase) {
         db.consumableIssueDao().getIssuesForEmployee(branchId, employeeId)
 
     /**
-     * Records delivery/issuance of an IT consumable to a colleague (with optional target asset/printer & date)
-     * and safely decrements warehouse stock (>= 0).
+     * Records delivery or colleague-to-colleague transfer of an IT consumable.
+     * For serial-tracked items (serialNumber non-blank), updates current holder & status
+     * and records `fromEmployeeName` + `actionType` for a full movement timeline.
      */
     suspend fun issueConsumable(
         consumable: ConsumableEntity,
         issue: ConsumableIssueEntity
     ): Long {
-        val qty = issue.quantity.coerceAtLeast(1)
+        val freshItem = db.consumableDao().getConsumableById(consumable.id) ?: consumable
+        val isSerialTracked = freshItem.serialNumber.isNotBlank()
+        val qty = if (isSerialTracked) 1 else issue.quantity.coerceAtLeast(1)
+        val previousHolder = freshItem.currentEmployeeName.ifBlank { "انبار IT" }
+        val derivedActionType = when {
+            isSerialTracked && freshItem.currentEmployeeName.isNotBlank() &&
+                (issue.actionType.isBlank() || issue.actionType == "تحویل به همکار") -> "جابجایی بین همکاران"
+            issue.actionType.isNotBlank() -> issue.actionType
+            else -> "تحویل به همکار"
+        }
+
         val issueId = db.consumableIssueDao().insertIssue(
             issue.copy(
-                branchId = consumable.branchId,
-                consumableId = consumable.id,
-                consumableName = consumable.name,
-                category = consumable.category,
-                unit = consumable.unit,
-                quantity = qty
+                branchId = freshItem.branchId,
+                consumableId = freshItem.id,
+                consumableName = freshItem.name,
+                category = freshItem.category,
+                unit = freshItem.unit,
+                quantity = qty,
+                serialNumber = freshItem.serialNumber,
+                actionType = derivedActionType,
+                fromEmployeeName = previousHolder
             )
         )
-        val freshItem = db.consumableDao().getConsumableById(consumable.id) ?: consumable
-        val nextQty = (freshItem.quantity - qty).coerceAtLeast(0)
-        db.consumableDao().updateConsumable(
-            freshItem.copy(quantity = nextQty, updatedAt = System.currentTimeMillis())
-        )
+
+        val updatedItem = if (isSerialTracked) {
+            freshItem.copy(
+                status = "تحویل به همکار",
+                quantity = 0,
+                currentEmployeeId = issue.employeeId,
+                currentEmployeeName = issue.employeeName.trim(),
+                currentLocationName = issue.locationName.trim(),
+                currentAssetCode = issue.assetCode.trim(),
+                currentAssetTitle = issue.assetTitle.trim(),
+                updatedAt = System.currentTimeMillis()
+            )
+        } else {
+            freshItem.copy(
+                quantity = (freshItem.quantity - qty).coerceAtLeast(0),
+                updatedAt = System.currentTimeMillis()
+            )
+        }
+        db.consumableDao().updateConsumable(updatedItem)
         return issueId
+    }
+
+    /**
+     * Returns a serial-tracked consumable from its current colleague back to IT warehouse
+     * and logs a timeline entry for complete auditability.
+     */
+    suspend fun returnConsumableToWarehouse(
+        consumable: ConsumableEntity,
+        notes: String = ""
+    ): Long {
+        val freshItem = db.consumableDao().getConsumableById(consumable.id) ?: consumable
+        val previousHolder = freshItem.currentEmployeeName.ifBlank { "همکار" }
+        val logId = db.consumableIssueDao().insertIssue(
+            ConsumableIssueEntity(
+                branchId = freshItem.branchId,
+                consumableId = freshItem.id,
+                consumableName = freshItem.name,
+                category = freshItem.category,
+                unit = freshItem.unit,
+                quantity = 1,
+                employeeId = null,
+                employeeName = "انبار IT",
+                locationName = "انبار فناوری اطلاعات",
+                assetId = null,
+                assetCode = freshItem.currentAssetCode,
+                assetTitle = freshItem.currentAssetTitle,
+                issuedAt = System.currentTimeMillis(),
+                notes = notes.trim().ifBlank { "عودت به انبار فناوری اطلاعات" },
+                serialNumber = freshItem.serialNumber,
+                actionType = "عودت به انبار",
+                fromEmployeeName = previousHolder
+            )
+        )
+        db.consumableDao().updateConsumable(
+            freshItem.copy(
+                status = "موجود در انبار",
+                quantity = 1,
+                currentEmployeeId = null,
+                currentEmployeeName = "",
+                currentLocationName = "",
+                currentAssetCode = "",
+                currentAssetTitle = "",
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+        return logId
     }
 
     suspend fun deleteConsumableIssue(issue: ConsumableIssueEntity, restoreStock: Boolean = false) {
@@ -548,12 +622,27 @@ class AssetRepository(private val db: AppDatabase) {
         if (restoreStock && issue.consumableId > 0L) {
             val item = db.consumableDao().getConsumableById(issue.consumableId)
             if (item != null) {
-                db.consumableDao().updateConsumable(
-                    item.copy(
-                        quantity = item.quantity + issue.quantity.coerceAtLeast(1),
-                        updatedAt = System.currentTimeMillis()
+                if (item.serialNumber.isNotBlank()) {
+                    db.consumableDao().updateConsumable(
+                        item.copy(
+                            status = "موجود در انبار",
+                            quantity = 1,
+                            currentEmployeeId = null,
+                            currentEmployeeName = "",
+                            currentLocationName = "",
+                            currentAssetCode = "",
+                            currentAssetTitle = "",
+                            updatedAt = System.currentTimeMillis()
+                        )
                     )
-                )
+                } else {
+                    db.consumableDao().updateConsumable(
+                        item.copy(
+                            quantity = item.quantity + issue.quantity.coerceAtLeast(1),
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    )
+                }
             }
         }
     }
@@ -922,41 +1011,58 @@ class AssetRepository(private val db: AppDatabase) {
             db.maintenanceLogDao().insertMaintenanceLogs(logsToInsert)
         }
 
-        // 8. Consumables (keyed by name + compatibleModel)
+        // 8. Consumables (keyed by serialNumber first if present, else name + compatibleModel)
         var consumablesAdded = 0
-        val existingCons = db.consumableDao().getConsumablesByBranchOnce(targetBranchId)
-            .associateBy { "${it.name.trim().lowercase(Locale.US)}|${it.compatibleModel.trim().lowercase(Locale.US)}" }
-            .toMutableMap()
+        val existingConsList = db.consumableDao().getConsumablesByBranchOnce(targetBranchId)
+        val existingConsByKey = existingConsList.associateBy { c ->
+            if (c.serialNumber.isNotBlank()) "SN:${c.serialNumber.trim().uppercase(Locale.US)}"
+            else "${c.name.trim().lowercase(Locale.US)}|${c.compatibleModel.trim().lowercase(Locale.US)}"
+        }.toMutableMap()
         val consumableIdMap = mutableMapOf<Long, Long>()
         incoming.consumables.forEach { c ->
-            val key = "${c.name.trim().lowercase(Locale.US)}|${c.compatibleModel.trim().lowercase(Locale.US)}"
-            val match = existingCons[key]
+            val key = if (c.serialNumber.isNotBlank()) "SN:${c.serialNumber.trim().uppercase(Locale.US)}"
+            else "${c.name.trim().lowercase(Locale.US)}|${c.compatibleModel.trim().lowercase(Locale.US)}"
+            val mappedHolderId = c.currentEmployeeId?.let { empIdMap[it] }
+                ?: currentEmps.firstOrNull {
+                    c.currentEmployeeName.isNotBlank() &&
+                        it.fullName.equals(c.currentEmployeeName.trim(), ignoreCase = true)
+                }?.id
+            val match = existingConsByKey[key]
             if (match == null) {
-                val newId = db.consumableDao().insertConsumable(c.copy(id = 0L, branchId = targetBranchId))
-                existingCons[key] = c.copy(id = newId, branchId = targetBranchId)
+                val newId = db.consumableDao().insertConsumable(
+                    c.copy(id = 0L, branchId = targetBranchId, currentEmployeeId = mappedHolderId)
+                )
+                existingConsByKey[key] = c.copy(id = newId, branchId = targetBranchId, currentEmployeeId = mappedHolderId)
                 if (c.id > 0L) consumableIdMap[c.id] = newId
                 consumablesAdded++
             } else {
                 if (c.id > 0L) consumableIdMap[c.id] = match.id
                 if (preferIncomingOnConflict || c.updatedAt > match.updatedAt) {
                     db.consumableDao().updateConsumable(
-                        c.copy(id = match.id, branchId = targetBranchId)
+                        c.copy(
+                            id = match.id,
+                            branchId = targetBranchId,
+                            currentEmployeeId = mappedHolderId ?: match.currentEmployeeId
+                        )
                     )
                 }
             }
         }
 
-        // 9. Consumable Issuance Logs (deduplicated by consumableName + employeeName + issuedAt + quantity)
+        // 9. Consumable Issuance Logs (deduplicated by serialNumber + consumableName + employeeName + issuedAt + quantity)
         var consumableIssuesAdded = 0
         val existingIssues = db.consumableIssueDao().getIssuesByBranchOnce(targetBranchId)
-            .map { "${it.consumableName.trim().lowercase(Locale.US)}|${it.employeeName.trim().lowercase(Locale.US)}|${it.issuedAt}|${it.quantity}" }
+            .map { "${it.serialNumber.trim().uppercase(Locale.US)}|${it.consumableName.trim().lowercase(Locale.US)}|${it.employeeName.trim().lowercase(Locale.US)}|${it.issuedAt}|${it.quantity}" }
             .toMutableSet()
         val issuesToInsert = mutableListOf<ConsumableIssueEntity>()
         incoming.consumableIssues.forEach { issue ->
-            val sig = "${issue.consumableName.trim().lowercase(Locale.US)}|${issue.employeeName.trim().lowercase(Locale.US)}|${issue.issuedAt}|${issue.quantity}"
+            val sig = "${issue.serialNumber.trim().uppercase(Locale.US)}|${issue.consumableName.trim().lowercase(Locale.US)}|${issue.employeeName.trim().lowercase(Locale.US)}|${issue.issuedAt}|${issue.quantity}"
             if (sig !in existingIssues) {
                 val mappedConsId = consumableIdMap[issue.consumableId]
-                    ?: existingCons.values.firstOrNull { it.name.equals(issue.consumableName.trim(), ignoreCase = true) }?.id
+                    ?: existingConsByKey.values.firstOrNull {
+                        (issue.serialNumber.isNotBlank() && it.serialNumber.equals(issue.serialNumber.trim(), ignoreCase = true)) ||
+                            it.name.equals(issue.consumableName.trim(), ignoreCase = true)
+                    }?.id
                     ?: 0L
                 val mappedEmpId = issue.employeeId?.let { empIdMap[it] }
                     ?: currentEmps.firstOrNull { it.fullName.equals(issue.employeeName.trim(), ignoreCase = true) }?.id

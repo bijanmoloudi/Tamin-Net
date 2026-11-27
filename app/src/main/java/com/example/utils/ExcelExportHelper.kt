@@ -431,7 +431,7 @@ object ExcelExportHelper {
     }
 
     /**
-     * 5. Consumables & Spare Parts Inventory Report (.xlsx, RTL, A4 Landscape, Print-Ready)
+     * 5. Serial-Tracked Consumables Inventory Report (.xlsx, RTL, A4 Landscape, Print-Ready)
      */
     fun exportConsumablesToExcel(
         context: Context,
@@ -445,19 +445,20 @@ object ExcelExportHelper {
             val branchTitle = branch?.branchName ?: "شعبه"
             val branchCode = DateUtils.toPersianDigits(branch?.branchCode.orEmpty().ifBlank { "---" })
             val todayShamsi = DateUtils.formatShamsiDate(System.currentTimeMillis())
-            val lowCount = items.count { it.quantity <= it.minThreshold }
+            val inStockCount = items.count { it.status == "موجود در انبار" }
+            val assignedCount = items.count { it.status == "تحویل به همکار" }
 
             val builder = XlsxWorkbookBuilder(
                 sheetName = "انبار قطعات مصرفی",
-                columnWidths = listOf(7.0, 24.0, 16.0, 18.0, 11.0, 10.0, 12.0, 15.0, 18.0, 13.0, 22.0),
+                columnWidths = listOf(7.0, 22.0, 13.0, 18.0, 18.0, 12.0, 22.0, 15.0, 18.0, 14.0, 22.0),
                 landscape = true,
                 repeatHeaderEndRow = 5,
                 freezeTopRows = 5
             )
 
-            builder.addMergedBannerRow("$orgTitle | گزارش موجودی انبار قطعات یدکی، تونر و اقلام مصرفی IT", XlsxWorkbookBuilder.STYLE_TITLE_BANNER, 34.0)
+            builder.addMergedBannerRow("$orgTitle | گزارش انبارداری قطعات مصرفی و اقلام سریال‌دار فناوری اطلاعات", XlsxWorkbookBuilder.STYLE_TITLE_BANNER, 34.0)
             builder.addMergedBannerRow(
-                "شعبه: $branchTitle  |  کد شعبه: $branchCode  |  تاریخ گزارش: $todayShamsi  |  تعداد کل: ${DateUtils.formatNumber(items.size)}  |  اقلام کمبود: ${DateUtils.formatNumber(lowCount)}",
+                "شعبه: $branchTitle  |  کد شعبه: $branchCode  |  تاریخ گزارش: $todayShamsi  |  کل اقلام: ${DateUtils.formatNumber(items.size)}  |  موجود در انبار: ${DateUtils.formatNumber(inStockCount)}  |  تحویل‌شده: ${DateUtils.formatNumber(assignedCount)}",
                 XlsxWorkbookBuilder.STYLE_SUB_BANNER,
                 25.0
             )
@@ -465,9 +466,9 @@ object ExcelExportHelper {
 
             builder.addSimpleRow(
                 values = listOf(
-                    "ردیف", "نام قطعه / کالای مصرفی", "دسته‌بندی", "سازگاری با دستگاه",
-                    "موجودی فعلی", "واحد", "نقطه هشدار", "وضعیت موجودی",
-                    "آخرین تحویل‌گیرنده", "تاریخ آخرین تحویل", "توضیحات"
+                    "ردیف", "نام کالا", "نوع کالا", "شماره سریال", "برند / مدل",
+                    "نوع اتصال", "چاپگرهای سازگار", "وضعیت فعلی",
+                    "تحویل‌گیرنده فعلی", "تاریخ آخرین تغییر", "توضیحات"
                 ),
                 styleForCol = { XlsxWorkbookBuilder.STYLE_TABLE_HEADER },
                 heightPt = 28.0
@@ -478,33 +479,37 @@ object ExcelExportHelper {
             } else {
                 items.forEachIndexed { idx, item ->
                     val isOdd = idx % 2 == 1
-                    val isLow = item.quantity <= item.minThreshold
-                    val status = if (isLow) "نیازمند تأمین" else "موجودی کافی"
+                    val brandModel = listOf(item.brand, item.model).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "---" }
                     val lastIssue = issues
                         .filter {
-                            (it.consumableId > 0L && it.consumableId == item.id) ||
-                                it.consumableName.equals(item.name, ignoreCase = true)
+                            (item.serialNumber.isNotBlank() && it.serialNumber.equals(item.serialNumber, ignoreCase = true)) ||
+                                (it.consumableId > 0L && it.consumableId == item.id)
                         }
                         .maxByOrNull { it.issuedAt }
+                    val holderDisplay = item.currentEmployeeName.ifBlank {
+                        if (item.status == "موجود در انبار") "انبار IT" else lastIssue?.employeeName.orEmpty().ifBlank { "---" }
+                    }
+                    val lastDate = DateUtils.formatShamsiDate(lastIssue?.issuedAt ?: item.updatedAt)
 
                     builder.addSimpleRow(
                         values = listOf(
                             DateUtils.formatNumber(idx + 1),
                             item.name,
                             item.category,
+                            item.serialNumber.ifBlank { "---" },
+                            brandModel,
+                            item.connectionType.ifBlank { "---" },
                             item.compatibleModel.ifBlank { "---" },
-                            DateUtils.formatNumber(item.quantity),
-                            item.unit,
-                            DateUtils.formatNumber(item.minThreshold),
-                            status,
-                            lastIssue?.employeeName?.ifBlank { "---" } ?: "---",
-                            lastIssue?.let { DateUtils.formatShamsiDate(it.issuedAt) } ?: "---",
+                            item.status,
+                            holderDisplay,
+                            lastDate,
                             item.notes.ifBlank { "---" }
                         ),
                         styleForCol = { col ->
                             when {
-                                col == 7 && isLow -> XlsxWorkbookBuilder.STYLE_ALERT
-                                col == 7 && !isLow -> XlsxWorkbookBuilder.STYLE_SUCCESS
+                                col == 3 -> if (isOdd) XlsxWorkbookBuilder.STYLE_CODE_ODD else XlsxWorkbookBuilder.STYLE_CODE_EVEN
+                                col == 7 && item.status == "موجود در انبار" -> XlsxWorkbookBuilder.STYLE_SUCCESS
+                                col == 7 && item.status.contains("اسقاط") -> XlsxWorkbookBuilder.STYLE_ALERT
                                 else -> if (isOdd) XlsxWorkbookBuilder.STYLE_DATA_ODD else XlsxWorkbookBuilder.STYLE_DATA_EVEN
                             }
                         },
@@ -522,13 +527,13 @@ object ExcelExportHelper {
     }
 
     /**
-     * 6. Consumable Issuance / Delivery History Report (.xlsx, RTL, A4 Landscape, Print-Ready)
+     * 6. Consumable Issuance & Serial Movement Timeline Report (.xlsx, RTL, A4 Landscape, Print-Ready)
      */
     fun exportConsumableIssuesToExcel(
         context: Context,
         branch: BranchEntity?,
         issues: List<ConsumableIssueEntity>,
-        reportTitle: String = "گزارش سوابق تحویل اقلام مصرفی به پرسنل"
+        reportTitle: String = "گزارش سوابق تحویل و گردش سریال قطعات مصرفی"
     ): File? {
         return try {
             val file = prepareFile(context, "TaminNet_ConsumableIssues_${branch?.branchCode ?: "Branch"}")
@@ -537,11 +542,10 @@ object ExcelExportHelper {
             val branchCode = DateUtils.toPersianDigits(branch?.branchCode.orEmpty().ifBlank { "---" })
             val itOfficer = branch?.itOfficerName?.ifBlank { "مسئول فناوری اطلاعات" } ?: "مسئول فناوری اطلاعات"
             val todayShamsi = DateUtils.formatShamsiDate(System.currentTimeMillis())
-            val totalQty = issues.sumOf { it.quantity }
 
             val builder = XlsxWorkbookBuilder(
                 sheetName = "سوابق تحویل اقلام مصرفی",
-                columnWidths = listOf(7.0, 14.0, 24.0, 16.0, 10.0, 10.0, 20.0, 18.0, 15.0, 22.0, 24.0),
+                columnWidths = listOf(7.0, 14.0, 18.0, 22.0, 13.0, 16.0, 18.0, 18.0, 16.0, 14.0, 22.0),
                 landscape = true,
                 repeatHeaderEndRow = 4,
                 freezeTopRows = 4
@@ -549,7 +553,7 @@ object ExcelExportHelper {
 
             builder.addMergedBannerRow("$orgTitle | $reportTitle", XlsxWorkbookBuilder.STYLE_TITLE_BANNER, 34.0)
             builder.addMergedBannerRow(
-                "شعبه: $branchTitle  |  کد شعبه: $branchCode  |  مسئول فناوری اطلاعات: $itOfficer  |  تاریخ گزارش: $todayShamsi  |  تعداد تحویل: ${DateUtils.formatNumber(issues.size)} نوبت (${DateUtils.formatNumber(totalQty)} قلم)",
+                "شعبه: $branchTitle  |  کد شعبه: $branchCode  |  مسئول فناوری اطلاعات: $itOfficer  |  تاریخ گزارش: $todayShamsi  |  تعداد رخداد: ${DateUtils.formatNumber(issues.size)} نوبت",
                 XlsxWorkbookBuilder.STYLE_SUB_BANNER,
                 25.0
             )
@@ -557,8 +561,8 @@ object ExcelExportHelper {
 
             builder.addSimpleRow(
                 values = listOf(
-                    "ردیف", "تاریخ تحویل", "نام کالای مصرفی", "دسته‌بندی", "تعداد", "واحد",
-                    "همکار تحویل‌گیرنده", "واحد سازمانی", "کد اموال دستگاه", "تجهیز مرتبط", "توضیحات"
+                    "ردیف", "تاریخ عملیات", "شماره سریال", "نام کالای مصرفی", "نوع کالا",
+                    "نوع عملیات", "مبدأ / تحویل‌دهنده", "تحویل‌گیرنده", "واحد سازمانی", "کد اموال دستگاه", "توضیحات"
                 ),
                 styleForCol = { XlsxWorkbookBuilder.STYLE_TABLE_HEADER },
                 heightPt = 28.0
@@ -573,19 +577,19 @@ object ExcelExportHelper {
                         values = listOf(
                             DateUtils.formatNumber(idx + 1),
                             DateUtils.formatShamsiDate(issue.issuedAt),
+                            issue.serialNumber.ifBlank { "---" },
                             issue.consumableName,
                             issue.category.ifBlank { "---" },
-                            DateUtils.formatNumber(issue.quantity),
-                            issue.unit.ifBlank { "عدد" },
+                            issue.actionType.ifBlank { "تحویل به همکار" },
+                            issue.fromEmployeeName.ifBlank { "انبار IT" },
                             issue.employeeName.ifBlank { "---" },
                             issue.locationName.ifBlank { "---" },
                             issue.assetCode.ifBlank { "---" },
-                            issue.assetTitle.ifBlank { "---" },
                             issue.notes.ifBlank { "---" }
                         ),
                         styleForCol = { col ->
                             when {
-                                col == 8 -> if (isOdd) XlsxWorkbookBuilder.STYLE_CODE_ODD else XlsxWorkbookBuilder.STYLE_CODE_EVEN
+                                col in listOf(2, 9) -> if (isOdd) XlsxWorkbookBuilder.STYLE_CODE_ODD else XlsxWorkbookBuilder.STYLE_CODE_EVEN
                                 else -> if (isOdd) XlsxWorkbookBuilder.STYLE_DATA_ODD else XlsxWorkbookBuilder.STYLE_DATA_EVEN
                             }
                         },

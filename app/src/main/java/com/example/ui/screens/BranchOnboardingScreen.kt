@@ -51,7 +51,7 @@ fun BranchOnboardingScreen(
 ) {
     var branchName by remember { mutableStateOf("") }
     var branchCode by remember { mutableStateOf("") }
-    var province by remember { mutableStateOf("تهران") }
+    val province = BranchPresets.DEFAULT_PROVINCE
     var city by remember { mutableStateOf("") }
     var itOfficerName by remember { mutableStateOf("") }
     var subnetPrefix by remember { mutableStateOf("172.31.") }
@@ -190,28 +190,6 @@ fun BranchOnboardingScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("onboarding_branch_code")
-                            )
-                        }
-                    }
-
-                    // Quick Province Chips
-                    Text(
-                        text = "انتخاب سریع استان:",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        BranchPresets.provinces.forEach { p ->
-                            val selected = province == p
-                            FilterChip(
-                                selected = selected,
-                                onClick = { province = p },
-                                label = { Text(p, style = MaterialTheme.typography.labelMedium) }
                             )
                         }
                     }

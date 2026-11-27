@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.nettamin.kdqmp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 10
-    versionName = "1.0"
+    versionCode = 12
+    versionName = "1.2"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

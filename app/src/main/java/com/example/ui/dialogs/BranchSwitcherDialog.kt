@@ -46,7 +46,7 @@ fun BranchSwitcherDialog(
     var showCreateForm by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
     var newCode by remember { mutableStateOf("") }
-    var newProvince by remember { mutableStateOf(activeBranch?.province ?: "تهران") }
+    val newProvince = BranchPresets.DEFAULT_PROVINCE
     var newOfficer by remember { mutableStateOf(activeBranch?.itOfficerName ?: "") }
     var newSubnet by remember { mutableStateOf("172.31.") }
     var seedUnits by remember { mutableStateOf(true) }
@@ -162,7 +162,7 @@ fun BranchSwitcherDialog(
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
-                                            text = "کد ${DateUtils.toPersianDigits(branch.branchCode)} | ${branch.province} | رنج ${branch.subnetPrefix}x",
+                                            text = "کد ${DateUtils.toPersianDigits(branch.branchCode)} | رنج ${branch.subnetPrefix}x",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -232,21 +232,6 @@ fun BranchSwitcherDialog(
                                 singleLine = true,
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(0.95f)
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        BranchPresets.provinces.forEach { p ->
-                            FilterChip(
-                                selected = newProvince == p,
-                                onClick = { newProvince = p },
-                                label = { Text(p, fontSize = 12.sp) }
                             )
                         }
                     }

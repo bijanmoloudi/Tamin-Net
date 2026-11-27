@@ -52,11 +52,12 @@ fun NetworkAndNodesScreen(
     val ipConflicts by viewModel.ipConflicts.collectAsState()
     val allOptions by viewModel.allOptions.collectAsState()
 
-    // #23: Dynamic user-defined Racks from ConfigOptionEntity
     val rackOptions = remember(allOptions) {
         val dbRacks = allOptions
             .filter { it.category == BranchPresets.OPT_RACK }
-            .map { it.optionValue }
+            .map { it.optionValue.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
         if (dbRacks.isNotEmpty()) dbRacks else BranchPresets.commonRacks
     }
 
@@ -239,7 +240,7 @@ fun NetworkAndNodesScreen(
                         ) {
                             Icon(Icons.Rounded.FlashOn, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("ایجاد سریع پچ‌پنل A (۲۴ پورت)")
+                            Text("ایجاد سریع پچ‌پنل A")
                         }
                     }
                 }
@@ -687,7 +688,7 @@ private fun CreatePatchPanelDialog(
                     OutlinedTextField(
                         value = panelName,
                         onValueChange = { if (it.length <= 4) panelName = it.uppercase() },
-                        label = { RequiredFieldLabel("شناسه پچ‌پنل (مثلاً A، B، C)") },
+                        label = { RequiredFieldLabel("شناسه پچ‌پنل") },
                         textStyle = TextStyle(fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Bold, textAlign = TextAlign.Left),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),

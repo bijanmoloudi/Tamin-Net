@@ -103,7 +103,6 @@ fun DashboardScreen(
                             )
                             val metaParts = buildList {
                                 activeBranch?.branchCode?.takeIf { it.isNotBlank() }?.let { add("کد شعبه: ${DateUtils.toPersianDigits(it)}") }
-                                activeBranch?.province?.takeIf { it.isNotBlank() }?.let { add(it) }
                                 activeBranch?.itOfficerName?.takeIf { it.isNotBlank() }?.let { add("مسئول IT: $it") }
                             }
                             if (metaParts.isNotEmpty()) {
@@ -292,7 +291,7 @@ fun DashboardScreen(
                     }
                     item {
                         QuickActionButton(
-                            title = "قطعات مصرفی",
+                            title = "انبارداری مصرفی",
                             icon = Icons.Rounded.Inventory,
                             accent = AccentPurple,
                             tag = "quick_consumables",
@@ -431,7 +430,7 @@ fun DashboardScreen(
                             ) {
                                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("ثبت اولین تجهیز", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("ثبت تجهیز", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             OutlinedButton(
                                 onClick = { viewModel.navigateTo(ScreenTab.Employees) },
@@ -442,7 +441,7 @@ fun DashboardScreen(
                             ) {
                                 Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("ثبت / اکسل پرسنل", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("ثبت پرسنل", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }

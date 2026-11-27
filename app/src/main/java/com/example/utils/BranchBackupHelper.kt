@@ -17,7 +17,7 @@ object BranchBackupHelper {
 
     fun toBranchJsonObject(payload: BranchBackupPayload): JSONObject {
         val root = JSONObject()
-        root.put("schemaVersion", 6)
+        root.put("schemaVersion", 7)
         root.put("exportedAt", System.currentTimeMillis())
 
         val b = payload.branch
@@ -183,6 +183,16 @@ object BranchBackupHelper {
                     put("unit", c.unit)
                     put("notes", c.notes)
                     put("updatedAt", c.updatedAt)
+                    put("serialNumber", c.serialNumber)
+                    put("brand", c.brand)
+                    put("model", c.model)
+                    put("connectionType", c.connectionType)
+                    put("status", c.status)
+                    put("currentEmployeeId", c.currentEmployeeId ?: JSONObject.NULL)
+                    put("currentEmployeeName", c.currentEmployeeName)
+                    put("currentLocationName", c.currentLocationName)
+                    put("currentAssetCode", c.currentAssetCode)
+                    put("currentAssetTitle", c.currentAssetTitle)
                 })
             }
         })
@@ -203,6 +213,9 @@ object BranchBackupHelper {
                     put("assetTitle", issue.assetTitle)
                     put("issuedAt", issue.issuedAt)
                     put("notes", issue.notes)
+                    put("serialNumber", issue.serialNumber)
+                    put("actionType", issue.actionType)
+                    put("fromEmployeeName", issue.fromEmployeeName)
                 })
             }
         })
@@ -220,7 +233,7 @@ object BranchBackupHelper {
         val branch = BranchEntity(
             branchCode = bObj.optString("branchCode", "0000"),
             branchName = bObj.optString("branchName", "شعبه بازیابی‌شده"),
-            province = bObj.optString("province", "تهران"),
+            province = bObj.optString("province", BranchPresets.DEFAULT_PROVINCE),
             city = bObj.optString("city", ""),
             orgTitle = bObj.optString("orgTitle", "سازمان تأمین اجتماعی"),
             itOfficerName = bObj.optString("itOfficerName", ""),
@@ -404,13 +417,23 @@ object BranchBackupHelper {
                     id = o.optLong("id", 0L),
                     branchId = 0L,
                     name = o.optString("name"),
-                    category = o.optString("category", "کارتریج و تونر"),
+                    category = o.optString("category", "کارتریج"),
                     compatibleModel = o.optString("compatibleModel", ""),
-                    quantity = o.optInt("quantity", 0),
-                    minThreshold = o.optInt("minThreshold", 2),
+                    quantity = o.optInt("quantity", 1),
+                    minThreshold = o.optInt("minThreshold", 1),
                     unit = o.optString("unit", "عدد"),
                     notes = o.optString("notes", ""),
-                    updatedAt = o.optLong("updatedAt", System.currentTimeMillis())
+                    updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
+                    serialNumber = o.optString("serialNumber", ""),
+                    brand = o.optString("brand", ""),
+                    model = o.optString("model", ""),
+                    connectionType = o.optString("connectionType", ""),
+                    status = o.optString("status", "موجود در انبار"),
+                    currentEmployeeId = if (o.isNull("currentEmployeeId")) null else o.optLong("currentEmployeeId"),
+                    currentEmployeeName = o.optString("currentEmployeeName", ""),
+                    currentLocationName = o.optString("currentLocationName", ""),
+                    currentAssetCode = o.optString("currentAssetCode", ""),
+                    currentAssetTitle = o.optString("currentAssetTitle", "")
                 )
             )
         }
@@ -434,7 +457,10 @@ object BranchBackupHelper {
                     assetCode = o.optString("assetCode", ""),
                     assetTitle = o.optString("assetTitle", ""),
                     issuedAt = o.optLong("issuedAt", System.currentTimeMillis()),
-                    notes = o.optString("notes", "")
+                    notes = o.optString("notes", ""),
+                    serialNumber = o.optString("serialNumber", ""),
+                    actionType = o.optString("actionType", "تحویل به همکار"),
+                    fromEmployeeName = o.optString("fromEmployeeName", "")
                 )
             )
         }
@@ -454,8 +480,8 @@ object BranchBackupHelper {
     }
 
     /**
-     * Full cross-platform USB Sync Package (schema v6) shared between Android & Windows Desktop.
-     * Supports syncing all branches + consumable issuance history + all ConfigOptions in one package.
+     * Full cross-platform USB Sync Package (schema v7) shared between Android & Windows Desktop.
+     * Supports syncing all branches + serial-tracked consumables & timelines + all ConfigOptions in one package.
      */
     fun toSyncPackageJson(
         branches: List<BranchBackupPayload>,
@@ -465,7 +491,7 @@ object BranchBackupHelper {
     ): String {
         val root = JSONObject()
         root.put("packageType", "taminnet_sync")
-        root.put("schemaVersion", 6)
+        root.put("schemaVersion", 7)
         root.put("platform", platform)
         root.put("deviceName", deviceName)
         root.put("exportedAt", System.currentTimeMillis())

@@ -55,7 +55,7 @@ fun EditNodeDialog(
         val dbRacks = allOptions
             .filter { it.category == BranchPresets.OPT_RACK }
             .map { it.optionValue }
-            .distinct()
+            .distinctBy { it.trim().lowercase() }
         if (dbRacks.isNotEmpty()) dbRacks else BranchPresets.commonRacks
     }
 
@@ -395,7 +395,7 @@ fun EditNodeDialog(
                     }
 
                     item {
-                        Text("محل رک (قابل ویرایش در تعاریف پایه):", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = BrandNavyPrimary)
+                        Text("محل رک:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = BrandNavyPrimary)
                         Spacer(modifier = Modifier.height(6.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(rackOptions) { r ->
@@ -414,7 +414,7 @@ fun EditNodeDialog(
                         OutlinedTextField(
                             value = rackLocation,
                             onValueChange = { rackLocation = it },
-                            label = { Text("نام رک (انتخاب از بالا یا تایپ نام جدید)") },
+                            label = { Text("نام رک") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp)

@@ -54,7 +54,9 @@ fun LocationsScreen(
     var showResetRolesConfirm by remember { mutableStateOf(false) }
 
     val jobRoles = remember(allOptions) {
-        allOptions.filter { it.category == BranchPresets.OPT_JOB_ROLE }
+        allOptions
+            .filter { it.category == BranchPresets.OPT_JOB_ROLE }
+            .distinctBy { it.optionValue.trim().lowercase() }
     }
 
     val assetCountByLocation = remember(allAssets) {

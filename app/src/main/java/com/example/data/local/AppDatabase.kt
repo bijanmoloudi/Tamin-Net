@@ -12,6 +12,8 @@ import com.example.utils.BranchPresets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @Database(
     entities = [
@@ -27,7 +29,7 @@ import kotlinx.coroutines.launch
         ConsumableIssueEntity::class,
         ConfigOptionEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -47,10 +49,8 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
-        /**
-         * Preserves all existing user data when upgrading from Room v4 to v5
-         * by adding dedicated motherboard & caseName columns for PC Case assets (#14).
-         */
+        private val seedMutex = Mutex()
+
         val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE assets ADD COLUMN motherboard TEXT NOT NULL DEFAULT ''")
@@ -58,10 +58,6 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        /**
-         * Preserves all existing user data when upgrading from Room v5 to v6
-         * by adding consumable_issues table for IT consumables issuance history & reporting.
-         */
         val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -93,6 +89,63 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Preserves all user data when upgrading from Room v6 to v7:
+         * - Adds serial-tracking columns to `consumables` and `consumable_issues`
+         * - Deduplicates `config_options` and adds a UNIQUE composite index to prevent future duplicates
+         * - Cleans obsolete presets (POS category, 27" monitor size, legacy unit/job-role defaults)
+         * - Updates standard unit names ("امور فنی مستمری‌ها" -> "مستمری‌ها", "اجرائیات و مطالبات" -> "اجرائیات")
+         */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // 1. Serial-tracked consumables columns
+                db.execSQL("ALTER TABLE consumables ADD COLUMN serialNumber TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE consumables ADD COLUMN brand TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE consumables ADD COLUMN model TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE consumables ADD COLUMN connectionType TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE consumables ADD COLUMN status TEXT NOT NULL DEFAULT 'موجود در انبار'")
+                db.execSQL("ALTER TABLE consumables ADD COLUMN currentEmployeeId INTEGER DEFAULT NULL")
+                db.execSQL("ALTER TABLE consumables ADD COLUMN currentEmployeeName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE consumables ADD COLUMN currentLocationName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE consumables ADD COLUMN currentAssetCode TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE consumables ADD COLUMN currentAssetTitle TEXT NOT NULL DEFAULT ''")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_consumables_serialNumber` ON `consumables` (`serialNumber`)")
+
+                // 2. Serial movement timeline columns on consumable_issues
+                db.execSQL("ALTER TABLE consumable_issues ADD COLUMN serialNumber TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE consumable_issues ADD COLUMN actionType TEXT NOT NULL DEFAULT 'تحویل به همکار'")
+                db.execSQL("ALTER TABLE consumable_issues ADD COLUMN fromEmployeeName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_consumable_issues_serialNumber` ON `consumable_issues` (`serialNumber`)")
+
+                // 3. Deduplicate config_options and enforce UNIQUE index
+                db.execSQL(
+                    """
+                    DELETE FROM config_options
+                    WHERE id NOT IN (
+                        SELECT MIN(id) FROM config_options GROUP BY category, itemGroup, optionValue
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_config_options_category_itemGroup_optionValue` ON `config_options` (`category`, `itemGroup`, `optionValue`)"
+                )
+
+                // 4. Remove obsolete categories/sizes & refresh ordered defaults cleanly
+                db.execSQL("DELETE FROM config_options WHERE itemGroup = 'پوز / نوبت‌دهی' OR itemGroup LIKE 'پوز / نوبت‌دهی|%'")
+                db.execSQL("DELETE FROM config_options WHERE category = 'HARDWARE' AND itemGroup = 'MONITOR_SIZE' AND optionValue = '27\"'")
+                db.execSQL("DELETE FROM config_options WHERE category = 'CONSUMABLE_CAT'")
+                db.execSQL("DELETE FROM config_options WHERE category = 'CONSUMABLE_UNIT'")
+                db.execSQL("DELETE FROM config_options WHERE category = 'JOB_ROLE'")
+                db.execSQL("DELETE FROM config_options WHERE category = 'RACK'")
+                db.execSQL("DELETE FROM config_options WHERE category = 'BRAND' AND itemGroup IN ('چاپگر', 'مانیتور')")
+                db.execSQL("DELETE FROM config_options WHERE category = 'MODEL' AND itemGroup IN ('چاپگر|HP', 'چاپگر|G&B', 'چاپگر|Gplus')")
+
+                // 5. Standard location renames for upgraded branches
+                db.execSQL("UPDATE locations SET name = 'مستمری‌ها' WHERE name = 'امور فنی مستمری‌ها'")
+                db.execSQL("UPDATE locations SET name = 'اجرائیات' WHERE name = 'اجرائیات و مطالبات'")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -100,18 +153,9 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "nettamin_commercial_v4.db"
                 )
-                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .addCallback(object : Callback() {
-                        override fun onCreate(db: SupportSQLiteDatabase) {
-                            super.onCreate(db)
-                            INSTANCE?.let { database ->
-                                CoroutineScope(Dispatchers.IO).launch {
-                                    seedReusableHardwareOptions(database)
-                                }
-                            }
-                        }
-
                         override fun onOpen(db: SupportSQLiteDatabase) {
                             super.onOpen(db)
                             INSTANCE?.let { database ->
@@ -128,23 +172,22 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
-         * Builds the full list of reusable quick-select lookup presets (zero fake branches/assets/employees).
-         * Users can edit, delete, or add new entries in every single category via Settings / Locations (#1, #2, #9, #10, #15, #23).
+         * Builds the full, strictly deduplicated list of reusable quick-select lookup presets.
          */
         fun buildDefaultConfigOptions(): List<ConfigOptionEntity> {
             val options = mutableListOf<ConfigOptionEntity>()
 
-            // 1. Brands per asset category (English only #9)
+            // 1. Brands per asset category (ordered by priority)
             BranchPresets.assetCategories.forEach { cat ->
                 BranchPresets.brandsForCategory(cat).distinct().forEach { brand ->
                     options.add(ConfigOptionEntity(category = BranchPresets.OPT_BRAND, itemGroup = cat, optionValue = brand))
                 }
             }
 
-            // 2. Brand-specific models per (assetCategory|brand) (#10)
+            // 2. Brand-specific models per (assetCategory|brand)
             BranchPresets.defaultBrandModels.forEach { (cat, brandMap) ->
                 brandMap.forEach { (brand, models) ->
-                    models.forEach { model ->
+                    models.distinct().forEach { model ->
                         options.add(
                             ConfigOptionEntity(
                                 category = BranchPresets.OPT_MODEL,
@@ -156,7 +199,7 @@ abstract class AppDatabase : RoomDatabase() {
                 }
             }
 
-            // 3. Hardware presets (#14, #15)
+            // 3. Hardware presets
             BranchPresets.cpuTypes.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_CPU_TYPE, optionValue = it)) }
             BranchPresets.cpuSeriesList.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_CPU_SERIES, optionValue = it)) }
             BranchPresets.ramSizes.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_RAM_SIZE, optionValue = it)) }
@@ -166,63 +209,73 @@ abstract class AppDatabase : RoomDatabase() {
             BranchPresets.monitorSizes.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_MONITOR_SIZE, optionValue = it)) }
             BranchPresets.upsRatings.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_UPS_RATING, optionValue = it)) }
 
-            // 4. Organizational Job Roles (#1)
-            BranchPresets.commonJobRoles.forEach {
+            // 4. Organizational Job Roles
+            BranchPresets.commonJobRoles.distinct().forEach {
                 options.add(ConfigOptionEntity(category = BranchPresets.OPT_JOB_ROLE, itemGroup = "GENERAL", optionValue = it))
             }
 
-            // 5. Network Racks (#23)
-            BranchPresets.commonRacks.forEach {
+            // 5. Network Racks
+            BranchPresets.commonRacks.distinct().forEach {
                 options.add(ConfigOptionEntity(category = BranchPresets.OPT_RACK, itemGroup = "GENERAL", optionValue = it))
             }
 
-            // 6. Maintenance & Transfers & Consumables quick-selects (#2)
-            BranchPresets.repairTypes.forEach {
+            // 6. Maintenance & Transfers & Consumables quick-selects
+            BranchPresets.repairTypes.distinct().forEach {
                 options.add(ConfigOptionEntity(category = BranchPresets.OPT_REPAIR_TYPE, itemGroup = "GENERAL", optionValue = it))
             }
-            BranchPresets.repairVendors.forEach {
+            BranchPresets.repairVendors.distinct().forEach {
                 options.add(ConfigOptionEntity(category = BranchPresets.OPT_REPAIR_VENDOR, itemGroup = "GENERAL", optionValue = it))
             }
-            BranchPresets.transferReasons.forEach {
+            BranchPresets.transferReasons.distinct().forEach {
                 options.add(ConfigOptionEntity(category = BranchPresets.OPT_TRANSFER_REASON, itemGroup = "GENERAL", optionValue = it))
             }
-            BranchPresets.consumableCategories.forEach {
+            BranchPresets.consumableCategories.distinct().forEach {
                 options.add(ConfigOptionEntity(category = BranchPresets.OPT_CONSUMABLE_CAT, itemGroup = "GENERAL", optionValue = it))
             }
-            BranchPresets.consumableUnits.forEach {
+            BranchPresets.consumableUnits.distinct().forEach {
                 options.add(ConfigOptionEntity(category = BranchPresets.OPT_CONSUMABLE_UNIT, itemGroup = "GENERAL", optionValue = it))
             }
 
-            return options
+            return options.distinctBy { "${it.category}|${it.itemGroup}|${it.optionValue}" }
         }
 
         /**
-         * Seeds all default quick-select options on fresh install or full reset.
+         * Seeds all default quick-select options on fresh install or full reset (serialized by Mutex).
          */
         suspend fun seedReusableHardwareOptions(db: AppDatabase) {
-            db.configOptionDao().insertOptions(buildDefaultConfigOptions())
+            seedMutex.withLock {
+                db.configOptionDao().insertOptions(buildDefaultConfigOptions())
+            }
         }
 
         /**
-         * Ensures existing v4->v5 upgraded installs receive the new unified preset categories
-         * (BRAND, MODEL, HARDWARE incl. Celeron/Motherboard/CaseName, JOB_ROLE, RACK, etc.)
-         * without deleting any user-added presets.
+         * Serialized via Mutex so concurrent open/create calls can NEVER produce duplicate presets.
+         * Also backfills any newly added preset groups after DB migrations without overwriting user edits.
          */
         suspend fun ensureUnifiedPresetCategoriesSeeded(db: AppDatabase) {
-            val existing = db.configOptionDao().getAllOptionsOnce()
-            val existingCategories = existing.map { it.category }.toSet()
-            val defaults = buildDefaultConfigOptions()
-            val missing = defaults.filter { it.category !in existingCategories }
-            if (missing.isNotEmpty()) {
-                db.configOptionDao().insertOptions(missing)
-            }
-            // Also ensure Celeron exists in CPU_TYPE if user hasn't customized away from v4
-            val existingHwGroups = existing.filter { it.category == BranchPresets.OPT_HARDWARE }.map { it.itemGroup }.toSet()
-            val missingHw = defaults.filter {
-                it.category == BranchPresets.OPT_HARDWARE && it.itemGroup !in existingHwGroups
-            }
-            if (missingHw.isNotEmpty()) {
-                db.configOptionDao().insertOptions(missingHw)
+            seedMutex.withLock {
+                val existing = db.configOptionDao().getAllOptionsOnce()
+                val defaults = buildDefaultConfigOptions()
+
+                if (existing.isEmpty()) {
+                    db.configOptionDao().insertOptions(defaults)
+                    return@withLock
+                }
+
+                // Backfill any category or itemGroup that is completely missing (e.g. after migrations)
+                // and backfill newly added Network Equipment brands/models via IGNORE conflict strategy
+                val existingGroups = existing.map { it.category to it.itemGroup }.toSet()
+                val existingKeys = existing.map { "${it.category}|${it.itemGroup}|${it.optionValue.trim().lowercase()}" }.toSet()
+                val missing = defaults.filter { opt ->
+                    val groupMissing = (opt.category to opt.itemGroup) !in existingGroups
+                    val networkNewOption = (opt.category == BranchPresets.OPT_BRAND && opt.itemGroup == "تجهیزات شبکه") ||
+                        (opt.category == BranchPresets.OPT_MODEL && opt.itemGroup.startsWith("تجهیزات شبکه|"))
+                    val key = "${opt.category}|${opt.itemGroup}|${opt.optionValue.trim().lowercase()}"
+                    groupMissing || (networkNewOption && key !in existingKeys)
+                }
+                if (missing.isNotEmpty()) {
+                    db.configOptionDao().insertOptions(missing)
+                }
             }
         }
     }

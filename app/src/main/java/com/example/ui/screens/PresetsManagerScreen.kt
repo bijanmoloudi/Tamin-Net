@@ -44,7 +44,6 @@ private val presetSections = listOf(
     PresetSection(BranchPresets.OPT_BRAND, "برندها", "برند تجهیزات به تفکیک دسته", isEnglishInput = true),
     PresetSection(BranchPresets.OPT_MODEL, "مدل‌ها", "مدل‌های اختصاصی هر برند", isEnglishInput = true),
     PresetSection(BranchPresets.OPT_HARDWARE, "مشخصات سخت‌افزاری", "پردازنده، رم، هارد، مادربورد و کیس", isEnglishInput = true),
-    PresetSection(BranchPresets.OPT_JOB_ROLE, "سمت‌های سازمانی", "عناوین شغلی پرسنل شعبه"),
     PresetSection(BranchPresets.OPT_RACK, "رک‌های شبکه", "نام رک‌ها و محل نصب پچ‌پنل"),
     PresetSection(BranchPresets.OPT_REPAIR_TYPE, "انواع تعمیرات", "دسته‌بندی نوع خرابی و سرویس"),
     PresetSection(BranchPresets.OPT_REPAIR_VENDOR, "مراکز تعمیرات", "واحدهای مجری یا پیمانکاران تعمیر"),
@@ -118,7 +117,7 @@ fun PresetsManagerScreen(
             opt.category == selectedSectionKey &&
                 opt.itemGroup == activeItemGroup &&
                 (q.isEmpty() || opt.optionValue.contains(q, ignoreCase = true))
-        }
+        }.distinctBy { it.optionValue.trim().lowercase() }
     }
 
     Scaffold(

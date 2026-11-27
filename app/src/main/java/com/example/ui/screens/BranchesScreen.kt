@@ -26,6 +26,7 @@ import com.example.data.local.entities.BranchEntity
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.RequiredFieldLabel
 import com.example.ui.theme.*
+import com.example.utils.BranchPresets
 import com.example.utils.DateUtils
 import com.example.viewmodel.AppViewModel
 import com.example.viewmodel.ScreenTab
@@ -49,7 +50,9 @@ fun BranchesScreen(
 
     var branchName by remember(activeBranch?.id) { mutableStateOf(activeBranch?.branchName.orEmpty()) }
     var branchCode by remember(activeBranch?.id) { mutableStateOf(activeBranch?.branchCode.orEmpty()) }
-    var province by remember(activeBranch?.id) { mutableStateOf(activeBranch?.province.orEmpty()) }
+    var province by remember(activeBranch?.id) {
+        mutableStateOf(activeBranch?.province?.ifBlank { BranchPresets.DEFAULT_PROVINCE } ?: BranchPresets.DEFAULT_PROVINCE)
+    }
     var city by remember(activeBranch?.id) { mutableStateOf(activeBranch?.city.orEmpty()) }
     var orgTitle by remember(activeBranch?.id) { mutableStateOf(activeBranch?.orgTitle ?: "سازمان تأمین اجتماعی") }
     var itOfficer by remember(activeBranch?.id) { mutableStateOf(activeBranch?.itOfficerName.orEmpty()) }
@@ -125,24 +128,14 @@ fun BranchesScreen(
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedTextField(
-                            value = province,
-                            onValueChange = { province = it },
-                            label = { Text("استان") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp)
-                        )
-                        OutlinedTextField(
-                            value = city,
-                            onValueChange = { city = it },
-                            label = { Text("شهر") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp)
-                        )
-                    }
+                    OutlinedTextField(
+                        value = city,
+                        onValueChange = { city = it },
+                        label = { Text("شهر") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    )
 
                     OutlinedTextField(
                         value = orgTitle,
@@ -275,8 +268,7 @@ fun BranchesScreen(
                                     Text(
                                         text = buildList {
                                             if (b.branchCode.isNotBlank()) add("کد ${DateUtils.toPersianDigits(b.branchCode)}")
-                                            if (b.province.isNotBlank()) add(b.province)
-                                            if (b.city.isNotBlank()) add(b.city)
+                                            if (b.city.isNotBlank() && !b.branchName.contains(b.city)) add(b.city)
                                         }.joinToString(" | "),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant

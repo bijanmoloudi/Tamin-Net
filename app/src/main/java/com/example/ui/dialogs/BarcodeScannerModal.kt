@@ -137,7 +137,7 @@ fun BarcodeScannerModal(
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        label = { Text("یا ورود کد اموال (6810/1234)، سریال، IP، نود...") },
+                        label = { Text("کد اموال، سریال، IP یا نود") },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = BrandNavyPrimary) },
                         trailingIcon = {
                             if (query.isNotEmpty()) {
