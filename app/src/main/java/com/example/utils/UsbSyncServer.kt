@@ -207,7 +207,7 @@ class UsbSyncServer(
                         put("app", "TaminNet")
                         put("platform", "android")
                         put("deviceName", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
-                        put("schemaVersion", 7)
+                        put("schemaVersion", 8)
                         put("pinRequired", true)
                     }
                     onStatusUpdate("نسخه ویندوز از طریق کابل USB شناسایی شد")

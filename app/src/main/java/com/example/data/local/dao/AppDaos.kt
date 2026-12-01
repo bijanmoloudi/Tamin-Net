@@ -249,7 +249,7 @@ interface NetworkNodeDao {
     @Query("SELECT COUNT(*) FROM network_nodes WHERE branchId = :branchId AND status = 'reserved'")
     fun getReservedNodeCount(branchId: Long): Flow<Int>
 
-    @Query("UPDATE network_nodes SET status = 'idle', connectedAssetId = NULL, connectedDeviceTitle = '', ipAddress = '', locationOrUser = '' WHERE branchId = :branchId")
+    @Query("UPDATE network_nodes SET status = 'idle', connectedAssetId = NULL, connectedDeviceTitle = '', ipAddress = '', secondaryIpAddress = '', locationOrUser = '' WHERE branchId = :branchId")
     suspend fun resetAllNodesToIdle(branchId: Long)
 
     @Query("DELETE FROM network_nodes WHERE branchId = :branchId AND patchPanel = :panel")

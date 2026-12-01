@@ -61,6 +61,7 @@ fun BarcodeScannerModal(
             asset.assetCode.contains(normalizedQuery, ignoreCase = true) ||
                 asset.serialNumber.contains(normalizedQuery, ignoreCase = true) ||
                 asset.ipAddress.contains(normalizedQuery, ignoreCase = true) ||
+                asset.secondaryIpAddress.contains(normalizedQuery, ignoreCase = true) ||
                 asset.networkNode.contains(normalizedQuery, ignoreCase = true) ||
                 asset.currentEmployeeName.contains(normalizedQuery, ignoreCase = true) ||
                 asset.brand.contains(normalizedQuery, ignoreCase = true) ||

@@ -136,7 +136,10 @@ fun AssetDetailAndTimelineDialog(
                                 }
 
                                 if (asset.networkNode.isNotBlank()) DetailPair("نود شبکه", asset.networkNode, mono = true)
-                                if (asset.ipAddress.isNotBlank()) DetailPair("آدرس IP", asset.ipAddress, mono = true)
+                                if (asset.ipAddress.isNotBlank()) {
+                                    DetailPair(if (asset.secondaryIpAddress.isNotBlank()) "آدرس IP اول" else "آدرس IP", asset.ipAddress, mono = true)
+                                }
+                                if (asset.secondaryIpAddress.isNotBlank()) DetailPair("آدرس IP دوم", asset.secondaryIpAddress, mono = true)
                                 if (asset.macAddress.isNotBlank()) DetailPair("آدرس MAC", asset.macAddress, mono = true)
                                 if (asset.notes.isNotBlank()) DetailPair("یادداشت", asset.notes)
                             }

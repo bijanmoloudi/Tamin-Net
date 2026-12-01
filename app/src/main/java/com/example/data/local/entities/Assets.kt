@@ -43,6 +43,7 @@ data class Assets(
     val serialNumber: String = "",
     val networkNode: String = "",
     val ipAddress: String = "",
+    val secondaryIpAddress: String = "",
     val macAddress: String = "",
     val voipExtension: String = "",
     val isNetworkEnabled: Boolean = false,

@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -57,6 +58,12 @@ fun BranchesScreen(
     var orgTitle by remember(activeBranch?.id) { mutableStateOf(activeBranch?.orgTitle ?: "سازمان تأمین اجتماعی") }
     var itOfficer by remember(activeBranch?.id) { mutableStateOf(activeBranch?.itOfficerName.orEmpty()) }
     var subnetPrefix by remember(activeBranch?.id) { mutableStateOf(activeBranch?.subnetPrefix ?: "172.31.") }
+    var hasSecondarySubnet by remember(activeBranch?.id, activeBranch?.secondarySubnetPrefix) {
+        mutableStateOf(!activeBranch?.secondarySubnetPrefix.isNullOrBlank())
+    }
+    var secondarySubnetPrefix by remember(activeBranch?.id, activeBranch?.secondarySubnetPrefix) {
+        mutableStateOf(activeBranch?.secondarySubnetPrefix.orEmpty())
+    }
 
     var branchToDelete by remember { mutableStateOf<BranchEntity?>(null) }
 
@@ -177,6 +184,78 @@ fun BranchesScreen(
                         }
                     }
 
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(
+                            1.dp,
+                            if (hasSecondarySubnet) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                            else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "رنج IP دوم ویندوز",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "مخصوص شعب ادغامی برای ثبت IP دوم روی کامپیوترها و سیستم‌های ویندوزی",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = hasSecondarySubnet,
+                                    onCheckedChange = { enabled ->
+                                        hasSecondarySubnet = enabled
+                                        if (enabled && secondarySubnetPrefix.isBlank()) {
+                                            secondarySubnetPrefix = "172.31."
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("branches_secondary_subnet_switch")
+                                )
+                            }
+
+                            AnimatedVisibility(visible = hasSecondarySubnet) {
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    OutlinedTextField(
+                                        value = secondarySubnetPrefix,
+                                        onValueChange = { secondarySubnetPrefix = DateUtils.toEnglishDigits(it).replace(" ", "") },
+                                        label = {
+                                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                                Text("پیشوند IP دوم")
+                                            }
+                                        },
+                                        placeholder = { Text("172.31.14.", fontFamily = JetBrainsMonoFontFamily) },
+                                        textStyle = TextStyle(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.SemiBold,
+                                            textAlign = TextAlign.Left
+                                        ),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("branches_secondary_subnet_input"),
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     Button(
                         onClick = {
                             if (branchName.isNotBlank()) {
@@ -187,7 +266,8 @@ fun BranchesScreen(
                                     city = city,
                                     orgTitle = orgTitle,
                                     itOfficerName = itOfficer,
-                                    subnetPrefix = subnetPrefix
+                                    subnetPrefix = subnetPrefix,
+                                    secondarySubnetPrefix = if (hasSecondarySubnet) secondarySubnetPrefix else ""
                                 )
                             }
                         },
@@ -269,6 +349,7 @@ fun BranchesScreen(
                                         text = buildList {
                                             if (b.branchCode.isNotBlank()) add("کد ${DateUtils.toPersianDigits(b.branchCode)}")
                                             if (b.city.isNotBlank() && !b.branchName.contains(b.city)) add(b.city)
+                                            if (b.secondarySubnetPrefix.isNotBlank()) add("دو رنج IP")
                                         }.joinToString(" | "),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant

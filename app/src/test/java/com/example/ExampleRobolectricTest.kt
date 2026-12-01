@@ -834,7 +834,7 @@ class ExampleRobolectricTest {
             )
         )
 
-        // Round-trip through Schema v7 JSON serializer/deserializer first
+        // Round-trip through Schema v8 JSON serializer/deserializer first
         val json = BranchBackupHelper.toSyncPackageJson(
             branches = listOf(incomingBranchPayload),
             configOptions = listOf(
@@ -843,7 +843,7 @@ class ExampleRobolectricTest {
             deviceName = "IT-Office-PC",
             platform = "windows"
         )
-        assertTrue(json.contains("\"schemaVersion\": 7") || json.contains("\"schemaVersion\":7"))
+        assertTrue(json.contains("\"schemaVersion\": 8") || json.contains("\"schemaVersion\":8"))
         val parsed = BranchBackupHelper.fromSyncPackageJson(json)
         assertEquals("windows", parsed.platform)
         assertEquals("IT-Office-PC", parsed.deviceName)
@@ -1178,5 +1178,87 @@ class ExampleRobolectricTest {
         assertTrue(BranchPresets.brandsForCategory("تجهیزات شبکه", "KVM سوییچ").containsAll(listOf("ATEN", "D-Link")))
         assertTrue(BranchPresets.modelsForBrand("تجهیزات شبکه", "ATEN", "KVM سوییچ").contains("CS1308 8-Port"))
         assertTrue(BranchPresets.modelsForBrand("تجهیزات شبکه", "D-Link", "KVM سوییچ").contains("KVM-440 8-Port"))
+    }
+
+    @Test
+    fun `merged branch supports dual static Windows IP on a single network node without affecting non-Windows devices`() = runBlocking {
+        // 1. Verify Windows/compute eligibility rule
+        assertTrue(BranchPresets.supportsDualIp("کامپیوتر", "کیس"))
+        assertTrue(BranchPresets.supportsDualIp("کامپیوتر", "مینی‌کیس"))
+        assertTrue(BranchPresets.supportsDualIp("کامپیوتر", "آل‌این‌وان"))
+        assertTrue(BranchPresets.supportsDualIp("تبلت و لپ‌تاپ", "لپ‌تاپ"))
+        assertTrue(BranchPresets.supportsDualIp("تجهیزات شبکه", "سرور"))
+        assertFalse(BranchPresets.supportsDualIp("چاپگر", "لیزری تک‌کاره"))
+        assertFalse(BranchPresets.supportsDualIp("تلفن VoIP", ""))
+        assertFalse(BranchPresets.supportsDualIp("تجهیزات شبکه", "سوئیچ"))
+        assertFalse(BranchPresets.supportsDualIp("تجهیزات شبکه", "مودم"))
+        assertFalse(BranchPresets.supportsDualIp("مانیتور", ""))
+
+        // 2. Create a merged branch with primary (172.31.11.) and optional secondary (172.31.14.) ranges
+        val branchId = repository.createBranch(
+            branch = BranchEntity(
+                branchCode = "6810",
+                branchName = "شعبه اردکان",
+                province = "یزد",
+                city = "اردکان",
+                subnetPrefix = "172.31.11.",
+                secondarySubnetPrefix = "172.31.14."
+            ),
+            seedStandardLocations = true,
+            seedDefaultPatchPanels = true
+        )
+
+        // 3. Save a Windows Mini PC with TWO static IPs (different last octets) on ONE network port A05
+        val pcId = repository.saveAsset(
+            AssetEntity(
+                branchId = branchId,
+                assetCode = "6810/2001",
+                category = "کامپیوتر",
+                computerType = "مینی‌کیس",
+                brand = "Lenovo",
+                model = "ThinkCentre M70q",
+                isNetworkEnabled = true,
+                networkNode = "A05",
+                ipAddress = "172.31.11.45",
+                secondaryIpAddress = "172.31.14.88",
+                status = "فعال - تحویل",
+                currentEmployeeName = "بیژن مولودی",
+                currentLocationName = "فناوری اطلاعات"
+            )
+        )
+
+        // Verify ONLY ONE port (A05) is active and carries BOTH IPs
+        val allNodes = db.networkNodeDao().getAllNodesByBranchOnce(branchId)
+        val activeNodes = allNodes.filter { it.status == "active" }
+        assertEquals(1, activeNodes.size)
+        assertEquals("A05", activeNodes.first().nodeCode)
+        assertEquals(pcId, activeNodes.first().connectedAssetId)
+        assertEquals("172.31.11.45", activeNodes.first().ipAddress)
+        assertEquals("172.31.14.88", activeNodes.first().secondaryIpAddress)
+
+        // 4. Verify Schema v8 JSON backup round-trip preserves secondarySubnetPrefix and secondaryIpAddress
+        val snapshot = repository.getBranchSnapshot(branchId)!!
+        val json = BranchBackupHelper.toJsonString(snapshot)
+        assertTrue(json.contains("\"schemaVersion\": 8"))
+        assertTrue(json.contains("172.31.14."))
+        assertTrue(json.contains("172.31.14.88"))
+
+        val restoredBranchId = repository.importBranchSnapshot(BranchBackupHelper.fromJsonString(json))
+        val restoredBranch = db.branchDao().getAllBranchesOnce().first { it.id == restoredBranchId }
+        assertEquals("172.31.14.", restoredBranch.secondarySubnetPrefix)
+        val restoredPc = db.assetDao().getAssetsByBranchOnce(restoredBranchId).first { it.assetCode == "6810/2001" }
+        assertEquals("172.31.11.45", restoredPc.ipAddress)
+        assertEquals("172.31.14.88", restoredPc.secondaryIpAddress)
+        val restoredNode = db.networkNodeDao().getNodeByCode(restoredBranchId, "A05")!!
+        assertEquals("172.31.14.88", restoredNode.secondaryIpAddress)
+
+        // 5. Verify Excel exports include dual IP columns cleanly
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val assetsXlsx = ExcelExportHelper.exportAssetsToExcel(context, restoredBranch, listOf(restoredPc))
+        val nodesXlsx = ExcelExportHelper.exportNetworkNodesToExcel(context, restoredBranch, listOf(restoredNode))
+        assertNotNull(assetsXlsx)
+        assertNotNull(nodesXlsx)
+        assertTrue(assetsXlsx!!.length() > 1000L)
+        assertTrue(nodesXlsx!!.length() > 1000L)
     }
 }

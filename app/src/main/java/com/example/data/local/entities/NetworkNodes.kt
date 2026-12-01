@@ -28,6 +28,7 @@ data class NetworkNodes(
     val connectedAssetId: Long? = null,
     val connectedDeviceTitle: String = "",
     val ipAddress: String = "",
+    val secondaryIpAddress: String = "",
     val vlan: String = "VLAN 10 (اداری)",
     val switchPort: String = "",
     val locationOrUser: String = "",

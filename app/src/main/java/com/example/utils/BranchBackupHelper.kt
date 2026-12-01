@@ -17,7 +17,7 @@ object BranchBackupHelper {
 
     fun toBranchJsonObject(payload: BranchBackupPayload): JSONObject {
         val root = JSONObject()
-        root.put("schemaVersion", 7)
+        root.put("schemaVersion", 8)
         root.put("exportedAt", System.currentTimeMillis())
 
         val b = payload.branch
@@ -29,6 +29,7 @@ object BranchBackupHelper {
             put("orgTitle", b.orgTitle)
             put("itOfficerName", b.itOfficerName)
             put("subnetPrefix", b.subnetPrefix)
+            put("secondarySubnetPrefix", b.secondarySubnetPrefix)
         })
 
         root.put("locations", JSONArray().apply {
@@ -79,6 +80,7 @@ object BranchBackupHelper {
                     put("serialNumber", a.serialNumber)
                     put("networkNode", a.networkNode)
                     put("ipAddress", a.ipAddress)
+                    put("secondaryIpAddress", a.secondaryIpAddress)
                     put("macAddress", a.macAddress)
                     put("voipExtension", a.voipExtension)
                     put("isNetworkEnabled", a.isNetworkEnabled)
@@ -163,6 +165,7 @@ object BranchBackupHelper {
                     put("connectedAssetId", n.connectedAssetId ?: JSONObject.NULL)
                     put("connectedDeviceTitle", n.connectedDeviceTitle)
                     put("ipAddress", n.ipAddress)
+                    put("secondaryIpAddress", n.secondaryIpAddress)
                     put("vlan", n.vlan)
                     put("switchPort", n.switchPort)
                     put("locationOrUser", n.locationOrUser)
@@ -237,7 +240,8 @@ object BranchBackupHelper {
             city = bObj.optString("city", ""),
             orgTitle = bObj.optString("orgTitle", "سازمان تأمین اجتماعی"),
             itOfficerName = bObj.optString("itOfficerName", ""),
-            subnetPrefix = bObj.optString("subnetPrefix", "172.31.")
+            subnetPrefix = bObj.optString("subnetPrefix", "172.31."),
+            secondarySubnetPrefix = bObj.optString("secondarySubnetPrefix", "")
         )
 
         val locations = mutableListOf<LocationEntity>()
@@ -300,6 +304,7 @@ object BranchBackupHelper {
                     serialNumber = o.optString("serialNumber", ""),
                     networkNode = o.optString("networkNode", ""),
                     ipAddress = o.optString("ipAddress", ""),
+                    secondaryIpAddress = o.optString("secondaryIpAddress", ""),
                     macAddress = o.optString("macAddress", ""),
                     voipExtension = o.optString("voipExtension", ""),
                     isNetworkEnabled = o.optBoolean("isNetworkEnabled", false),
@@ -400,6 +405,7 @@ object BranchBackupHelper {
                     connectedAssetId = if (o.isNull("connectedAssetId")) null else o.optLong("connectedAssetId"),
                     connectedDeviceTitle = o.optString("connectedDeviceTitle", ""),
                     ipAddress = o.optString("ipAddress", ""),
+                    secondaryIpAddress = o.optString("secondaryIpAddress", ""),
                     vlan = o.optString("vlan", "VLAN 10 (اداری)"),
                     switchPort = o.optString("switchPort", ""),
                     locationOrUser = o.optString("locationOrUser", ""),
@@ -491,7 +497,7 @@ object BranchBackupHelper {
     ): String {
         val root = JSONObject()
         root.put("packageType", "taminnet_sync")
-        root.put("schemaVersion", 7)
+        root.put("schemaVersion", 8)
         root.put("platform", platform)
         root.put("deviceName", deviceName)
         root.put("exportedAt", System.currentTimeMillis())

@@ -45,6 +45,17 @@ object BranchPresets {
         "سایر"
     )
 
+    /**
+     * Only Windows / compute equipment (PCs, Mini PCs, AIOs, Thin Clients, Laptops, Servers)
+     * support a second static IP on the same network port when two branches are merged.
+     * Printers, VoIP phones, scanners, UPS, switches, routers, modems, etc. use only the primary IP.
+     */
+    fun supportsDualIp(category: String, subType: String = ""): Boolean {
+        return category == "کامپیوتر" ||
+            category == "تبلت و لپ‌تاپ" ||
+            (category == "تجهیزات شبکه" && subType == "سرور")
+    }
+
     val assetStatuses = listOf(
         "فعال - تحویل",
         "موجود در انبار",

@@ -226,7 +226,11 @@ fun BranchIpLastOctetInput(
     subnetPrefix: String,
     ipAddress: String,
     onIpAddressChange: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    titleLabel: String = "آدرس IP شعبه | عدد آخر را وارد کنید:",
+    fullIpTitleLabel: String = "آدرس کامل IP:",
+    isSecondary: Boolean = false,
+    inputTestTag: String = "ip_last_octet_input"
 ) {
     val normalizedPrefix = remember(subnetPrefix) {
         val clean = DateUtils.toEnglishDigits(subnetPrefix).trim()
@@ -249,6 +253,11 @@ fun BranchIpLastOctetInput(
         } else ""
     }
 
+    val badgeContainerColor = if (isSecondary) Color(0xFFE0E7FF) else Color(0xFFCCFBF1)
+    val badgeBorderColor = if (isSecondary) Color(0xFF4F46E5) else BrandTealSecondary
+    val badgeTextColor = if (isSecondary) Color(0xFF3730A3) else Color(0xFF0F766E)
+    val accentTextColor = if (isSecondary) Color(0xFF4338CA) else BrandTealSecondary
+
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -259,19 +268,19 @@ fun BranchIpLastOctetInput(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (!useFullIpMode) "آدرس IP شعبه | عدد آخر را وارد کنید:" else "آدرس کامل IP:",
+                text = if (!useFullIpMode) titleLabel else fullIpTitleLabel,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary
+                color = if (isSecondary) Color(0xFF3730A3) else MaterialTheme.colorScheme.primary
             )
             TextButton(
                 onClick = { useFullIpMode = !useFullIpMode },
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
             ) {
                 Text(
-                    text = if (useFullIpMode) "حالت پیشوند شعبه" else "تغییر کل IP",
+                    text = if (useFullIpMode) "حالت پیشوند" else "تغییر کل IP",
                     style = MaterialTheme.typography.labelSmall,
-                    color = BrandTealSecondary
+                    color = accentTextColor
                 )
             }
         }
@@ -286,8 +295,8 @@ fun BranchIpLastOctetInput(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = Color(0xFFCCFBF1),
-                        border = BorderStroke(1.5.dp, BrandTealSecondary),
+                        color = badgeContainerColor,
+                        border = BorderStroke(1.5.dp, badgeBorderColor),
                         modifier = Modifier
                             .weight(1.35f)
                             .height(58.dp)
@@ -301,7 +310,7 @@ fun BranchIpLastOctetInput(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 19.sp,
-                                color = Color(0xFF0F766E),
+                                color = badgeTextColor,
                                 maxLines = 1
                             )
                         }
@@ -339,16 +348,16 @@ fun BranchIpLastOctetInput(
                         modifier = Modifier
                             .width(116.dp)
                             .height(58.dp)
-                            .testTag("ip_last_octet_input")
+                            .testTag(inputTestTag)
                     )
                 }
             }
             if (ipAddress.isNotBlank()) {
                 Text(
-                    text = "IP نهایی ثبت‌شده: $ipAddress",
+                    text = if (isSecondary) "IP دوم ثبت‌شده: $ipAddress" else "IP نهایی ثبت‌شده: $ipAddress",
                     style = MaterialTheme.typography.labelSmall,
                     fontFamily = JetBrainsMonoFontFamily,
-                    color = BrandTealSecondary
+                    color = accentTextColor
                 )
             }
         } else {
@@ -366,7 +375,9 @@ fun BranchIpLastOctetInput(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag(inputTestTag)
                 )
             }
         }

@@ -163,6 +163,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         city: String,
         itOfficerName: String,
         subnetPrefix: String,
+        secondarySubnetPrefix: String = "",
         seedStandardLocations: Boolean,
         seedDefaultPatchPanel: Boolean = true,
         onCreated: ((Long) -> Unit)? = null
@@ -175,7 +176,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     province = province.trim().ifBlank { BranchPresets.DEFAULT_PROVINCE },
                     city = city.trim(),
                     itOfficerName = itOfficerName.trim(),
-                    subnetPrefix = subnetPrefix.trim().ifBlank { "172.31." }
+                    subnetPrefix = subnetPrefix.trim().ifBlank { "172.31." },
+                    secondarySubnetPrefix = secondarySubnetPrefix.trim()
                 ),
                 seedStandardLocations = seedStandardLocations,
                 seedDefaultPatchPanels = seedDefaultPatchPanel
@@ -193,7 +195,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         city: String,
         orgTitle: String,
         itOfficerName: String,
-        subnetPrefix: String
+        subnetPrefix: String,
+        secondarySubnetPrefix: String = activeBranch.value?.secondarySubnetPrefix.orEmpty()
     ) {
         val current = activeBranch.value ?: return
         viewModelScope.launch {
@@ -205,7 +208,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     city = city.trim(),
                     orgTitle = orgTitle.trim().ifBlank { "سازمان تأمین اجتماعی" },
                     itOfficerName = itOfficerName.trim(),
-                    subnetPrefix = subnetPrefix.trim()
+                    subnetPrefix = subnetPrefix.trim(),
+                    secondarySubnetPrefix = secondarySubnetPrefix.trim()
                 )
             )
             showToast("مشخصات شعبه «${branchName.trim()}» ذخیره شد.")
@@ -296,6 +300,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     asset.currentLocationName.contains(q, ignoreCase = true) ||
                     asset.networkNode.contains(q, ignoreCase = true) ||
                     asset.ipAddress.contains(q, ignoreCase = true) ||
+                    asset.secondaryIpAddress.contains(q, ignoreCase = true) ||
                     asset.voipExtension.contains(q, ignoreCase = true) ||
                     asset.motherboard.contains(q, ignoreCase = true) ||
                     asset.caseName.contains(q, ignoreCase = true)
@@ -339,10 +344,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val ipConflicts: StateFlow<List<IpConflict>> = allAssets
         .map { assets ->
             assets
-                .filter { it.ipAddress.isNotBlank() && it.ipAddress != "---" }
-                .groupBy { it.ipAddress.trim() }
-                .filter { (_, list) -> list.size > 1 }
-                .map { (ip, list) -> IpConflict(ip, list.map { it.assetCode }) }
+                .flatMap { asset ->
+                    listOf(asset.ipAddress.trim(), asset.secondaryIpAddress.trim())
+                        .filter { it.isNotBlank() && it != "---" }
+                        .distinct()
+                        .map { ip -> ip to asset.assetCode }
+                }
+                .groupBy({ it.first }, { it.second })
+                .filter { (_, codes) -> codes.size > 1 }
+                .map { (ip, codes) -> IpConflict(ip, codes) }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -462,17 +472,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         connectedAssetId: Long?,
         device: String,
         ip: String,
+        secondaryIp: String = "",
         vlan: String,
         switchPort: String,
         userLoc: String,
         rackLocation: String
     ) {
         viewModelScope.launch {
-            val isOccupied = device.isNotBlank() || connectedAssetId != null || ip.isNotBlank()
+            val isOccupied = device.isNotBlank() || connectedAssetId != null || ip.isNotBlank() || secondaryIp.isNotBlank()
             val updated = node.copy(
                 connectedAssetId = connectedAssetId,
                 connectedDeviceTitle = device.trim(),
                 ipAddress = ip.trim(),
+                secondaryIpAddress = secondaryIp.trim(),
                 vlan = vlan.trim(),
                 switchPort = switchPort.trim(),
                 locationOrUser = userLoc.trim(),
@@ -492,6 +504,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 connectedAssetId = null,
                 connectedDeviceTitle = "",
                 ipAddress = "",
+                secondaryIpAddress = "",
                 switchPort = "",
                 locationOrUser = ""
             )
@@ -692,7 +705,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         reason: String,
         docNum: String,
         newNetworkNode: String = asset.networkNode,
-        newIpAddress: String = asset.ipAddress
+        newIpAddress: String = asset.ipAddress,
+        newSecondaryIpAddress: String = asset.secondaryIpAddress
     ) {
         viewModelScope.launch {
             repository.transferAsset(
@@ -703,7 +717,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 transferReason = reason,
                 docNumber = docNum,
                 newNetworkNode = newNetworkNode,
-                newIpAddress = newIpAddress
+                newIpAddress = newIpAddress,
+                newSecondaryIpAddress = newSecondaryIpAddress
             )
             showTransferDialog.value = null
             showToast("انتقال دارایی ${asset.assetCode} ثبت شد.")

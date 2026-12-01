@@ -100,11 +100,13 @@ fun AssetEditDialog(
         mutableStateOf(
             initialAsset.isNetworkEnabled ||
                 initialAsset.ipAddress.isNotBlank() ||
+                initialAsset.secondaryIpAddress.isNotBlank() ||
                 initialAsset.networkNode.isNotBlank()
         )
     }
     var networkNode by remember { mutableStateOf(initialAsset.networkNode) }
     var ipAddress by remember { mutableStateOf(initialAsset.ipAddress) }
+    var secondaryIpAddress by remember { mutableStateOf(initialAsset.secondaryIpAddress) }
     var macAddress by remember { mutableStateOf(initialAsset.macAddress) }
 
     // Assignment & Status
@@ -122,6 +124,9 @@ fun AssetEditDialog(
 
     // #14: Special PC Case mode -> hide Brand & Model, capture Motherboard + Case Name + CPU/RAM/Storage
     val isPcCase = category == "کامپیوتر" && subType == "کیس"
+    val canHaveSecondaryIp = BranchPresets.supportsDualIp(category, subType)
+    val branchSecondarySubnet = activeBranch?.secondarySubnetPrefix.orEmpty().trim()
+    val showSecondaryIpField = canHaveSecondaryIp && (branchSecondarySubnet.isNotBlank() || secondaryIpAddress.isNotBlank())
 
     val availableFreeNodes = remember(allNodes, initialAsset.networkNode) {
         allNodes.filter { it.status == "idle" || it.nodeCode == initialAsset.networkNode }
@@ -330,6 +335,9 @@ fun AssetEditDialog(
                                             screenSize = ""
                                             powerRating = ""
                                             voipExtension = ""
+                                            if (!BranchPresets.supportsDualIp(cat, subType)) {
+                                                secondaryIpAddress = ""
+                                            }
                                             isNetworkEnabled = cat in listOf("کامپیوتر", "چاپگر", "تلفن VoIP", "تجهیزات شبکه", "تبلت و لپ‌تاپ")
                                         }
                                     },
@@ -421,6 +429,9 @@ fun AssetEditDialog(
                                             if (category == "کامپیوتر" && st == "کیس") {
                                                 brand = ""
                                                 model = ""
+                                            }
+                                            if (!BranchPresets.supportsDualIp(category, st)) {
+                                                secondaryIpAddress = ""
                                             }
                                         },
                                         label = { Text(st, style = MaterialTheme.typography.labelMedium) },
@@ -727,8 +738,22 @@ fun AssetEditDialog(
                                     BranchIpLastOctetInput(
                                         subnetPrefix = activeBranch?.subnetPrefix ?: "172.31.",
                                         ipAddress = ipAddress,
-                                        onIpAddressChange = { ipAddress = it }
+                                        onIpAddressChange = { ipAddress = it },
+                                        titleLabel = if (showSecondaryIpField) "آدرس IP اول شعبه | عدد آخر را وارد کنید:" else "آدرس IP شعبه | عدد آخر را وارد کنید:"
                                     )
+
+                                    if (showSecondaryIpField) {
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+                                        BranchIpLastOctetInput(
+                                            subnetPrefix = branchSecondarySubnet.ifBlank { activeBranch?.subnetPrefix ?: "172.31." },
+                                            ipAddress = secondaryIpAddress,
+                                            onIpAddressChange = { secondaryIpAddress = it },
+                                            titleLabel = "آدرس IP دوم ویندوز | عدد آخر را وارد کنید:",
+                                            fullIpTitleLabel = "آدرس کامل IP دوم:",
+                                            isSecondary = true,
+                                            inputTestTag = "secondary_ip_last_octet_input"
+                                        )
+                                    }
 
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OutlinedTextField(
@@ -917,6 +942,7 @@ fun AssetEditDialog(
                                     serialNumber = serialNumber.trim(),
                                     networkNode = if (isNetworkEnabled) networkNode.trim() else "",
                                     ipAddress = if (isNetworkEnabled) ipAddress.trim() else "",
+                                    secondaryIpAddress = if (isNetworkEnabled && canHaveSecondaryIp) secondaryIpAddress.trim() else "",
                                     macAddress = if (isNetworkEnabled) macAddress.trim() else "",
                                     voipExtension = if (category == "تلفن VoIP") voipExtension.trim() else "",
                                     isNetworkEnabled = isNetworkEnabled,

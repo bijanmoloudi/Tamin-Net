@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -55,6 +56,8 @@ fun BranchOnboardingScreen(
     var city by remember { mutableStateOf("") }
     var itOfficerName by remember { mutableStateOf("") }
     var subnetPrefix by remember { mutableStateOf("172.31.") }
+    var hasSecondarySubnet by remember { mutableStateOf(false) }
+    var secondarySubnetPrefix by remember { mutableStateOf("") }
     var seedLocations by remember { mutableStateOf(true) }
     val themeExtras = LocalThemeExtras.current
 
@@ -266,6 +269,60 @@ fun BranchOnboardingScreen(
                         )
                     }
 
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "رنج IP دوم ویندوز",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "مخصوص شعب ادغامی برای ثبت IP دوم روی کامپیوترها",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = hasSecondarySubnet,
+                            onCheckedChange = { enabled ->
+                                hasSecondarySubnet = enabled
+                                if (enabled && secondarySubnetPrefix.isBlank()) {
+                                    secondarySubnetPrefix = "172.31."
+                                }
+                            }
+                        )
+                    }
+
+                    AnimatedVisibility(visible = hasSecondarySubnet) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            OutlinedTextField(
+                                value = secondarySubnetPrefix,
+                                onValueChange = { secondarySubnetPrefix = DateUtils.toEnglishDigits(it).replace(" ", "") },
+                                label = {
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                        Text("پیشوند IP دوم")
+                                    }
+                                },
+                                placeholder = { Text("172.31.14.", fontFamily = JetBrainsMonoFontFamily) },
+                                textStyle = TextStyle(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Left,
+                                    fontSize = 16.sp
+                                ),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                     Row(
@@ -305,6 +362,7 @@ fun BranchOnboardingScreen(
                                 city = city.ifBlank { province },
                                 itOfficerName = itOfficerName,
                                 subnetPrefix = subnetPrefix,
+                                secondarySubnetPrefix = if (hasSecondarySubnet) secondarySubnetPrefix else "",
                                 seedStandardLocations = seedLocations,
                                 seedDefaultPatchPanel = true
                             )

@@ -53,6 +53,10 @@ fun AssetTransferDialog(
     var docNumber by remember { mutableStateOf("") }
     var newNetworkNode by remember { mutableStateOf(asset.networkNode) }
     var newIpAddress by remember { mutableStateOf(asset.ipAddress) }
+    var newSecondaryIpAddress by remember { mutableStateOf(asset.secondaryIpAddress) }
+    val canDualIp = BranchPresets.supportsDualIp(asset.category, asset.computerType)
+    val branchSecondarySubnet = activeBranch?.secondarySubnetPrefix.orEmpty().trim()
+    val showSecondaryIpField = canDualIp && (branchSecondarySubnet.isNotBlank() || newSecondaryIpAddress.isNotBlank())
 
     val freeNodes = remember(allNodes, asset.networkNode) {
         allNodes.filter { it.status == "idle" || it.nodeCode == asset.networkNode }
@@ -189,15 +193,28 @@ fun AssetTransferDialog(
                         )
                     }
 
-                    if (asset.isNetworkEnabled || asset.networkNode.isNotBlank() || asset.ipAddress.isNotBlank()) {
+                    if (asset.isNetworkEnabled || asset.networkNode.isNotBlank() || asset.ipAddress.isNotBlank() || asset.secondaryIpAddress.isNotBlank()) {
                         item {
                             Text("به‌روزرسانی نود و IP پس از جابجایی:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = BrandNavyPrimary)
                             Spacer(modifier = Modifier.height(8.dp))
                             BranchIpLastOctetInput(
                                 subnetPrefix = activeBranch?.subnetPrefix ?: "172.31.",
                                 ipAddress = newIpAddress,
-                                onIpAddressChange = { newIpAddress = it }
+                                onIpAddressChange = { newIpAddress = it },
+                                titleLabel = if (showSecondaryIpField) "آدرس IP اول شعبه | عدد آخر را وارد کنید:" else "آدرس IP شعبه | عدد آخر را وارد کنید:"
                             )
+                            if (showSecondaryIpField) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                BranchIpLastOctetInput(
+                                    subnetPrefix = branchSecondarySubnet.ifBlank { activeBranch?.subnetPrefix ?: "172.31." },
+                                    ipAddress = newSecondaryIpAddress,
+                                    onIpAddressChange = { newSecondaryIpAddress = it },
+                                    titleLabel = "آدرس IP دوم ویندوز | عدد آخر را وارد کنید:",
+                                    fullIpTitleLabel = "آدرس کامل IP دوم:",
+                                    isSecondary = true,
+                                    inputTestTag = "transfer_secondary_ip_input"
+                                )
+                            }
                             Spacer(modifier = Modifier.height(8.dp))
                             OutlinedTextField(
                                 value = newNetworkNode,
@@ -267,7 +284,8 @@ fun AssetTransferDialog(
                                 reason = reason,
                                 docNum = docNumber.trim(),
                                 newNetworkNode = newNetworkNode.trim(),
-                                newIpAddress = newIpAddress.trim()
+                                newIpAddress = newIpAddress.trim(),
+                                newSecondaryIpAddress = if (canDualIp) newSecondaryIpAddress.trim() else ""
                             )
                         },
                         modifier = Modifier

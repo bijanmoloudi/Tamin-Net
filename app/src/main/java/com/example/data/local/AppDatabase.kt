@@ -29,7 +29,7 @@ import kotlinx.coroutines.sync.withLock
         ConsumableIssueEntity::class,
         ConfigOptionEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -146,6 +146,19 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Preserves all user data when upgrading from Room v7 to v8:
+         * - Adds optional secondarySubnetPrefix on branches for merged branches
+         * - Adds optional secondaryIpAddress on assets and network_nodes for Windows dual static IP
+         */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE branches ADD COLUMN secondarySubnetPrefix TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE assets ADD COLUMN secondaryIpAddress TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE network_nodes ADD COLUMN secondaryIpAddress TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -153,7 +166,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "nettamin_commercial_v4.db"
                 )
-                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .addCallback(object : Callback() {
                         override fun onOpen(db: SupportSQLiteDatabase) {

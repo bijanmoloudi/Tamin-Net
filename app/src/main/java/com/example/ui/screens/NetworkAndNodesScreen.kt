@@ -107,8 +107,13 @@ fun NetworkAndNodesScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = BrandNavyPrimary
                             )
+                            val rangeLabel = buildString {
+                                append("رنج IP شعبه: ${activeBranch?.subnetPrefix ?: "---"}x")
+                                val sec = activeBranch?.secondarySubnetPrefix.orEmpty().trim()
+                                if (sec.isNotBlank()) append("  |  دوم: ${sec}x")
+                            }
                             Text(
-                                text = "رنج IP شعبه: ${activeBranch?.subnetPrefix ?: "---"}x",
+                                text = rangeLabel,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontFamily = JetBrainsMonoFontFamily,
                                 color = LightOnSurfaceVariant
@@ -456,7 +461,16 @@ private fun PatchPanelMatrixCard(
                                 )
                                 Text(
                                     text = when (node.status) {
-                                        "active" -> node.ipAddress.substringAfterLast(".").ifBlank { "متصل" }
+                                        "active" -> {
+                                            val oct1 = node.ipAddress.substringAfterLast(".").trim()
+                                            val oct2 = node.secondaryIpAddress.substringAfterLast(".").trim()
+                                            when {
+                                                oct1.isNotBlank() && oct2.isNotBlank() -> "$oct1/$oct2"
+                                                oct1.isNotBlank() -> oct1
+                                                oct2.isNotBlank() -> oct2
+                                                else -> "متصل"
+                                            }
+                                        }
                                         "reserved" -> "رزرو"
                                         else -> "آزاد"
                                     },
@@ -586,7 +600,14 @@ private fun NodeInspectorCard(
 
                 // #22: VLAN and Switch Port intentionally removed
                 NodeDetailLine("تجهیز متصل", node.connectedDeviceTitle.ifBlank { "بدون تجهیز" })
-                NodeDetailLine("آدرس IP", node.ipAddress.ifBlank { "---" }, isMono = true)
+                NodeDetailLine(
+                    if (node.secondaryIpAddress.isNotBlank()) "آدرس IP اول" else "آدرس IP",
+                    node.ipAddress.ifBlank { "---" },
+                    isMono = true
+                )
+                if (node.secondaryIpAddress.isNotBlank()) {
+                    NodeDetailLine("آدرس IP دوم", node.secondaryIpAddress, isMono = true)
+                }
                 NodeDetailLine("محل رک", node.rackLocation.ifBlank { "رک شعبه اصلی" })
                 NodeDetailLine("واحد / کاربر", node.locationOrUser.ifBlank { "---" })
 

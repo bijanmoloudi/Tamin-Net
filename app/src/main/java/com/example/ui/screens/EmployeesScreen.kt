@@ -427,7 +427,8 @@ private fun EmployeeItemCard(
                             Text(
                                 text = buildString {
                                     append(asset.assetCode)
-                                    if (asset.ipAddress.isNotBlank()) append(" (${asset.ipAddress})")
+                                    val ips = listOf(asset.ipAddress, asset.secondaryIpAddress).filter { it.isNotBlank() }
+                                    if (ips.isNotEmpty()) append(" (${ips.joinToString(" / ")})")
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 fontFamily = JetBrainsMonoFontFamily,

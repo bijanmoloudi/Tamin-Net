@@ -120,7 +120,8 @@ class AssetRepository(private val db: AppDatabase) {
         transferReason: String,
         docNumber: String,
         newNetworkNode: String = asset.networkNode,
-        newIpAddress: String = asset.ipAddress
+        newIpAddress: String = asset.ipAddress,
+        newSecondaryIpAddress: String = asset.secondaryIpAddress
     ) {
         val oldEmployeeId = asset.currentEmployeeId
         val oldEmployeeName = asset.currentEmployeeName
@@ -130,6 +131,11 @@ class AssetRepository(private val db: AppDatabase) {
         val isReturningToStorage = newEmployeeId == null
         val targetNode = if (isReturningToStorage) "" else newNetworkNode.trim().uppercase(Locale.US)
         val targetIp = if (isReturningToStorage) "" else newIpAddress.trim()
+        val targetSecondaryIp = if (isReturningToStorage || !BranchPresets.supportsDualIp(asset.category, asset.computerType)) {
+            ""
+        } else {
+            newSecondaryIpAddress.trim()
+        }
 
         val updatedAsset = asset.copy(
             currentEmployeeId = newEmployeeId,
@@ -137,7 +143,8 @@ class AssetRepository(private val db: AppDatabase) {
             currentLocationName = newLocation,
             networkNode = targetNode,
             ipAddress = targetIp,
-            isNetworkEnabled = targetNode.isNotBlank() || targetIp.isNotBlank(),
+            secondaryIpAddress = targetSecondaryIp,
+            isNetworkEnabled = targetNode.isNotBlank() || targetIp.isNotBlank() || targetSecondaryIp.isNotBlank(),
             status = if (newEmployeeId != null) "فعال - تحویل" else "موجود در انبار",
             assignedDate = System.currentTimeMillis()
         )
@@ -185,6 +192,7 @@ class AssetRepository(private val db: AppDatabase) {
                         connectedAssetId = null,
                         connectedDeviceTitle = "",
                         ipAddress = "",
+                        secondaryIpAddress = "",
                         locationOrUser = ""
                     )
                 )
@@ -216,6 +224,7 @@ class AssetRepository(private val db: AppDatabase) {
                         connectedAssetId = assetId,
                         connectedDeviceTitle = deviceTitle,
                         ipAddress = newAsset.ipAddress,
+                        secondaryIpAddress = newAsset.secondaryIpAddress,
                         locationOrUser = userOrLoc
                     )
                 )
@@ -235,6 +244,7 @@ class AssetRepository(private val db: AppDatabase) {
                     connectedAssetId = null,
                     connectedDeviceTitle = "",
                     ipAddress = "",
+                    secondaryIpAddress = "",
                     locationOrUser = ""
                 )
             )
@@ -475,15 +485,23 @@ class AssetRepository(private val db: AppDatabase) {
             }
         }
 
-        // If linked to an asset, reflect node code & IP back onto the asset
+        // If linked to an asset, reflect node code & primary/secondary IPs back onto the asset
         node.connectedAssetId?.let { assetId ->
             val asset = db.assetDao().getAssetById(assetId)
             if (asset != null) {
+                val canDualIp = BranchPresets.supportsDualIp(asset.category, asset.computerType)
+                val nextSecondaryIp = when {
+                    !canDualIp -> ""
+                    node.status == "idle" -> asset.secondaryIpAddress
+                    else -> node.secondaryIpAddress
+                }
+                val nextIp = if (node.status == "idle") asset.ipAddress else node.ipAddress.ifBlank { asset.ipAddress }
                 db.assetDao().updateAsset(
                     asset.copy(
                         networkNode = if (node.status == "idle") "" else node.nodeCode,
-                        ipAddress = if (node.status == "idle") asset.ipAddress else node.ipAddress.ifBlank { asset.ipAddress },
-                        isNetworkEnabled = node.status != "idle" || asset.ipAddress.isNotBlank()
+                        ipAddress = nextIp,
+                        secondaryIpAddress = nextSecondaryIp,
+                        isNetworkEnabled = node.status != "idle" || nextIp.isNotBlank() || nextSecondaryIp.isNotBlank()
                     )
                 )
             }
@@ -764,8 +782,13 @@ class AssetRepository(private val db: AppDatabase) {
                         city = incoming.branch.city.ifBlank { matchedBranch.city },
                         orgTitle = incoming.branch.orgTitle.ifBlank { matchedBranch.orgTitle },
                         itOfficerName = incoming.branch.itOfficerName.ifBlank { matchedBranch.itOfficerName },
-                        subnetPrefix = incoming.branch.subnetPrefix.ifBlank { matchedBranch.subnetPrefix }
+                        subnetPrefix = incoming.branch.subnetPrefix.ifBlank { matchedBranch.subnetPrefix },
+                        secondarySubnetPrefix = incoming.branch.secondarySubnetPrefix
                     )
+                )
+            } else if (matchedBranch.secondarySubnetPrefix.isBlank() && incoming.branch.secondarySubnetPrefix.isNotBlank()) {
+                db.branchDao().updateBranch(
+                    matchedBranch.copy(secondarySubnetPrefix = incoming.branch.secondarySubnetPrefix)
                 )
             }
         }
@@ -909,8 +932,8 @@ class AssetRepository(private val db: AppDatabase) {
                 )
                 nodesAdded++
             } else {
-                val incomingHasData = incNode.status != "idle" || incNode.ipAddress.isNotBlank() || incNode.connectedDeviceTitle.isNotBlank()
-                val localIsIdle = match.status == "idle" && match.ipAddress.isBlank() && match.connectedDeviceTitle.isBlank()
+                val incomingHasData = incNode.status != "idle" || incNode.ipAddress.isNotBlank() || incNode.secondaryIpAddress.isNotBlank() || incNode.connectedDeviceTitle.isNotBlank()
+                val localIsIdle = match.status == "idle" && match.ipAddress.isBlank() && match.secondaryIpAddress.isBlank() && match.connectedDeviceTitle.isBlank()
                 if (preferIncomingOnConflict || (incomingHasData && localIsIdle)) {
                     val updated = incNode.copy(
                         id = match.id,

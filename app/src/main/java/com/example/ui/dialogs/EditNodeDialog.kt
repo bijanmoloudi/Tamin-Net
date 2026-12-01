@@ -87,9 +87,13 @@ fun EditNodeDialog(
     var assetFilterQuery by remember { mutableStateOf("") }
 
     var ipAddress by remember { mutableStateOf(node.ipAddress) }
+    var secondaryIpAddress by remember { mutableStateOf(node.secondaryIpAddress) }
     var rackLocation by remember {
         mutableStateOf(node.rackLocation.ifBlank { rackOptions.firstOrNull() ?: "رک سوئیچ‌ها" })
     }
+    val canNodeDualIp = selectedAsset?.let { BranchPresets.supportsDualIp(it.category, it.computerType) } ?: true
+    val branchSecondarySubnet = activeBranch?.secondarySubnetPrefix.orEmpty().trim()
+    val showSecondaryIpField = canNodeDualIp && (branchSecondarySubnet.isNotBlank() || secondaryIpAddress.isNotBlank())
 
     val filteredAssets = remember(allAssets, assetFilterQuery) {
         val q = DateUtils.toEnglishDigits(assetFilterQuery).trim()
@@ -260,6 +264,9 @@ fun EditNodeDialog(
                                                 if (asset.ipAddress.isNotBlank()) {
                                                     ipAddress = asset.ipAddress
                                                 }
+                                                secondaryIpAddress = if (BranchPresets.supportsDualIp(asset.category, asset.computerType)) {
+                                                    asset.secondaryIpAddress
+                                                } else ""
                                                 assetMenuExpanded = false
                                                 assetFilterQuery = ""
                                             }
@@ -390,8 +397,21 @@ fun EditNodeDialog(
                         BranchIpLastOctetInput(
                             subnetPrefix = activeBranch?.subnetPrefix ?: "172.31.",
                             ipAddress = ipAddress,
-                            onIpAddressChange = { ipAddress = it }
+                            onIpAddressChange = { ipAddress = it },
+                            titleLabel = if (showSecondaryIpField) "آدرس IP اول شعبه | عدد آخر را وارد کنید:" else "آدرس IP شعبه | عدد آخر را وارد کنید:"
                         )
+                        if (showSecondaryIpField) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            BranchIpLastOctetInput(
+                                subnetPrefix = branchSecondarySubnet.ifBlank { activeBranch?.subnetPrefix ?: "172.31." },
+                                ipAddress = secondaryIpAddress,
+                                onIpAddressChange = { secondaryIpAddress = it },
+                                titleLabel = "آدرس IP دوم ویندوز | عدد آخر را وارد کنید:",
+                                fullIpTitleLabel = "آدرس کامل IP دوم:",
+                                isSecondary = true,
+                                inputTestTag = "node_secondary_ip_input"
+                            )
+                        }
                     }
 
                     item {
@@ -461,6 +481,7 @@ fun EditNodeDialog(
                                 connectedAssetId = selectedAssetId,
                                 device = computedDeviceTitle,
                                 ip = ipAddress.trim(),
+                                secondaryIp = if (canNodeDualIp) secondaryIpAddress.trim() else "",
                                 vlan = "",
                                 switchPort = "",
                                 userLoc = computedUserLoc,

@@ -1,5 +1,6 @@
 package com.example.ui.dialogs
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -49,6 +50,8 @@ fun BranchSwitcherDialog(
     val newProvince = BranchPresets.DEFAULT_PROVINCE
     var newOfficer by remember { mutableStateOf(activeBranch?.itOfficerName ?: "") }
     var newSubnet by remember { mutableStateOf("172.31.") }
+    var newHasSecondarySubnet by remember { mutableStateOf(false) }
+    var newSecondarySubnet by remember { mutableStateOf("") }
     var seedUnits by remember { mutableStateOf(true) }
 
     ModernRtlDialog(onDismissRequest = onDismiss) {
@@ -161,8 +164,13 @@ fun BranchSwitcherDialog(
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold
                                         )
+                                        val rangeText = if (branch.secondarySubnetPrefix.isNotBlank()) {
+                                            "رنج ${branch.subnetPrefix}x و ${branch.secondarySubnetPrefix}x"
+                                        } else {
+                                            "رنج ${branch.subnetPrefix}x"
+                                        }
                                         Text(
-                                            text = "کد ${DateUtils.toPersianDigits(branch.branchCode)} | رنج ${branch.subnetPrefix}x",
+                                            text = "کد ${DateUtils.toPersianDigits(branch.branchCode)} | $rangeText",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -268,6 +276,54 @@ fun BranchSwitcherDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("رنج IP دوم ویندوز", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                "مخصوص شعب ادغامی برای کامپیوترها",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = newHasSecondarySubnet,
+                            onCheckedChange = { enabled ->
+                                newHasSecondarySubnet = enabled
+                                if (enabled && newSecondarySubnet.isBlank()) {
+                                    newSecondarySubnet = "172.31."
+                                }
+                            }
+                        )
+                    }
+
+                    AnimatedVisibility(visible = newHasSecondarySubnet) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            OutlinedTextField(
+                                value = newSecondarySubnet,
+                                onValueChange = { newSecondarySubnet = DateUtils.toEnglishDigits(it).replace(" ", "") },
+                                label = {
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                        Text("پیشوند IP دوم")
+                                    }
+                                },
+                                placeholder = { Text("172.31.14.", fontFamily = JetBrainsMonoFontFamily) },
+                                textStyle = TextStyle(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Left
+                                ),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
                         Text("ایجاد ۱۶ واحد استاندارد شعبه", fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         Switch(checked = seedUnits, onCheckedChange = { seedUnits = it })
                     }
@@ -298,6 +354,7 @@ fun BranchSwitcherDialog(
                                     city = newProvince,
                                     itOfficerName = newOfficer,
                                     subnetPrefix = newSubnet,
+                                    secondarySubnetPrefix = if (newHasSecondarySubnet) newSecondarySubnet else "",
                                     seedStandardLocations = seedUnits,
                                     seedDefaultPatchPanel = true
                                 ) {

@@ -16,6 +16,7 @@ data class BranchEntity(
     val orgTitle: String = "سازمان تأمین اجتماعی",
     val itOfficerName: String = "",
     val subnetPrefix: String = "172.31.",
+    val secondarySubnetPrefix: String = "",
     val createdAt: Long = System.currentTimeMillis()
 )
 

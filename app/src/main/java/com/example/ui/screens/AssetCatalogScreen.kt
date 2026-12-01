@@ -557,6 +557,7 @@ private fun AssetCatalogCard(
                 }
                 if (asset.networkNode.isNotBlank()) add("نود ${asset.networkNode}")
                 if (asset.ipAddress.isNotBlank()) add(asset.ipAddress)
+                if (asset.secondaryIpAddress.isNotBlank()) add("IP2: ${asset.secondaryIpAddress}")
             }
             if (specChips.isNotEmpty()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
