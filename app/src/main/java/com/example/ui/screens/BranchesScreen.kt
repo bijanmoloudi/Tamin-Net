@@ -205,13 +205,13 @@ fun BranchesScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "رنج IP دوم ویندوز",
+                                        text = "این شعبه ادغامی است",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "مخصوص شعب ادغامی برای ثبت IP دوم روی کامپیوترها و سیستم‌های ویندوزی",
+                                        text = "در صورت ادغام دو شعبه، رنج IP دوم فقط برای تجهیزات ویندوزی فعال می‌شود",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -235,7 +235,7 @@ fun BranchesScreen(
                                         onValueChange = { secondarySubnetPrefix = DateUtils.toEnglishDigits(it).replace(" ", "") },
                                         label = {
                                             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                                Text("پیشوند IP دوم")
+                                                Text("رنج IP دوم ویندوز")
                                             }
                                         },
                                         placeholder = { Text("172.31.14.", fontFamily = JetBrainsMonoFontFamily) },

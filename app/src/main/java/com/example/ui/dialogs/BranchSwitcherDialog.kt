@@ -277,9 +277,9 @@ fun BranchSwitcherDialog(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("رنج IP دوم ویندوز", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text("این شعبه ادغامی است", fontSize = 13.sp, fontWeight = FontWeight.Medium)
                             Text(
-                                "مخصوص شعب ادغامی برای کامپیوترها",
+                                "رنج IP دوم فقط برای تجهیزات ویندوزی فعال می‌شود",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -302,7 +302,7 @@ fun BranchSwitcherDialog(
                                 onValueChange = { newSecondarySubnet = DateUtils.toEnglishDigits(it).replace(" ", "") },
                                 label = {
                                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                        Text("پیشوند IP دوم")
+                                        Text("رنج IP دوم ویندوز")
                                     }
                                 },
                                 placeholder = { Text("172.31.14.", fontFamily = JetBrainsMonoFontFamily) },

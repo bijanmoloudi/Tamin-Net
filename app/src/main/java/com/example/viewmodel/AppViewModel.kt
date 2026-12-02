@@ -656,12 +656,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val initialCode = prefilledCode.ifBlank {
             if (branchDigits.isNotEmpty()) "$branchDigits/" else ""
         }
+        val defaultNetworkEnabled = category in listOf(
+            "کامپیوتر",
+            "چاپگر",
+            "تلفن VoIP",
+            "تجهیزات شبکه",
+            "تبلت و لپ‌تاپ"
+        )
         return AssetEntity(
             branchId = branch?.id ?: 0L,
             assetCode = initialCode,
             category = category,
             brand = "",
             model = "",
+            isNetworkEnabled = defaultNetworkEnabled,
             status = "موجود در انبار",
             currentLocationName = defaultLoc
         )

@@ -276,13 +276,13 @@ fun BranchOnboardingScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "رنج IP دوم ویندوز",
+                                text = "این شعبه ادغامی است",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "مخصوص شعب ادغامی برای ثبت IP دوم روی کامپیوترها",
+                                text = "در صورت ادغام دو شعبه، رنج IP دوم فقط برای تجهیزات ویندوزی فعال می‌شود",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -294,7 +294,8 @@ fun BranchOnboardingScreen(
                                 if (enabled && secondarySubnetPrefix.isBlank()) {
                                     secondarySubnetPrefix = "172.31."
                                 }
-                            }
+                            },
+                            modifier = Modifier.testTag("onboarding_merged_branch_switch")
                         )
                     }
 
@@ -305,7 +306,7 @@ fun BranchOnboardingScreen(
                                 onValueChange = { secondarySubnetPrefix = DateUtils.toEnglishDigits(it).replace(" ", "") },
                                 label = {
                                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                        Text("پیشوند IP دوم")
+                                        Text("رنج IP دوم ویندوز")
                                     }
                                 },
                                 placeholder = { Text("172.31.14.", fontFamily = JetBrainsMonoFontFamily) },
@@ -318,7 +319,9 @@ fun BranchOnboardingScreen(
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                                 singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("onboarding_secondary_subnet_input")
                             )
                         }
                     }
