@@ -116,6 +116,72 @@ fun ReportsAndExcelScreen(
             )
         }
 
+        // Featured 5-sheet Full Branch Workbook Card (Desktop Parity)
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = BrandTealSecondary.copy(alpha = 0.08f)),
+                border = BorderStroke(1.5.dp, BrandTealSecondary.copy(alpha = 0.45f))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(BrandTealSecondary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.TableView,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "گزارش جامع شعبه (۵ شیت در یک فایل اکسل)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = BrandNavyPrimary
+                            )
+                            Text(
+                                text = "شامل ۵ کاربرگ مجزا: خلاصه مدیریتی، فهرست اموال، تعمیرات و تیکت‌ها، نقشه شبکه و پچ‌پنل، و انبار مصرفی و تحویل‌ها — همگام با نسخه ویندوز",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = { viewModel.exportFullBranchWorkbook() },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("report_full_branch_workbook"),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = BrandTealSecondary)
+                    ) {
+                        Icon(Icons.Rounded.FileDownload, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "دریافت گزارش جامع ۵ شیتی (XLSX)",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
         item {
             val cards = listOf(
                 ReportActionSpec(

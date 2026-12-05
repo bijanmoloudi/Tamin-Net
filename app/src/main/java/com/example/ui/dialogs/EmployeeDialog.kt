@@ -247,7 +247,7 @@ fun EmployeeDialog(
                             if (fullName.isNotBlank()) {
                                 val cleanRole = roleTitle.trim().ifBlank { "کارشناس اداری" }
                                 if (jobRoles.none { it.equals(cleanRole, ignoreCase = true) }) {
-                                    viewModel.addConfigOption(BranchPresets.OPT_JOB_ROLE, "GENERAL", cleanRole)
+                                    viewModel.addConfigOption(BranchPresets.OPT_JOB_ROLE, "ALL", cleanRole)
                                 }
                                 viewModel.saveEmployee(
                                     initialEmployee.copy(

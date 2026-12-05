@@ -351,8 +351,10 @@ fun AssetCatalogScreen(
                                     serialNumber = "",
                                     networkNode = "",
                                     ipAddress = "",
+                                    secondaryIpAddress = "",
                                     macAddress = "",
                                     voipExtension = "",
+                                    isNetworkEnabled = false,
                                     status = "موجود در انبار",
                                     currentEmployeeId = null,
                                     currentEmployeeName = ""
@@ -387,8 +389,10 @@ fun AssetCatalogScreen(
                                     serialNumber = "",
                                     networkNode = "",
                                     ipAddress = "",
+                                    secondaryIpAddress = "",
                                     macAddress = "",
                                     voipExtension = "",
+                                    isNetworkEnabled = false,
                                     status = "موجود در انبار",
                                     currentEmployeeId = null,
                                     currentEmployeeName = ""

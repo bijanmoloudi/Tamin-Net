@@ -29,8 +29,8 @@ data class NetworkNodes(
     val connectedDeviceTitle: String = "",
     val ipAddress: String = "",
     val secondaryIpAddress: String = "",
-    val vlan: String = "VLAN 10 (اداری)",
+    val vlan: String = "",
     val switchPort: String = "",
     val locationOrUser: String = "",
-    val rackLocation: String = "رک اصلی اتاق سرور"
+    val rackLocation: String = "رک سوئیچ‌ها"
 )

@@ -340,22 +340,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         showToast("مرتب‌سازی بر اساس «${option.label}» اعمال شد.")
     }
 
-    // ==================== IP CONFLICT DETECTION ====================
-    val ipConflicts: StateFlow<List<IpConflict>> = allAssets
-        .map { assets ->
-            assets
-                .flatMap { asset ->
-                    listOf(asset.ipAddress.trim(), asset.secondaryIpAddress.trim())
-                        .filter { it.isNotBlank() && it != "---" }
-                        .distinct()
-                        .map { ip -> ip to asset.assetCode }
-                }
-                .groupBy({ it.first }, { it.second })
-                .filter { (_, codes) -> codes.size > 1 }
-                .map { (ip, codes) -> IpConflict(ip, codes) }
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
     // ==================== EMPLOYEES & LOCATIONS ====================
     val allEmployees: StateFlow<List<EmployeeEntity>> = activeBranch
         .flatMapLatest { b -> if (b == null) flowOf(emptyList()) else repository.getEmployeesByBranch(b.id) }
@@ -400,6 +384,43 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         .flatMapLatest { b -> if (b == null) flowOf(emptyList()) else repository.getAllNodesByBranch(b.id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    // ==================== IP CONFLICT DETECTION (ASSETS + STANDALONE/DIVERGENT NODES) ====================
+    val ipConflicts: StateFlow<List<IpConflict>> = combine(allAssets, allBranchNodes) { assets, nodes ->
+        val entries = mutableListOf<Pair<String, String>>()
+        val assetById = assets.associateBy { it.id }
+
+        assets.forEach { asset ->
+            listOf(asset.ipAddress.trim(), asset.secondaryIpAddress.trim())
+                .filter { it.isNotBlank() && it != "---" }
+                .distinct()
+                .forEach { ip -> entries.add(ip to asset.assetCode) }
+        }
+
+        nodes.forEach { node ->
+            val linkedAsset = node.connectedAssetId?.let { assetById[it] }
+            val linkedIps = if (linkedAsset != null) {
+                setOf(linkedAsset.ipAddress.trim(), linkedAsset.secondaryIpAddress.trim())
+                    .filter { it.isNotBlank() && it != "---" }
+                    .toSet()
+            } else emptySet()
+
+            listOf(node.ipAddress.trim(), node.secondaryIpAddress.trim())
+                .filter { it.isNotBlank() && it != "---" }
+                .distinct()
+                .forEach { ip ->
+                    if (linkedAsset == null || ip !in linkedIps) {
+                        entries.add(ip to "نود ${node.nodeCode}")
+                    }
+                }
+        }
+
+        entries
+            .groupBy({ it.first }, { it.second })
+            .mapValues { (_, owners) -> owners.distinct() }
+            .filter { (_, owners) -> owners.size > 1 }
+            .map { (ip, owners) -> IpConflict(ip, owners) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val currentPanelNodes: StateFlow<List<NetworkNodeEntity>> = combine(activeBranch, selectedPatchPanel) { b, panel ->
         b to panel
     }.flatMapLatest { (b, panel) ->
@@ -417,6 +438,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     val reservedNodeCount: StateFlow<Int> = activeBranch
         .flatMapLatest { b -> if (b == null) flowOf(0) else repository.getReservedNodeCount(b.id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val faultyNodeCount: StateFlow<Int> = activeBranch
+        .flatMapLatest { b -> if (b == null) flowOf(0) else repository.getFaultyNodeCount(b.id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     private val _selectedNode = MutableStateFlow<NetworkNodeEntity?>(null)
@@ -444,6 +469,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun renamePatchPanel(oldPanel: String, newPanel: String) {
+        val branchId = activeBranch.value?.id ?: return
+        val cleanNew = newPanel.trim().uppercase()
+        if (cleanNew.isBlank()) {
+            showToast("نام جدید پچ‌پنل نمی‌تواند خالی باشد.")
+            return
+        }
+        viewModelScope.launch {
+            val ok = repository.renamePatchPanel(branchId, oldPanel, cleanNew)
+            if (ok) {
+                _selectedPatchPanel.value = cleanNew
+                _selectedNode.value = null
+                showToast("پچ‌پنل $oldPanel به $cleanNew تغییر نام یافت.")
+            } else {
+                showToast("تغییر نام انجام نشد؛ ممکن است نام «$cleanNew» تکراری باشد.")
+            }
+        }
+    }
+
     fun deletePatchPanel(panelName: String) {
         val branchId = activeBranch.value?.id ?: return
         viewModelScope.launch {
@@ -458,6 +502,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val nextStatus = when (node.status) {
                 "active" -> "idle"
                 "idle" -> "reserved"
+                "reserved" -> "faulty"
                 else -> "active"
             }
             val updated = node.copy(status = nextStatus)
@@ -476,10 +521,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         vlan: String,
         switchPort: String,
         userLoc: String,
-        rackLocation: String
+        rackLocation: String,
+        explicitStatus: String? = null
     ) {
         viewModelScope.launch {
             val isOccupied = device.isNotBlank() || connectedAssetId != null || ip.isNotBlank() || secondaryIp.isNotBlank()
+            val resolvedStatus = when {
+                explicitStatus in listOf("active", "idle", "reserved", "faulty") -> explicitStatus!!
+                isOccupied -> "active"
+                else -> "idle"
+            }
             val updated = node.copy(
                 connectedAssetId = connectedAssetId,
                 connectedDeviceTitle = device.trim(),
@@ -489,7 +540,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 switchPort = switchPort.trim(),
                 locationOrUser = userLoc.trim(),
                 rackLocation = rackLocation.trim(),
-                status = if (isOccupied) "active" else "idle"
+                status = resolvedStatus
             )
             repository.updateNode(updated)
             _selectedNode.value = updated
@@ -519,8 +570,28 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         .flatMapLatest { b -> if (b == null) flowOf(emptyList()) else repository.getConsumablesByBranch(b.id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val lowStockConsumables: StateFlow<List<ConsumableEntity>> = activeBranch
-        .flatMapLatest { b -> if (b == null) flowOf(emptyList()) else repository.getLowStockConsumables(b.id) }
+    val lowStockConsumables: StateFlow<List<ConsumableEntity>> = allConsumables
+        .map { items ->
+            val legacyLow = items.filter { it.serialNumber.isBlank() && it.quantity <= it.minThreshold }
+            val serialDepletedCategories = items
+                .filter { it.serialNumber.isNotBlank() }
+                .groupBy { it.category.ifBlank { "مصرفی" } }
+                .entries
+                .filter { (_, group) -> group.isNotEmpty() && group.none { it.status == "موجود در انبار" } }
+                .mapIndexed { idx, (cat, group) ->
+                    ConsumableEntity(
+                        id = -1000L - idx,
+                        branchId = group.first().branchId,
+                        name = "اتمام موجودی $cat در انبار",
+                        category = cat,
+                        quantity = 0,
+                        minThreshold = 1,
+                        unit = group.first().unit,
+                        status = "تحویل به همکار"
+                    )
+                }
+            legacyLow + serialDepletedCategories
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val allConsumableIssues: StateFlow<List<ConsumableIssueEntity>> = activeBranch
@@ -531,6 +602,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val branchId = activeBranch.value?.id ?: return
         viewModelScope.launch {
             repository.saveConsumable(item.copy(branchId = branchId))
+            if (item.category.isNotBlank()) {
+                repository.insertOption(
+                    ConfigOptionEntity(
+                        category = BranchPresets.OPT_CONSUMABLE_CAT,
+                        itemGroup = "ALL",
+                        optionValue = item.category.trim()
+                    )
+                )
+            }
             showToast("کالای مصرفی «${item.name}» ثبت شد.")
         }
     }
@@ -591,10 +671,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun returnConsumableToWarehouse(consumable: ConsumableEntity, notes: String = "") {
+    fun returnConsumableToWarehouse(
+        consumable: ConsumableEntity,
+        notes: String = "",
+        markFaulty: Boolean = false
+    ) {
         viewModelScope.launch {
-            repository.returnConsumableToWarehouse(consumable, notes)
-            showToast("«${consumable.name}» به انبار فناوری اطلاعات عودت داده شد.")
+            repository.returnConsumableToWarehouse(consumable, notes = notes, markFaulty = markFaulty)
+            val msg = if (markFaulty) {
+                "«${consumable.name}» به عنوان خراب / اسقاط عودت داده شد."
+            } else {
+                "«${consumable.name}» به انبار فناوری اطلاعات عودت داده شد."
+            }
+            showToast(msg)
         }
     }
 
@@ -683,7 +772,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             // Auto-learn newly typed or camera-scanned brand & model into quick-select presets (#13)
             val isPcCase = asset.category == "کامپیوتر" && asset.computerType == "کیس"
             if (!isPcCase) {
-                repository.ensureBrandAndModelSaved(asset.category, asset.brand, asset.model)
+                repository.ensureBrandAndModelSaved(asset.category, asset.brand, asset.model, subType = asset.computerType)
             } else {
                 if (asset.motherboard.isNotBlank()) {
                     repository.insertOption(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_MOTHERBOARD, optionValue = asset.motherboard))
@@ -797,20 +886,29 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     showToast("خطا در خواندن فایل انتخاب‌شده.")
                     return@launch
                 }
-                if (result.employees.isEmpty()) {
+                if (result.employees.isEmpty() && result.updatedEmployees.isEmpty()) {
                     val reason = if (result.skippedDuplicates > 0) {
-                        "همه ردیف‌ها (${result.skippedDuplicates} نفر) قبلاً ثبت شده بودند."
+                        "همه ردیف‌ها (${result.skippedDuplicates} نفر) بدون تغییر قبلاً ثبت شده بودند."
                     } else {
                         "هیچ ردیف معتبری در فایل یافت نشد. لطفاً فرمت فایل نمونه را بررسی کنید."
                     }
                     showToast(reason)
                     return@launch
                 }
-                repository.insertEmployeesBulk(result.employees)
-                val dupNote = if (result.skippedDuplicates > 0) " (${result.skippedDuplicates} مورد تکراری رد شد)" else ""
-                showToast("${result.employees.size} همکار با موفقیت از اکسل وارد شد$dupNote.")
+                if (result.employees.isNotEmpty()) {
+                    repository.insertEmployeesBulk(result.employees)
+                }
+                if (result.updatedEmployees.isNotEmpty()) {
+                    repository.updateEmployeesBulk(result.updatedEmployees)
+                }
+                val parts = buildList {
+                    if (result.employees.isNotEmpty()) add("${result.employees.size} نفر جدید")
+                    if (result.updatedEmployees.isNotEmpty()) add("${result.updatedEmployees.size} نفر بروزرسانی")
+                    if (result.skippedDuplicates > 0) add("${result.skippedDuplicates} بدون تغییر")
+                }
+                showToast("ورود پرسنل از اکسل تکمیل شد: ${parts.joinToString(" | ")}.")
             } catch (e: Exception) {
-                showToast("خطا در ورود فایل اکسل پرسنل: فایل را با فرمت CSV یا XLS ذخیره کنید.")
+                showToast("خطا در ورود فایل اکسل پرسنل: فایل معتبر .xlsx یا CSV انتخاب کنید.")
             }
         }
     }
@@ -874,7 +972,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateConfigOption(option: ConfigOptionEntity, newValue: String) {
         viewModelScope.launch {
-            repository.updateOption(option.copy(optionValue = newValue))
+            repository.updateOption(option.copy(optionValue = newValue), previousValue = option.optionValue)
             showToast("گزینه به «${newValue.trim()}» ویرایش شد.")
         }
     }
@@ -960,6 +1058,29 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // ==================== EXPORTS & BACKUP ====================
+    fun exportFullBranchWorkbook() {
+        val branch = activeBranch.value
+        val file = ExcelExportHelper.exportFullBranchWorkbook(
+            context = getApplication(),
+            branch = branch,
+            assets = allAssets.value,
+            employees = allEmployees.value,
+            tickets = allTickets.value,
+            nodes = allBranchNodes.value,
+            consumables = allConsumables.value,
+            issues = allConsumableIssues.value
+        )
+        if (file != null) {
+            ExcelExportHelper.shareExportedFile(
+                getApplication(),
+                file,
+                "گزارش جامع ۵ شیت شعبه ${branch?.branchName ?: ""}"
+            )
+        } else {
+            showToast("خطا در ایجاد فایل اکسل جامع شعبه")
+        }
+    }
+
     fun exportAllAssetsToExcel() {
         val branch = activeBranch.value
         val file = ExcelExportHelper.exportAssetsToExcel(getApplication(), branch, allAssets.value)
@@ -988,6 +1109,37 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             ExcelExportHelper.shareExportedFile(getApplication(), file, "صورتجلسه تحویل ${employee.fullName}")
         } else {
             showToast("خطا در صدور صورتجلسه")
+        }
+    }
+
+    fun exportAssetHandoverReceipt(asset: AssetEntity) {
+        val branch = activeBranch.value
+        val matchedEmp = asset.currentEmployeeId?.let { empId ->
+            allEmployees.value.firstOrNull { it.id == empId }
+        } ?: asset.currentEmployeeName.takeIf { it.isNotBlank() }?.let { empName ->
+            allEmployees.value.firstOrNull { it.fullName.equals(empName, ignoreCase = true) }
+                ?: EmployeeEntity(
+                    id = 0L,
+                    branchId = branch?.id ?: asset.branchId,
+                    fullName = empName,
+                    personnelNumber = "",
+                    defaultLocation = asset.currentLocationName
+                )
+        }
+        if (matchedEmp == null) {
+            showToast("این تجهیز هنوز به همکاری تحویل داده نشده است.")
+            return
+        }
+        val empAssets = if (matchedEmp.id > 0L) {
+            allAssets.value.filter { it.currentEmployeeId == matchedEmp.id }.ifEmpty { listOf(asset) }
+        } else {
+            listOf(asset)
+        }
+        val file = ExcelExportHelper.exportEmployeeAssetsToExcel(getApplication(), branch, matchedEmp, empAssets)
+        if (file != null) {
+            ExcelExportHelper.shareExportedFile(getApplication(), file, "صورتجلسه تحویل ${matchedEmp.fullName}")
+        } else {
+            showToast("خطا در صدور صورتجلسه تحویل")
         }
     }
 
@@ -1149,6 +1301,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         var ticketsAdded = 0
         var ticketsUpdated = 0
         var consumablesAdded = 0
+        var consumablesUpdated = 0
         var consumableIssuesAdded = 0
         var firstTargetBranchId: Long? = null
 
@@ -1169,6 +1322,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             ticketsAdded += stats.ticketsAdded
             ticketsUpdated += stats.ticketsUpdated
             consumablesAdded += stats.consumablesAdded
+            consumablesUpdated += stats.consumablesUpdated
             consumableIssuesAdded += stats.consumableIssuesAdded
         }
 
@@ -1197,6 +1351,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             ticketsAdded = ticketsAdded,
             ticketsUpdated = ticketsUpdated,
             consumablesAdded = consumablesAdded,
+            consumablesUpdated = consumablesUpdated,
             consumableIssuesAdded = consumableIssuesAdded,
             optionsAdded = optionsAdded
         )

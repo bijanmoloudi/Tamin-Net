@@ -8,14 +8,15 @@ import java.io.File
 
 /**
  * Generates genuine, print-ready, Right-to-Left Persian Microsoft Excel (.xlsx) reports
- * across all modules (Assets, Employee Handover Receipt, Maintenance, Network Map, Consumables).
+ * across all modules (5-Sheet Full Branch Workbook, Assets, Employee Handover Receipt,
+ * Maintenance, Network Map, Consumables, and Consumable Issuance Timeline).
  */
 object ExcelExportHelper {
 
-    private fun prepareFile(context: Context, prefix: String): File {
+    private fun prepareFile(context: Context, prefix: String, exactFileName: String? = null): File {
         val exportDir = File(context.cacheDir, "exports")
         if (!exportDir.exists()) exportDir.mkdirs()
-        val fileName = "${prefix}_${System.currentTimeMillis() % 100000}.xlsx"
+        val fileName = exactFileName ?: "${prefix}_${System.currentTimeMillis() % 100000}.xlsx"
         return File(exportDir, fileName)
     }
 
@@ -35,6 +36,615 @@ object ExcelExportHelper {
         }
     }
 
+    private fun buildAssetsSheet(
+        branch: BranchEntity?,
+        assets: List<AssetEntity>,
+        reportTitle: String = "فهرست اموال و دارایی‌های شعبه",
+        sheetName: String = "فهرست اموال",
+        includeSignatures: Boolean = true
+    ): XlsxWorkbookBuilder {
+        val orgTitle = branch?.orgTitle?.ifBlank { "سازمان تأمین اجتماعی" } ?: "سازمان تأمین اجتماعی"
+        val branchTitle = branch?.branchName ?: "شعبه"
+        val branchCode = DateUtils.toPersianDigits(branch?.branchCode.orEmpty().ifBlank { "---" })
+        val itOfficer = branch?.itOfficerName?.ifBlank { "مسئول فناوری اطلاعات" } ?: "مسئول فناوری اطلاعات"
+        val todayShamsi = DateUtils.formatShamsiDate(System.currentTimeMillis())
+
+        val hasDualIp = !branch?.secondarySubnetPrefix.isNullOrBlank() || assets.any { it.secondaryIpAddress.isNotBlank() }
+
+        val colWidths = if (hasDualIp) {
+            listOf(6.0, 14.0, 13.0, 13.0, 15.0, 15.0, 26.0, 17.0, 10.0, 14.5, 14.5, 10.0, 17.0, 17.0, 13.0, 13.0, 20.0)
+        } else {
+            listOf(7.0, 15.0, 14.0, 14.0, 16.0, 16.0, 28.0, 18.0, 11.0, 15.0, 11.0, 18.0, 18.0, 14.0, 13.5, 22.0)
+        }
+
+        val builder = XlsxWorkbookBuilder(
+            sheetName = sheetName,
+            columnWidths = colWidths,
+            landscape = true,
+            repeatHeaderEndRow = 4,
+            freezeTopRows = 4
+        )
+
+        builder.addMergedBannerRow("$orgTitle | $reportTitle", XlsxWorkbookBuilder.STYLE_TITLE_BANNER, 34.0)
+        builder.addMergedBannerRow(
+            "شعبه: $branchTitle  |  کد شعبه: $branchCode  |  مسئول فناوری اطلاعات: $itOfficer  |  تاریخ گزارش: $todayShamsi  |  تعداد کل: ${DateUtils.formatNumber(assets.size)} قلم",
+            XlsxWorkbookBuilder.STYLE_SUB_BANNER,
+            25.0
+        )
+        builder.addBlankRow(8.0)
+
+        val headers = if (hasDualIp) {
+            listOf(
+                "ردیف", "کد اموال", "دسته‌بندی", "زیرنوع", "برند / نام کیس", "مدل / مادربورد",
+                "مشخصات فنی", "شماره سریال", "نود شبکه", "آدرس IP اول", "آدرس IP دوم", "داخلی VoIP",
+                "تحویل‌گیرنده", "محل استقرار", "وضعیت", "تاریخ تحویل", "توضیحات"
+            )
+        } else {
+            listOf(
+                "ردیف", "کد اموال", "دسته‌بندی", "زیرنوع", "برند / نام کیس", "مدل / مادربورد",
+                "مشخصات فنی", "شماره سریال", "نود شبکه", "آدرس IP", "داخلی VoIP",
+                "تحویل‌گیرنده", "محل استقرار", "وضعیت", "تاریخ تحویل", "توضیحات"
+            )
+        }
+        builder.addSimpleRow(headers, { XlsxWorkbookBuilder.STYLE_TABLE_HEADER }, heightPt = 28.0)
+
+        if (assets.isEmpty()) {
+            builder.addMergedBannerRow("هیچ تجهیزی برای نمایش در این گزارش ثبت نشده است.", XlsxWorkbookBuilder.STYLE_DATA_EVEN, 28.0)
+        } else {
+            val codeCols = if (hasDualIp) listOf(1, 7, 8, 9, 10, 11) else listOf(1, 7, 8, 9, 10)
+            val statusCol = if (hasDualIp) 14 else 13
+            assets.forEachIndexed { idx, asset ->
+                val isOdd = idx % 2 == 1
+                val isPcCase = asset.category == "کامپیوتر" && asset.computerType == "کیس"
+                val displayBrand = if (isPcCase) asset.caseName.ifBlank { "کیس اسمبل‌شده" } else asset.brand
+                val displayModel = if (isPcCase) asset.motherboard else asset.model
+                val specs = formatAssetSpecsForExport(asset).ifBlank { "---" }
+                val assignedDateText = if (asset.assignedDate > 0L) DateUtils.formatShamsiDate(asset.assignedDate) else "---"
+
+                val values = buildList {
+                    add(DateUtils.formatNumber(idx + 1))
+                    add(asset.assetCode)
+                    add(asset.category)
+                    add(asset.computerType.ifBlank { "---" })
+                    add(displayBrand.ifBlank { "---" })
+                    add(displayModel.ifBlank { "---" })
+                    add(specs)
+                    add(asset.serialNumber.ifBlank { "---" })
+                    add(asset.networkNode.ifBlank { "---" })
+                    add(asset.ipAddress.ifBlank { "---" })
+                    if (hasDualIp) add(asset.secondaryIpAddress.ifBlank { "---" })
+                    add(asset.voipExtension.ifBlank { "---" })
+                    add(asset.currentEmployeeName.ifBlank { "انبار / بدون تخصیص" })
+                    add(asset.currentLocationName.ifBlank { "---" })
+                    add(asset.status)
+                    add(assignedDateText)
+                    add(asset.notes.ifBlank { "---" })
+                }
+                builder.addSimpleRow(
+                    values = values,
+                    styleForCol = { col ->
+                        when {
+                            col in codeCols -> if (isOdd) XlsxWorkbookBuilder.STYLE_CODE_ODD else XlsxWorkbookBuilder.STYLE_CODE_EVEN
+                            col == statusCol && (asset.status.contains("تعمیر") || asset.status.contains("اسقاط")) -> XlsxWorkbookBuilder.STYLE_ALERT
+                            col == statusCol && asset.status.contains("فعال") -> XlsxWorkbookBuilder.STYLE_SUCCESS
+                            else -> if (isOdd) XlsxWorkbookBuilder.STYLE_DATA_ODD else XlsxWorkbookBuilder.STYLE_DATA_EVEN
+                        }
+                    },
+                    heightPt = 25.0
+                )
+            }
+        }
+
+        if (includeSignatures) {
+            builder.addBlankRow(10.0)
+            builder.addRow(
+                heightPt = 58.0,
+                cells = listOf(
+                    XlsxWorkbookBuilder.CellSpec(0, "تهیه و تنظیم (فناوری اطلاعات)\n$itOfficer\nتاریخ: $todayShamsi", XlsxWorkbookBuilder.STYLE_SIGNATURE, mergeAcross = 7),
+                    XlsxWorkbookBuilder.CellSpec(8, "تأیید و امضای ریاست / معاونت شعبه\n$branchTitle\nمهر و امضاء", XlsxWorkbookBuilder.STYLE_SIGNATURE, mergeAcross = if (hasDualIp) 8 else 7)
+                )
+            )
+        }
+        return builder
+    }
+
+    private fun buildMaintenanceSheet(
+        branch: BranchEntity?,
+        tickets: List<MaintenanceTicketEntity>,
+        sheetName: String = "تعمیرات و تیکت‌ها"
+    ): XlsxWorkbookBuilder {
+        val orgTitle = branch?.orgTitle?.ifBlank { "سازمان تأمین اجتماعی" } ?: "سازمان تأمین اجتماعی"
+        val branchTitle = branch?.branchName ?: "شعبه"
+        val branchCode = DateUtils.toPersianDigits(branch?.branchCode.orEmpty().ifBlank { "---" })
+        val itOfficer = branch?.itOfficerName?.ifBlank { "مسئول فناوری اطلاعات" } ?: "مسئول فناوری اطلاعات"
+        val todayShamsi = DateUtils.formatShamsiDate(System.currentTimeMillis())
+        val totalCost = tickets.sumOf { it.costAmount }
+
+        val builder = XlsxWorkbookBuilder(
+            sheetName = sheetName,
+            columnWidths = listOf(7.0, 14.0, 14.0, 20.0, 20.0, 26.0, 14.0, 14.0, 18.0, 11.0, 13.0, 13.0, 13.0, 15.0, 24.0),
+            landscape = true,
+            repeatHeaderEndRow = 4,
+            freezeTopRows = 4
+        )
+
+        builder.addMergedBannerRow("$orgTitle | گزارش جامع سوابق نگهداری، خرابی و تعمیرات تجهیزات", XlsxWorkbookBuilder.STYLE_TITLE_BANNER, 34.0)
+        builder.addMergedBannerRow(
+            "شعبه: $branchTitle  |  کد شعبه: $branchCode  |  تاریخ گزارش: $todayShamsi  |  تعداد تیکت‌ها: ${DateUtils.formatNumber(tickets.size)}  |  جمع هزینه‌ها: ${DateUtils.formatCurrency(totalCost)}",
+            XlsxWorkbookBuilder.STYLE_SUB_BANNER,
+            25.0
+        )
+        builder.addBlankRow(8.0)
+
+        builder.addSimpleRow(
+            values = listOf(
+                "ردیف", "شماره تیکت", "کد اموال", "عنوان تجهیز", "کاربر و واحد", "شرح نقص فنی",
+                "نوع تعمیر", "محل تعمیر", "تعمیرکار / پیمانکار", "اولویت", "وضعیت",
+                "تاریخ ثبت", "تاریخ تکمیل", "هزینه (تومان)", "اقدامات انجام‌شده"
+            ),
+            styleForCol = { XlsxWorkbookBuilder.STYLE_TABLE_HEADER },
+            heightPt = 28.0
+        )
+
+        if (tickets.isEmpty()) {
+            builder.addMergedBannerRow("هیچ تیکت تعمیراتی در این شعبه ثبت نشده است.", XlsxWorkbookBuilder.STYLE_DATA_EVEN, 28.0)
+        } else {
+            tickets.forEachIndexed { idx, t ->
+                val isOdd = idx % 2 == 1
+                val userUnit = listOf(t.employeeName, t.locationName).filter { it.isNotBlank() }.joinToString(" | ").ifBlank { "---" }
+                builder.addSimpleRow(
+                    values = listOf(
+                        DateUtils.formatNumber(idx + 1),
+                        t.ticketNumber,
+                        t.assetCode,
+                        t.assetTitle,
+                        userUnit,
+                        t.issueDescription,
+                        t.repairType.ifBlank { "---" },
+                        t.repairLocation.ifBlank { "---" },
+                        t.vendorOrServiceCenter.ifBlank { "---" },
+                        t.priority,
+                        t.status,
+                        DateUtils.formatShamsiDate(t.sentDate),
+                        t.returnDate?.let { DateUtils.formatShamsiDate(it) } ?: "---",
+                        DateUtils.formatNumber(t.costAmount),
+                        t.solutionNotes.ifBlank { "---" }
+                    ),
+                    styleForCol = { col ->
+                        when {
+                            col in listOf(1, 2) -> if (isOdd) XlsxWorkbookBuilder.STYLE_CODE_ODD else XlsxWorkbookBuilder.STYLE_CODE_EVEN
+                            col == 9 && (t.priority == "فوری" || t.priority == "حیاتی") -> XlsxWorkbookBuilder.STYLE_ALERT
+                            col == 10 && t.status == "تکمیل شده" -> XlsxWorkbookBuilder.STYLE_SUCCESS
+                            else -> if (isOdd) XlsxWorkbookBuilder.STYLE_DATA_ODD else XlsxWorkbookBuilder.STYLE_DATA_EVEN
+                        }
+                    },
+                    heightPt = 26.0
+                )
+            }
+        }
+
+        builder.addBlankRow(8.0)
+        builder.addMergedBannerRow(
+            "جمع کل هزینه‌های تعمیرات ثبت‌شده: ${DateUtils.formatCurrency(totalCost)}  |  مسئول فناوری اطلاعات: $itOfficer",
+            XlsxWorkbookBuilder.STYLE_PLEDGE,
+            26.0
+        )
+        return builder
+    }
+
+    private fun buildNetworkSheet(
+        branch: BranchEntity?,
+        nodes: List<NetworkNodeEntity>,
+        sheetName: String = "نقشه شبکه و پچ‌پنل"
+    ): XlsxWorkbookBuilder {
+        val orgTitle = branch?.orgTitle?.ifBlank { "سازمان تأمین اجتماعی" } ?: "سازمان تأمین اجتماعی"
+        val branchTitle = branch?.branchName ?: "شعبه"
+        val branchCode = DateUtils.toPersianDigits(branch?.branchCode.orEmpty().ifBlank { "---" })
+        val todayShamsi = DateUtils.formatShamsiDate(System.currentTimeMillis())
+        val activeCount = nodes.count { it.status == "active" }
+        val faultyCount = nodes.count { it.status == "faulty" }
+
+        val hasDualIp = !branch?.secondarySubnetPrefix.isNullOrBlank() || nodes.any { it.secondaryIpAddress.isNotBlank() }
+        val nodeColWidths = if (hasDualIp) {
+            listOf(6.0, 11.0, 10.0, 10.0, 14.0, 24.0, 15.0, 15.0, 20.0, 18.0)
+        } else {
+            listOf(8.0, 12.0, 11.0, 11.0, 16.0, 26.0, 17.0, 22.0, 20.0)
+        }
+
+        val builder = XlsxWorkbookBuilder(
+            sheetName = sheetName,
+            columnWidths = nodeColWidths,
+            landscape = true,
+            repeatHeaderEndRow = 4,
+            freezeTopRows = 4
+        )
+
+        builder.addMergedBannerRow("$orgTitle | نقشه نودهای شبکه، پچ‌پنل و آدرس‌های IP استاتیک", XlsxWorkbookBuilder.STYLE_TITLE_BANNER, 34.0)
+        builder.addMergedBannerRow(
+            "شعبه: $branchTitle  |  کد شعبه: $branchCode  |  تاریخ گزارش: $todayShamsi  |  پورت‌های فعال: ${DateUtils.formatNumber(activeCount)} از ${DateUtils.formatNumber(nodes.size)}  |  خراب: ${DateUtils.formatNumber(faultyCount)}",
+            XlsxWorkbookBuilder.STYLE_SUB_BANNER,
+            25.0
+        )
+        builder.addBlankRow(8.0)
+
+        val nodeHeaders = if (hasDualIp) {
+            listOf("ردیف", "کد نود", "پچ‌پنل", "شماره پورت", "وضعیت پورت", "دستگاه متصل", "آدرس IP اول", "آدرس IP دوم", "کاربر / واحد", "موقعیت رک")
+        } else {
+            listOf("ردیف", "کد نود", "پچ‌پنل", "شماره پورت", "وضعیت پورت", "دستگاه متصل", "آدرس IP", "کاربر / واحد", "موقعیت رک")
+        }
+        builder.addSimpleRow(
+            values = nodeHeaders,
+            styleForCol = { XlsxWorkbookBuilder.STYLE_TABLE_HEADER },
+            heightPt = 28.0
+        )
+
+        if (nodes.isEmpty()) {
+            builder.addMergedBannerRow("هیچ نود شبکه‌ای در این شعبه ثبت نشده است.", XlsxWorkbookBuilder.STYLE_DATA_EVEN, 28.0)
+        } else {
+            val nodeCodeCols = if (hasDualIp) listOf(1, 2, 6, 7) else listOf(1, 2, 6)
+            nodes.forEachIndexed { idx, n ->
+                val isOdd = idx % 2 == 1
+                val statusLabel = when (n.status) {
+                    "active" -> "متصل و فعال"
+                    "reserved" -> "رزرو / بررسی"
+                    "faulty" -> "خراب / قطع"
+                    else -> "آزاد"
+                }
+                val rowValues = buildList {
+                    add(DateUtils.formatNumber(idx + 1))
+                    add(n.nodeCode)
+                    add(n.patchPanel)
+                    add(DateUtils.formatNumber(n.portNumber))
+                    add(statusLabel)
+                    add(n.connectedDeviceTitle.ifBlank { "---" })
+                    add(n.ipAddress.ifBlank { "---" })
+                    if (hasDualIp) add(n.secondaryIpAddress.ifBlank { "---" })
+                    add(n.locationOrUser.ifBlank { "---" })
+                    add(n.rackLocation.ifBlank { "---" })
+                }
+                builder.addSimpleRow(
+                    values = rowValues,
+                    styleForCol = { col ->
+                        when {
+                            col in nodeCodeCols -> if (isOdd) XlsxWorkbookBuilder.STYLE_CODE_ODD else XlsxWorkbookBuilder.STYLE_CODE_EVEN
+                            col == 4 && n.status == "active" -> XlsxWorkbookBuilder.STYLE_SUCCESS
+                            col == 4 && n.status == "faulty" -> XlsxWorkbookBuilder.STYLE_ALERT
+                            else -> if (isOdd) XlsxWorkbookBuilder.STYLE_DATA_ODD else XlsxWorkbookBuilder.STYLE_DATA_EVEN
+                        }
+                    },
+                    heightPt = 24.0
+                )
+            }
+        }
+        return builder
+    }
+
+    private fun buildConsumablesSheet(
+        branch: BranchEntity?,
+        items: List<ConsumableEntity>,
+        issues: List<ConsumableIssueEntity>,
+        sheetName: String = "انبار قطعات مصرفی",
+        includeIssuesSection: Boolean = false
+    ): XlsxWorkbookBuilder {
+        val orgTitle = branch?.orgTitle?.ifBlank { "سازمان تأمین اجتماعی" } ?: "سازمان تأمین اجتماعی"
+        val branchTitle = branch?.branchName ?: "شعبه"
+        val branchCode = DateUtils.toPersianDigits(branch?.branchCode.orEmpty().ifBlank { "---" })
+        val todayShamsi = DateUtils.formatShamsiDate(System.currentTimeMillis())
+        val inStockCount = items.count { it.status == "موجود در انبار" }
+        val assignedCount = items.count { it.status == "تحویل به همکار" }
+        val faultyCount = items.count { it.status.contains("خراب") || it.status.contains("اسقاط") }
+
+        val builder = XlsxWorkbookBuilder(
+            sheetName = sheetName,
+            columnWidths = listOf(7.0, 22.0, 13.0, 18.0, 18.0, 12.0, 22.0, 15.0, 18.0, 16.0, 14.0, 22.0),
+            landscape = true,
+            repeatHeaderEndRow = 4,
+            freezeTopRows = 4
+        )
+
+        builder.addMergedBannerRow("$orgTitle | گزارش انبارداری قطعات مصرفی و اقلام سریال‌دار فناوری اطلاعات", XlsxWorkbookBuilder.STYLE_TITLE_BANNER, 34.0)
+        builder.addMergedBannerRow(
+            "شعبه: $branchTitle  |  کد شعبه: $branchCode  |  تاریخ گزارش: $todayShamsi  |  کل اقلام: ${DateUtils.formatNumber(items.size)}  |  موجود در انبار: ${DateUtils.formatNumber(inStockCount)}  |  تحویل‌شده: ${DateUtils.formatNumber(assignedCount)}  |  خراب/اسقاط: ${DateUtils.formatNumber(faultyCount)}",
+            XlsxWorkbookBuilder.STYLE_SUB_BANNER,
+            25.0
+        )
+        builder.addBlankRow(8.0)
+
+        builder.addSimpleRow(
+            values = listOf(
+                "ردیف", "نام کالا", "نوع کالا", "شماره سریال", "برند / مدل",
+                "نوع اتصال", "چاپگرهای سازگار", "وضعیت فعلی",
+                "تحویل‌گیرنده فعلی", "واحد استقرار", "تاریخ آخرین تغییر", "توضیحات"
+            ),
+            styleForCol = { XlsxWorkbookBuilder.STYLE_TABLE_HEADER },
+            heightPt = 28.0
+        )
+
+        if (items.isEmpty()) {
+            builder.addMergedBannerRow("هیچ کالای مصرفی در انبار شعبه ثبت نشده است.", XlsxWorkbookBuilder.STYLE_DATA_EVEN, 28.0)
+        } else {
+            items.forEachIndexed { idx, item ->
+                val isOdd = idx % 2 == 1
+                val brandModel = listOf(item.brand, item.model).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "---" }
+                val lastIssue = issues
+                    .filter {
+                        (item.serialNumber.isNotBlank() && it.serialNumber.equals(item.serialNumber, ignoreCase = true)) ||
+                            (it.consumableId > 0L && it.consumableId == item.id)
+                    }
+                    .maxByOrNull { it.issuedAt }
+                val holderDisplay = item.currentEmployeeName.ifBlank {
+                    if (item.status == "موجود در انبار") "انبار فناوری اطلاعات" else lastIssue?.employeeName.orEmpty().ifBlank { "---" }
+                }
+                val locationDisplay = item.currentLocationName.ifBlank {
+                    if (item.status == "موجود در انبار") "انبار فناوری اطلاعات" else lastIssue?.locationName.orEmpty().ifBlank { "---" }
+                }
+                val lastDate = DateUtils.formatShamsiDate(lastIssue?.issuedAt ?: item.updatedAt)
+
+                builder.addSimpleRow(
+                    values = listOf(
+                        DateUtils.formatNumber(idx + 1),
+                        item.name,
+                        item.category,
+                        item.serialNumber.ifBlank { "---" },
+                        brandModel,
+                        item.connectionType.ifBlank { "---" },
+                        item.compatibleModel.ifBlank { "---" },
+                        item.status,
+                        holderDisplay,
+                        locationDisplay,
+                        lastDate,
+                        item.notes.ifBlank { "---" }
+                    ),
+                    styleForCol = { col ->
+                        when {
+                            col == 3 -> if (isOdd) XlsxWorkbookBuilder.STYLE_CODE_ODD else XlsxWorkbookBuilder.STYLE_CODE_EVEN
+                            col == 7 && item.status == "موجود در انبار" -> XlsxWorkbookBuilder.STYLE_SUCCESS
+                            col == 7 && (item.status.contains("خراب") || item.status.contains("اسقاط")) -> XlsxWorkbookBuilder.STYLE_ALERT
+                            else -> if (isOdd) XlsxWorkbookBuilder.STYLE_DATA_ODD else XlsxWorkbookBuilder.STYLE_DATA_EVEN
+                        }
+                    },
+                    heightPt = 25.0
+                )
+            }
+        }
+
+        if (includeIssuesSection) {
+            builder.addBlankRow(14.0)
+            builder.addMergedBannerRow(
+                "تاریخچه و گردش تحویل قطعات مصرفی (${DateUtils.formatNumber(issues.size)} رخداد)",
+                XlsxWorkbookBuilder.STYLE_SUB_BANNER,
+                26.0
+            )
+            builder.addSimpleRow(
+                values = listOf(
+                    "ردیف", "تاریخ عملیات", "شماره سریال", "نام کالای مصرفی", "نوع کالا",
+                    "تعداد", "نوع عملیات", "مبدأ / تحویل‌دهنده", "تحویل‌گیرنده", "واحد سازمانی", "کد اموال دستگاه", "توضیحات"
+                ),
+                styleForCol = { XlsxWorkbookBuilder.STYLE_TABLE_HEADER },
+                heightPt = 28.0
+            )
+            if (issues.isEmpty()) {
+                builder.addMergedBannerRow("هیچ سابقه تحویل کالای مصرفی در این شعبه ثبت نشده است.", XlsxWorkbookBuilder.STYLE_DATA_EVEN, 26.0)
+            } else {
+                issues.forEachIndexed { idx, issue ->
+                    val isOdd = idx % 2 == 1
+                    builder.addSimpleRow(
+                        values = listOf(
+                            DateUtils.formatNumber(idx + 1),
+                            DateUtils.formatShamsiDate(issue.issuedAt),
+                            issue.serialNumber.ifBlank { "---" },
+                            issue.consumableName,
+                            issue.category.ifBlank { "---" },
+                            "${DateUtils.formatNumber(issue.quantity)} ${issue.unit}".trim(),
+                            issue.actionType.ifBlank { "تحویل به همکار" },
+                            issue.fromEmployeeName.ifBlank { "انبار فناوری اطلاعات" },
+                            issue.employeeName.ifBlank { "---" },
+                            issue.locationName.ifBlank { "---" },
+                            issue.assetCode.ifBlank { "---" },
+                            issue.notes.ifBlank { "---" }
+                        ),
+                        styleForCol = { col ->
+                            when {
+                                col in listOf(2, 10) -> if (isOdd) XlsxWorkbookBuilder.STYLE_CODE_ODD else XlsxWorkbookBuilder.STYLE_CODE_EVEN
+                                else -> if (isOdd) XlsxWorkbookBuilder.STYLE_DATA_ODD else XlsxWorkbookBuilder.STYLE_DATA_EVEN
+                            }
+                        },
+                        heightPt = 24.0
+                    )
+                }
+            }
+        }
+        return builder
+    }
+
+    private fun buildExecutiveSummarySheet(
+        branch: BranchEntity?,
+        assets: List<AssetEntity>,
+        employees: List<EmployeeEntity>,
+        tickets: List<MaintenanceTicketEntity>,
+        nodes: List<NetworkNodeEntity>,
+        consumables: List<ConsumableEntity>,
+        issues: List<ConsumableIssueEntity>
+    ): XlsxWorkbookBuilder {
+        val orgTitle = branch?.orgTitle?.ifBlank { "سازمان تأمین اجتماعی" } ?: "سازمان تأمین اجتماعی"
+        val branchTitle = branch?.branchName ?: "شعبه"
+        val branchCode = DateUtils.toPersianDigits(branch?.branchCode.orEmpty().ifBlank { "---" })
+        val provinceCity = listOf(branch?.province.orEmpty(), branch?.city.orEmpty()).filter { it.isNotBlank() }.joinToString(" / ").ifBlank { "---" }
+        val itOfficer = branch?.itOfficerName?.ifBlank { "مسئول فناوری اطلاعات" } ?: "مسئول فناوری اطلاعات"
+        val todayShamsi = DateUtils.formatShamsiDate(System.currentTimeMillis())
+
+        val assignedAssets = assets.count { it.status.startsWith("فعال") }
+        val storageAssets = assets.count { it.status.contains("انبار") }
+        val repairAssets = assets.count { it.status.contains("تعمیر") || it.status.contains("اسقاط") }
+        val openTickets = tickets.count { it.status != "تکمیل شده" }
+        val resolvedTickets = tickets.count { it.status == "تکمیل شده" }
+        val totalRepairCost = tickets.sumOf { it.costAmount }
+        val activePorts = nodes.count { it.status == "active" }
+        val idlePorts = nodes.count { it.status == "idle" }
+        val reservedPorts = nodes.count { it.status == "reserved" }
+        val faultyPorts = nodes.count { it.status == "faulty" }
+        val inStockConsumables = consumables.count { it.status == "موجود در انبار" }
+        val assignedConsumables = consumables.count { it.status == "تحویل به همکار" }
+        val faultyConsumables = consumables.count { it.status.contains("خراب") || it.status.contains("اسقاط") }
+
+        val builder = XlsxWorkbookBuilder(
+            sheetName = "خلاصه مدیریتی",
+            columnWidths = listOf(22.0, 18.0, 22.0, 18.0, 22.0, 18.0),
+            landscape = true,
+            repeatHeaderEndRow = 2,
+            freezeTopRows = 2
+        )
+
+        builder.addMergedBannerRow("$orgTitle | گزارش جامع مدیریتی شعبه (۵ شیت)", XlsxWorkbookBuilder.STYLE_TITLE_BANNER, 36.0)
+        builder.addMergedBannerRow(
+            "شعبه: $branchTitle  |  کد شعبه: $branchCode  |  استان / شهر: $provinceCity  |  تاریخ تهیه گزارش: $todayShamsi",
+            XlsxWorkbookBuilder.STYLE_SUB_BANNER,
+            26.0
+        )
+        builder.addBlankRow(8.0)
+
+        builder.addRow(
+            heightPt = 25.0,
+            cells = listOf(
+                XlsxWorkbookBuilder.CellSpec(0, "نام شعبه / واحد:", XlsxWorkbookBuilder.STYLE_META_LABEL),
+                XlsxWorkbookBuilder.CellSpec(1, branchTitle, XlsxWorkbookBuilder.STYLE_META_VALUE),
+                XlsxWorkbookBuilder.CellSpec(2, "کد ۴ رقمی شعبه:", XlsxWorkbookBuilder.STYLE_META_LABEL),
+                XlsxWorkbookBuilder.CellSpec(3, branchCode, XlsxWorkbookBuilder.STYLE_CODE_EVEN),
+                XlsxWorkbookBuilder.CellSpec(4, "مسئول فناوری اطلاعات:", XlsxWorkbookBuilder.STYLE_META_LABEL),
+                XlsxWorkbookBuilder.CellSpec(5, itOfficer, XlsxWorkbookBuilder.STYLE_META_VALUE)
+            )
+        )
+        val subnetInfo = listOfNotNull(
+            branch?.subnetPrefix?.takeIf { it.isNotBlank() },
+            branch?.secondarySubnetPrefix?.takeIf { it.isNotBlank() }?.let { "رنج دوم: $it" }
+        ).joinToString(" | ").ifBlank { "---" }
+        builder.addRow(
+            heightPt = 25.0,
+            cells = listOf(
+                XlsxWorkbookBuilder.CellSpec(0, "رنج IP شبکه شعبه:", XlsxWorkbookBuilder.STYLE_META_LABEL),
+                XlsxWorkbookBuilder.CellSpec(1, subnetInfo, XlsxWorkbookBuilder.STYLE_CODE_ODD, mergeAcross = 2),
+                XlsxWorkbookBuilder.CellSpec(4, "تعداد پرسنل ثبت‌شده:", XlsxWorkbookBuilder.STYLE_META_LABEL),
+                XlsxWorkbookBuilder.CellSpec(5, "${DateUtils.formatNumber(employees.size)} نفر", XlsxWorkbookBuilder.STYLE_META_VALUE)
+            )
+        )
+        builder.addBlankRow(10.0)
+
+        builder.addSimpleRow(
+            values = listOf("شاخص کلیدی (KPI)", "مقدار", "شاخص کلیدی (KPI)", "مقدار", "شاخص کلیدی (KPI)", "مقدار"),
+            styleForCol = { XlsxWorkbookBuilder.STYLE_TABLE_HEADER },
+            heightPt = 28.0
+        )
+
+        val kpiRows = listOf(
+            listOf("کل اموال ثبت‌شده", DateUtils.formatNumber(assets.size), "اموال فعال و تحویل‌شده", DateUtils.formatNumber(assignedAssets), "اموال موجود در انبار", DateUtils.formatNumber(storageAssets)),
+            listOf("اموال در تعمیر / اسقاط", DateUtils.formatNumber(repairAssets), "تیکت‌های تعمیراتی باز", DateUtils.formatNumber(openTickets), "تیکت‌های تکمیل‌شده", DateUtils.formatNumber(resolvedTickets)),
+            listOf("جمع کل هزینه‌های تعمیرات", DateUtils.formatCurrency(totalRepairCost), "پورت‌های شبکه فعال", DateUtils.formatNumber(activePorts), "پورت‌های شبکه آزاد", DateUtils.formatNumber(idlePorts)),
+            listOf("پورت‌های رزرو / خراب", "${DateUtils.formatNumber(reservedPorts)} رزرو / ${DateUtils.formatNumber(faultyPorts)} خراب", "اقلام مصرفی موجود در انبار", DateUtils.formatNumber(inStockConsumables), "اقلام مصرفی تحویل‌شده / خراب", "${DateUtils.formatNumber(assignedConsumables)} / ${DateUtils.formatNumber(faultyConsumables)}"),
+            listOf("کل رخدادهای تحویل مصرفی", DateUtils.formatNumber(issues.size), "کل نودهای شبکه شعبه", DateUtils.formatNumber(nodes.size), "تعداد تیکت‌های ثبت‌شده", DateUtils.formatNumber(tickets.size))
+        )
+        kpiRows.forEachIndexed { idx, row ->
+            val isOdd = idx % 2 == 1
+            builder.addSimpleRow(
+                values = row,
+                styleForCol = { col ->
+                    when {
+                        col % 2 == 0 -> XlsxWorkbookBuilder.STYLE_META_LABEL
+                        idx == 1 && col == 1 && repairAssets > 0 -> XlsxWorkbookBuilder.STYLE_ALERT
+                        idx == 1 && col == 3 && openTickets > 0 -> XlsxWorkbookBuilder.STYLE_ALERT
+                        idx == 0 && col == 3 -> XlsxWorkbookBuilder.STYLE_SUCCESS
+                        else -> if (isOdd) XlsxWorkbookBuilder.STYLE_DATA_ODD else XlsxWorkbookBuilder.STYLE_DATA_EVEN
+                    }
+                },
+                heightPt = 25.0
+            )
+        }
+
+        builder.addBlankRow(12.0)
+        builder.addMergedBannerRow("تفکیک موجودی تجهیزات بر اساس دسته‌بندی", XlsxWorkbookBuilder.STYLE_SUB_BANNER, 25.0)
+        builder.addSimpleRow(
+            values = listOf("ردیف", "دسته‌بندی تجهیز", "تعداد کل", "فعال / تحویل‌شده", "موجود در انبار", "در تعمیر / اسقاط"),
+            styleForCol = { XlsxWorkbookBuilder.STYLE_TABLE_HEADER },
+            heightPt = 27.0
+        )
+
+        val byCategory = assets.groupBy { it.category }.entries.sortedByDescending { it.value.size }
+        if (byCategory.isEmpty()) {
+            builder.addMergedBannerRow("هنوز هیچ تجهیزی در شعبه ثبت نشده است.", XlsxWorkbookBuilder.STYLE_DATA_EVEN, 26.0)
+        } else {
+            byCategory.forEachIndexed { idx, (cat, list) ->
+                val isOdd = idx % 2 == 1
+                val act = list.count { it.status.startsWith("فعال") }
+                val sto = list.count { it.status.contains("انبار") }
+                val rep = list.count { it.status.contains("تعمیر") || it.status.contains("اسقاط") }
+                builder.addSimpleRow(
+                    values = listOf(
+                        DateUtils.formatNumber(idx + 1),
+                        cat,
+                        DateUtils.formatNumber(list.size),
+                        DateUtils.formatNumber(act),
+                        DateUtils.formatNumber(sto),
+                        DateUtils.formatNumber(rep)
+                    ),
+                    styleForCol = { col ->
+                        when {
+                            col == 5 && rep > 0 -> XlsxWorkbookBuilder.STYLE_ALERT
+                            col == 3 && act > 0 -> XlsxWorkbookBuilder.STYLE_SUCCESS
+                            else -> if (isOdd) XlsxWorkbookBuilder.STYLE_DATA_ODD else XlsxWorkbookBuilder.STYLE_DATA_EVEN
+                        }
+                    },
+                    heightPt = 24.0
+                )
+            }
+        }
+
+        builder.addBlankRow(12.0)
+        builder.addRow(
+            heightPt = 60.0,
+            cells = listOf(
+                XlsxWorkbookBuilder.CellSpec(0, "تهیه و تنظیم (فناوری اطلاعات)\n$itOfficer\nتاریخ: $todayShamsi", XlsxWorkbookBuilder.STYLE_SIGNATURE, mergeAcross = 2),
+                XlsxWorkbookBuilder.CellSpec(3, "تأیید و امضای ریاست / معاونت شعبه\n$branchTitle\nمهر و امضاء", XlsxWorkbookBuilder.STYLE_SIGNATURE, mergeAcross = 2)
+            )
+        )
+        return builder
+    }
+
+    /**
+     * 0. Comprehensive 5-Sheet Branch Excel Workbook (Parity with Desktop `TaminNet_Report_<branchCode>.xlsx`)
+     */
+    fun exportFullBranchWorkbook(
+        context: Context,
+        branch: BranchEntity?,
+        assets: List<AssetEntity>,
+        employees: List<EmployeeEntity>,
+        tickets: List<MaintenanceTicketEntity>,
+        nodes: List<NetworkNodeEntity>,
+        consumables: List<ConsumableEntity>,
+        issues: List<ConsumableIssueEntity>
+    ): File? {
+        return try {
+            val safeBranchCode = DateUtils.toEnglishDigits(branch?.branchCode.orEmpty())
+                .replace(Regex("[^A-Za-z0-9_-]"), "")
+                .ifBlank { "Branch" }
+            val file = prepareFile(
+                context = context,
+                prefix = "TaminNet_Report_$safeBranchCode",
+                exactFileName = "TaminNet_Report_${safeBranchCode}.xlsx"
+            )
+            val sheets = listOf(
+                buildExecutiveSummarySheet(branch, assets, employees, tickets, nodes, consumables, issues),
+                buildAssetsSheet(branch, assets, sheetName = "فهرست اموال"),
+                buildMaintenanceSheet(branch, tickets, sheetName = "تعمیرات و تیکت‌ها"),
+                buildNetworkSheet(branch, nodes, sheetName = "نقشه شبکه و پچ‌پنل"),
+                buildConsumablesSheet(branch, consumables, issues, sheetName = "انبار مصرفی و تحویل‌ها", includeIssuesSection = true)
+            )
+            XlsxWorkbookBuilder.writeMultiSheetWorkbook(file, sheets)
+            file
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
     /**
      * 1. Complete / Filtered Assets Report (.xlsx, RTL, A4 Landscape, Print-Ready)
      */
@@ -46,105 +656,7 @@ object ExcelExportHelper {
     ): File? {
         return try {
             val file = prepareFile(context, "TaminNet_Assets_${branch?.branchCode ?: "Branch"}")
-            val orgTitle = branch?.orgTitle?.ifBlank { "سازمان تأمین اجتماعی" } ?: "سازمان تأمین اجتماعی"
-            val branchTitle = branch?.branchName ?: "شعبه"
-            val branchCode = DateUtils.toPersianDigits(branch?.branchCode.orEmpty().ifBlank { "---" })
-            val itOfficer = branch?.itOfficerName?.ifBlank { "مسئول فناوری اطلاعات" } ?: "مسئول فناوری اطلاعات"
-            val todayShamsi = DateUtils.formatShamsiDate(System.currentTimeMillis())
-
-            val hasDualIp = !branch?.secondarySubnetPrefix.isNullOrBlank() || assets.any { it.secondaryIpAddress.isNotBlank() }
-
-            val colWidths = if (hasDualIp) {
-                listOf(6.0, 14.0, 13.0, 13.0, 15.0, 15.0, 26.0, 17.0, 10.0, 14.5, 14.5, 10.0, 17.0, 17.0, 13.0, 20.0)
-            } else {
-                listOf(7.0, 15.0, 14.0, 14.0, 16.0, 16.0, 28.0, 18.0, 11.0, 15.0, 11.0, 18.0, 18.0, 14.0, 22.0)
-            }
-
-            val builder = XlsxWorkbookBuilder(
-                sheetName = "فهرست اموال شعبه",
-                columnWidths = colWidths,
-                landscape = true,
-                repeatHeaderEndRow = 5,
-                freezeTopRows = 5
-            )
-
-            builder.addMergedBannerRow("$orgTitle | $reportTitle", XlsxWorkbookBuilder.STYLE_TITLE_BANNER, 34.0)
-            builder.addMergedBannerRow(
-                "شعبه: $branchTitle  |  کد شعبه: $branchCode  |  مسئول فناوری اطلاعات: $itOfficer  |  تاریخ گزارش: $todayShamsi  |  تعداد کل: ${DateUtils.formatNumber(assets.size)} قلم",
-                XlsxWorkbookBuilder.STYLE_SUB_BANNER,
-                25.0
-            )
-            builder.addBlankRow(8.0)
-
-            val headers = if (hasDualIp) {
-                listOf(
-                    "ردیف", "کد اموال", "دسته‌بندی", "زیرنوع", "برند / نام کیس", "مدل / مادربورد",
-                    "مشخصات فنی", "شماره سریال", "نود شبکه", "آدرس IP اول", "آدرس IP دوم", "داخلی VoIP",
-                    "تحویل‌گیرنده", "محل استقرار", "وضعیت", "توضیحات"
-                )
-            } else {
-                listOf(
-                    "ردیف", "کد اموال", "دسته‌بندی", "زیرنوع", "برند / نام کیس", "مدل / مادربورد",
-                    "مشخصات فنی", "شماره سریال", "نود شبکه", "آدرس IP", "داخلی VoIP",
-                    "تحویل‌گیرنده", "محل استقرار", "وضعیت", "توضیحات"
-                )
-            }
-            builder.addSimpleRow(headers, { XlsxWorkbookBuilder.STYLE_TABLE_HEADER }, heightPt = 28.0)
-
-            if (assets.isEmpty()) {
-                builder.addMergedBannerRow("هیچ تجهیزی برای نمایش در این گزارش ثبت نشده است.", XlsxWorkbookBuilder.STYLE_DATA_EVEN, 28.0)
-            } else {
-                val codeCols = if (hasDualIp) listOf(1, 7, 8, 9, 10, 11) else listOf(1, 7, 8, 9, 10)
-                val statusCol = if (hasDualIp) 14 else 13
-                assets.forEachIndexed { idx, asset ->
-                    val isOdd = idx % 2 == 1
-                    val isPcCase = asset.category == "کامپیوتر" && asset.computerType == "کیس"
-                    val displayBrand = if (isPcCase) asset.caseName.ifBlank { "کیس اسمبل‌شده" } else asset.brand
-                    val displayModel = if (isPcCase) asset.motherboard else asset.model
-                    val specs = formatAssetSpecsForExport(asset).ifBlank { "---" }
-
-                    val values = buildList {
-                        add(DateUtils.formatNumber(idx + 1))
-                        add(asset.assetCode)
-                        add(asset.category)
-                        add(asset.computerType.ifBlank { "---" })
-                        add(displayBrand.ifBlank { "---" })
-                        add(displayModel.ifBlank { "---" })
-                        add(specs)
-                        add(asset.serialNumber.ifBlank { "---" })
-                        add(asset.networkNode.ifBlank { "---" })
-                        add(asset.ipAddress.ifBlank { "---" })
-                        if (hasDualIp) add(asset.secondaryIpAddress.ifBlank { "---" })
-                        add(asset.voipExtension.ifBlank { "---" })
-                        add(asset.currentEmployeeName.ifBlank { "انبار / بدون تخصیص" })
-                        add(asset.currentLocationName.ifBlank { "---" })
-                        add(asset.status)
-                        add(asset.notes.ifBlank { "---" })
-                    }
-                    builder.addSimpleRow(
-                        values = values,
-                        styleForCol = { col ->
-                            when {
-                                col in codeCols -> if (isOdd) XlsxWorkbookBuilder.STYLE_CODE_ODD else XlsxWorkbookBuilder.STYLE_CODE_EVEN
-                                col == statusCol && asset.status.contains("تعمیر") -> XlsxWorkbookBuilder.STYLE_ALERT
-                                col == statusCol && asset.status.contains("فعال") -> XlsxWorkbookBuilder.STYLE_SUCCESS
-                                else -> if (isOdd) XlsxWorkbookBuilder.STYLE_DATA_ODD else XlsxWorkbookBuilder.STYLE_DATA_EVEN
-                            }
-                        },
-                        heightPt = 25.0
-                    )
-                }
-            }
-
-            builder.addBlankRow(10.0)
-            builder.addRow(
-                heightPt = 58.0,
-                cells = listOf(
-                    XlsxWorkbookBuilder.CellSpec(0, "تهیه و تنظیم (فناوری اطلاعات)\n$itOfficer\nتاریخ: $todayShamsi", XlsxWorkbookBuilder.STYLE_SIGNATURE, mergeAcross = if (hasDualIp) 7 else 6),
-                    XlsxWorkbookBuilder.CellSpec(if (hasDualIp) 8 else 7, "تأیید و امضای ریاست / معاونت شعبه\n$branchTitle\nمهر و امضاء", XlsxWorkbookBuilder.STYLE_SIGNATURE, mergeAcross = 7)
-                )
-            )
-
+            val builder = buildAssetsSheet(branch, assets, reportTitle = reportTitle, sheetName = "فهرست اموال شعبه")
             builder.writeToFile(file)
             file
         } catch (e: Exception) {
@@ -291,83 +803,7 @@ object ExcelExportHelper {
     ): File? {
         return try {
             val file = prepareFile(context, "TaminNet_Maintenance_${branch?.branchCode ?: "Branch"}")
-            val orgTitle = branch?.orgTitle?.ifBlank { "سازمان تأمین اجتماعی" } ?: "سازمان تأمین اجتماعی"
-            val branchTitle = branch?.branchName ?: "شعبه"
-            val branchCode = DateUtils.toPersianDigits(branch?.branchCode.orEmpty().ifBlank { "---" })
-            val itOfficer = branch?.itOfficerName?.ifBlank { "مسئول فناوری اطلاعات" } ?: "مسئول فناوری اطلاعات"
-            val todayShamsi = DateUtils.formatShamsiDate(System.currentTimeMillis())
-            val totalCost = tickets.sumOf { it.costAmount }
-
-            val builder = XlsxWorkbookBuilder(
-                sheetName = "گزارش تعمیرات و خرابی",
-                columnWidths = listOf(7.0, 14.0, 14.0, 20.0, 20.0, 26.0, 14.0, 14.0, 18.0, 11.0, 13.0, 13.0, 13.0, 15.0, 24.0),
-                landscape = true,
-                repeatHeaderEndRow = 5,
-                freezeTopRows = 5
-            )
-
-            builder.addMergedBannerRow("$orgTitle | گزارش جامع سوابق نگهداری، خرابی و تعمیرات تجهیزات", XlsxWorkbookBuilder.STYLE_TITLE_BANNER, 34.0)
-            builder.addMergedBannerRow(
-                "شعبه: $branchTitle  |  کد شعبه: $branchCode  |  تاریخ گزارش: $todayShamsi  |  تعداد تیکت‌ها: ${DateUtils.formatNumber(tickets.size)}  |  جمع هزینه‌ها: ${DateUtils.formatCurrency(totalCost)}",
-                XlsxWorkbookBuilder.STYLE_SUB_BANNER,
-                25.0
-            )
-            builder.addBlankRow(8.0)
-
-            builder.addSimpleRow(
-                values = listOf(
-                    "ردیف", "شماره تیکت", "کد اموال", "عنوان تجهیز", "کاربر و واحد", "شرح نقص فنی",
-                    "نوع تعمیر", "محل تعمیر", "تعمیرکار / پیمانکار", "اولویت", "وضعیت",
-                    "تاریخ ثبت", "تاریخ تکمیل", "هزینه (تومان)", "اقدامات انجام‌شده"
-                ),
-                styleForCol = { XlsxWorkbookBuilder.STYLE_TABLE_HEADER },
-                heightPt = 28.0
-            )
-
-            if (tickets.isEmpty()) {
-                builder.addMergedBannerRow("هیچ تیکت تعمیراتی در این شعبه ثبت نشده است.", XlsxWorkbookBuilder.STYLE_DATA_EVEN, 28.0)
-            } else {
-                tickets.forEachIndexed { idx, t ->
-                    val isOdd = idx % 2 == 1
-                    val userUnit = listOf(t.employeeName, t.locationName).filter { it.isNotBlank() }.joinToString(" | ").ifBlank { "---" }
-                    builder.addSimpleRow(
-                        values = listOf(
-                            DateUtils.formatNumber(idx + 1),
-                            t.ticketNumber,
-                            t.assetCode,
-                            t.assetTitle,
-                            userUnit,
-                            t.issueDescription,
-                            t.repairType.ifBlank { "---" },
-                            t.repairLocation.ifBlank { "---" },
-                            t.vendorOrServiceCenter.ifBlank { "---" },
-                            t.priority,
-                            t.status,
-                            DateUtils.formatShamsiDate(t.sentDate),
-                            t.returnDate?.let { DateUtils.formatShamsiDate(it) } ?: "---",
-                            DateUtils.formatNumber(t.costAmount),
-                            t.solutionNotes.ifBlank { "---" }
-                        ),
-                        styleForCol = { col ->
-                            when {
-                                col in listOf(1, 2) -> if (isOdd) XlsxWorkbookBuilder.STYLE_CODE_ODD else XlsxWorkbookBuilder.STYLE_CODE_EVEN
-                                col == 10 && t.status == "تکمیل شده" -> XlsxWorkbookBuilder.STYLE_SUCCESS
-                                col == 10 && t.priority == "فوری" -> XlsxWorkbookBuilder.STYLE_ALERT
-                                else -> if (isOdd) XlsxWorkbookBuilder.STYLE_DATA_ODD else XlsxWorkbookBuilder.STYLE_DATA_EVEN
-                            }
-                        },
-                        heightPt = 26.0
-                    )
-                }
-            }
-
-            builder.addBlankRow(8.0)
-            builder.addMergedBannerRow(
-                "جمع کل هزینه‌های تعمیرات ثبت‌شده: ${DateUtils.formatCurrency(totalCost)}  |  مسئول فناوری اطلاعات: $itOfficer",
-                XlsxWorkbookBuilder.STYLE_PLEDGE,
-                26.0
-            )
-
+            val builder = buildMaintenanceSheet(branch, tickets, sheetName = "گزارش تعمیرات و خرابی")
             builder.writeToFile(file)
             file
         } catch (e: Exception) {
@@ -386,79 +822,7 @@ object ExcelExportHelper {
     ): File? {
         return try {
             val file = prepareFile(context, "TaminNet_Network_${branch?.branchCode ?: "Branch"}")
-            val orgTitle = branch?.orgTitle?.ifBlank { "سازمان تأمین اجتماعی" } ?: "سازمان تأمین اجتماعی"
-            val branchTitle = branch?.branchName ?: "شعبه"
-            val branchCode = DateUtils.toPersianDigits(branch?.branchCode.orEmpty().ifBlank { "---" })
-            val todayShamsi = DateUtils.formatShamsiDate(System.currentTimeMillis())
-            val activeCount = nodes.count { it.status == "active" }
-
-            val hasDualIp = !branch?.secondarySubnetPrefix.isNullOrBlank() || nodes.any { it.secondaryIpAddress.isNotBlank() }
-            val nodeColWidths = if (hasDualIp) {
-                listOf(6.0, 11.0, 10.0, 10.0, 14.0, 24.0, 15.0, 15.0, 20.0, 18.0)
-            } else {
-                listOf(8.0, 12.0, 11.0, 11.0, 16.0, 26.0, 17.0, 22.0, 20.0)
-            }
-
-            val builder = XlsxWorkbookBuilder(
-                sheetName = "نقشه شبکه و پچ‌پنل",
-                columnWidths = nodeColWidths,
-                landscape = true,
-                repeatHeaderEndRow = 5,
-                freezeTopRows = 5
-            )
-
-            builder.addMergedBannerRow("$orgTitle | نقشه نودهای شبکه، پچ‌پنل و آدرس‌های IP استاتیک", XlsxWorkbookBuilder.STYLE_TITLE_BANNER, 34.0)
-            builder.addMergedBannerRow(
-                "شعبه: $branchTitle  |  کد شعبه: $branchCode  |  تاریخ گزارش: $todayShamsi  |  پورت‌های فعال: ${DateUtils.formatNumber(activeCount)} از ${DateUtils.formatNumber(nodes.size)}",
-                XlsxWorkbookBuilder.STYLE_SUB_BANNER,
-                25.0
-            )
-            builder.addBlankRow(8.0)
-
-            val nodeHeaders = if (hasDualIp) {
-                listOf("ردیف", "کد نود", "پچ‌پنل", "شماره پورت", "وضعیت پورت", "دستگاه متصل", "آدرس IP اول", "آدرس IP دوم", "کاربر / واحد", "موقعیت رک")
-            } else {
-                listOf("ردیف", "کد نود", "پچ‌پنل", "شماره پورت", "وضعیت پورت", "دستگاه متصل", "آدرس IP", "کاربر / واحد", "موقعیت رک")
-            }
-            builder.addSimpleRow(
-                values = nodeHeaders,
-                styleForCol = { XlsxWorkbookBuilder.STYLE_TABLE_HEADER },
-                heightPt = 28.0
-            )
-
-            val nodeCodeCols = if (hasDualIp) listOf(1, 2, 6, 7) else listOf(1, 2, 6)
-            nodes.forEachIndexed { idx, n ->
-                val isOdd = idx % 2 == 1
-                val statusLabel = when (n.status) {
-                    "active" -> "متصل و فعال"
-                    "reserved" -> "رزرو / بررسی"
-                    else -> "آزاد"
-                }
-                val rowValues = buildList {
-                    add(DateUtils.formatNumber(idx + 1))
-                    add(n.nodeCode)
-                    add(n.patchPanel)
-                    add(DateUtils.formatNumber(n.portNumber))
-                    add(statusLabel)
-                    add(n.connectedDeviceTitle.ifBlank { "---" })
-                    add(n.ipAddress.ifBlank { "---" })
-                    if (hasDualIp) add(n.secondaryIpAddress.ifBlank { "---" })
-                    add(n.locationOrUser.ifBlank { "---" })
-                    add(n.rackLocation.ifBlank { "---" })
-                }
-                builder.addSimpleRow(
-                    values = rowValues,
-                    styleForCol = { col ->
-                        when {
-                            col in nodeCodeCols -> if (isOdd) XlsxWorkbookBuilder.STYLE_CODE_ODD else XlsxWorkbookBuilder.STYLE_CODE_EVEN
-                            col == 4 && n.status == "active" -> XlsxWorkbookBuilder.STYLE_SUCCESS
-                            else -> if (isOdd) XlsxWorkbookBuilder.STYLE_DATA_ODD else XlsxWorkbookBuilder.STYLE_DATA_EVEN
-                        }
-                    },
-                    heightPt = 24.0
-                )
-            }
-
+            val builder = buildNetworkSheet(branch, nodes, sheetName = "نقشه شبکه و پچ‌پنل")
             builder.writeToFile(file)
             file
         } catch (e: Exception) {
@@ -478,83 +842,7 @@ object ExcelExportHelper {
     ): File? {
         return try {
             val file = prepareFile(context, "TaminNet_Consumables_${branch?.branchCode ?: "Branch"}")
-            val orgTitle = branch?.orgTitle?.ifBlank { "سازمان تأمین اجتماعی" } ?: "سازمان تأمین اجتماعی"
-            val branchTitle = branch?.branchName ?: "شعبه"
-            val branchCode = DateUtils.toPersianDigits(branch?.branchCode.orEmpty().ifBlank { "---" })
-            val todayShamsi = DateUtils.formatShamsiDate(System.currentTimeMillis())
-            val inStockCount = items.count { it.status == "موجود در انبار" }
-            val assignedCount = items.count { it.status == "تحویل به همکار" }
-
-            val builder = XlsxWorkbookBuilder(
-                sheetName = "انبار قطعات مصرفی",
-                columnWidths = listOf(7.0, 22.0, 13.0, 18.0, 18.0, 12.0, 22.0, 15.0, 18.0, 14.0, 22.0),
-                landscape = true,
-                repeatHeaderEndRow = 5,
-                freezeTopRows = 5
-            )
-
-            builder.addMergedBannerRow("$orgTitle | گزارش انبارداری قطعات مصرفی و اقلام سریال‌دار فناوری اطلاعات", XlsxWorkbookBuilder.STYLE_TITLE_BANNER, 34.0)
-            builder.addMergedBannerRow(
-                "شعبه: $branchTitle  |  کد شعبه: $branchCode  |  تاریخ گزارش: $todayShamsi  |  کل اقلام: ${DateUtils.formatNumber(items.size)}  |  موجود در انبار: ${DateUtils.formatNumber(inStockCount)}  |  تحویل‌شده: ${DateUtils.formatNumber(assignedCount)}",
-                XlsxWorkbookBuilder.STYLE_SUB_BANNER,
-                25.0
-            )
-            builder.addBlankRow(8.0)
-
-            builder.addSimpleRow(
-                values = listOf(
-                    "ردیف", "نام کالا", "نوع کالا", "شماره سریال", "برند / مدل",
-                    "نوع اتصال", "چاپگرهای سازگار", "وضعیت فعلی",
-                    "تحویل‌گیرنده فعلی", "تاریخ آخرین تغییر", "توضیحات"
-                ),
-                styleForCol = { XlsxWorkbookBuilder.STYLE_TABLE_HEADER },
-                heightPt = 28.0
-            )
-
-            if (items.isEmpty()) {
-                builder.addMergedBannerRow("هیچ کالای مصرفی در انبار شعبه ثبت نشده است.", XlsxWorkbookBuilder.STYLE_DATA_EVEN, 28.0)
-            } else {
-                items.forEachIndexed { idx, item ->
-                    val isOdd = idx % 2 == 1
-                    val brandModel = listOf(item.brand, item.model).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "---" }
-                    val lastIssue = issues
-                        .filter {
-                            (item.serialNumber.isNotBlank() && it.serialNumber.equals(item.serialNumber, ignoreCase = true)) ||
-                                (it.consumableId > 0L && it.consumableId == item.id)
-                        }
-                        .maxByOrNull { it.issuedAt }
-                    val holderDisplay = item.currentEmployeeName.ifBlank {
-                        if (item.status == "موجود در انبار") "انبار IT" else lastIssue?.employeeName.orEmpty().ifBlank { "---" }
-                    }
-                    val lastDate = DateUtils.formatShamsiDate(lastIssue?.issuedAt ?: item.updatedAt)
-
-                    builder.addSimpleRow(
-                        values = listOf(
-                            DateUtils.formatNumber(idx + 1),
-                            item.name,
-                            item.category,
-                            item.serialNumber.ifBlank { "---" },
-                            brandModel,
-                            item.connectionType.ifBlank { "---" },
-                            item.compatibleModel.ifBlank { "---" },
-                            item.status,
-                            holderDisplay,
-                            lastDate,
-                            item.notes.ifBlank { "---" }
-                        ),
-                        styleForCol = { col ->
-                            when {
-                                col == 3 -> if (isOdd) XlsxWorkbookBuilder.STYLE_CODE_ODD else XlsxWorkbookBuilder.STYLE_CODE_EVEN
-                                col == 7 && item.status == "موجود در انبار" -> XlsxWorkbookBuilder.STYLE_SUCCESS
-                                col == 7 && item.status.contains("اسقاط") -> XlsxWorkbookBuilder.STYLE_ALERT
-                                else -> if (isOdd) XlsxWorkbookBuilder.STYLE_DATA_ODD else XlsxWorkbookBuilder.STYLE_DATA_EVEN
-                            }
-                        },
-                        heightPt = 25.0
-                    )
-                }
-            }
-
+            val builder = buildConsumablesSheet(branch, items, issues, sheetName = "انبار قطعات مصرفی", includeIssuesSection = false)
             builder.writeToFile(file)
             file
         } catch (e: Exception) {
@@ -618,7 +906,7 @@ object ExcelExportHelper {
                             issue.consumableName,
                             issue.category.ifBlank { "---" },
                             issue.actionType.ifBlank { "تحویل به همکار" },
-                            issue.fromEmployeeName.ifBlank { "انبار IT" },
+                            issue.fromEmployeeName.ifBlank { "انبار فناوری اطلاعات" },
                             issue.employeeName.ifBlank { "---" },
                             issue.locationName.ifBlank { "---" },
                             issue.assetCode.ifBlank { "---" },

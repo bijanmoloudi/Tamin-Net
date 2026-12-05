@@ -29,7 +29,7 @@ import kotlinx.coroutines.sync.withLock
         ConsumableIssueEntity::class,
         ConfigOptionEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -159,6 +159,69 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Preserves all user data when upgrading from Room v8 to v9:
+         * - Normalizes config_options itemGroup ('GENERAL'/'عمومی'/'' -> 'ALL', 'X|Y' -> 'X | Y')
+         * - Removes 'Other' from BRAND presets
+         * - Unifies consumable status ('مصرف‌شده / اسقاط' -> 'خراب / اسقاط')
+         * - Unifies maintenance ticket repairLocation ('در شعبه'/'' -> 'درون‌سازمانی', 'ارسال به بیرون' -> 'برون‌سپاری')
+         *   and ticket status ('ارسال به بیرون' -> 'در حال تعمیر')
+         */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                normalizeLegacyRecords(db)
+            }
+        }
+
+        private fun normalizeLegacyRecords(db: SupportSQLiteDatabase) {
+            // 1. Normalize global config_options itemGroup -> 'ALL' without violating UNIQUE index
+            db.execSQL(
+                """
+                UPDATE OR IGNORE config_options
+                SET itemGroup = 'ALL'
+                WHERE category IN ('JOB_ROLE', 'RACK', 'REPAIR_TYPE', 'REPAIR_VENDOR', 'TRANSFER_REASON', 'CONSUMABLE_CAT', 'CONSUMABLE_UNIT')
+                  AND (itemGroup IN ('GENERAL', 'عمومی', '') OR TRIM(itemGroup) = '')
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                DELETE FROM config_options
+                WHERE category IN ('JOB_ROLE', 'RACK', 'REPAIR_TYPE', 'REPAIR_VENDOR', 'TRANSFER_REASON', 'CONSUMABLE_CAT', 'CONSUMABLE_UNIT')
+                  AND itemGroup IN ('GENERAL', 'عمومی', '')
+                """.trimIndent()
+            )
+
+            // 2. Remove 'Other' from BRAND presets
+            db.execSQL("DELETE FROM config_options WHERE category = 'BRAND' AND LOWER(TRIM(optionValue)) = 'other'")
+
+            // 3. Normalize OPT_MODEL itemGroup from 'Cat|Brand' to 'Cat | Brand' safely
+            db.execSQL(
+                """
+                UPDATE OR IGNORE config_options
+                SET itemGroup = REPLACE(itemGroup, '|', ' | ')
+                WHERE category = 'MODEL'
+                  AND itemGroup LIKE '%|%'
+                  AND itemGroup NOT LIKE '% | %'
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                DELETE FROM config_options
+                WHERE category = 'MODEL'
+                  AND itemGroup LIKE '%|%'
+                  AND itemGroup NOT LIKE '% | %'
+                """.trimIndent()
+            )
+
+            // 4. Unify consumable statuses
+            db.execSQL("UPDATE consumables SET status = 'خراب / اسقاط' WHERE status = 'مصرف‌شده / اسقاط'")
+
+            // 5. Unify maintenance ticket repairLocation and statuses
+            db.execSQL("UPDATE maintenance_tickets SET repairLocation = 'درون‌سازمانی' WHERE repairLocation IN ('در شعبه', '')")
+            db.execSQL("UPDATE maintenance_tickets SET repairLocation = 'برون‌سپاری' WHERE repairLocation = 'ارسال به بیرون'")
+            db.execSQL("UPDATE maintenance_tickets SET status = 'در حال تعمیر' WHERE status = 'ارسال به بیرون'")
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -166,7 +229,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "nettamin_commercial_v4.db"
                 )
-                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .addCallback(object : Callback() {
                         override fun onOpen(db: SupportSQLiteDatabase) {
@@ -185,31 +248,89 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
-         * Builds the full, strictly deduplicated list of reusable quick-select lookup presets.
+         * Builds the full, strictly deduplicated list of reusable quick-select lookup presets
+         * aligned 100% with desktop (database.ts).
          */
         fun buildDefaultConfigOptions(): List<ConfigOptionEntity> {
             val options = mutableListOf<ConfigOptionEntity>()
 
-            // 1. Brands per asset category (ordered by priority)
+            // 1. Brands per asset category (excluding "Other")
             BranchPresets.assetCategories.forEach { cat ->
-                BranchPresets.brandsForCategory(cat).distinct().forEach { brand ->
-                    options.add(ConfigOptionEntity(category = BranchPresets.OPT_BRAND, itemGroup = cat, optionValue = brand))
-                }
+                BranchPresets.brandsForCategory(cat)
+                    .filter { !it.equals("Other", ignoreCase = true) }
+                    .distinct()
+                    .forEach { brand ->
+                        options.add(ConfigOptionEntity(category = BranchPresets.OPT_BRAND, itemGroup = cat, optionValue = brand))
+                    }
             }
 
-            // 2. Brand-specific models per (assetCategory|brand)
+            // 1b. Subtype-specific brands (Computer Thin Client / AIO, all 8 Network Equipment subtypes)
+            listOf("تین‌کلاینت", "آل‌این‌وان").forEach { sub ->
+                BranchPresets.brandsForCategory("کامپیوتر", sub)
+                    .filter { !it.equals("Other", ignoreCase = true) }
+                    .distinct()
+                    .forEach { brand ->
+                        options.add(ConfigOptionEntity(category = BranchPresets.OPT_BRAND, itemGroup = "کامپیوتر | $sub", optionValue = brand))
+                    }
+            }
+            BranchPresets.subTypesForCategory("تجهیزات شبکه").forEach { sub ->
+                BranchPresets.brandsForCategory("تجهیزات شبکه", sub)
+                    .filter { !it.equals("Other", ignoreCase = true) }
+                    .distinct()
+                    .forEach { brand ->
+                        options.add(ConfigOptionEntity(category = BranchPresets.OPT_BRAND, itemGroup = "تجهیزات شبکه | $sub", optionValue = brand))
+                    }
+            }
+
+            // 1c. Peripheral brands for Mouse & Keyboard
+            listOf("ماوس", "کیبورد").forEach { cat ->
+                BranchPresets.peripheralBrands
+                    .filter { !it.equals("Other", ignoreCase = true) }
+                    .distinct()
+                    .forEach { brand ->
+                        options.add(ConfigOptionEntity(category = BranchPresets.OPT_BRAND, itemGroup = cat, optionValue = brand))
+                    }
+            }
+
+            // 2. Brand-specific models per "$cat | $brand" (spaced pipe — desktop parity)
             BranchPresets.defaultBrandModels.forEach { (cat, brandMap) ->
                 brandMap.forEach { (brand, models) ->
                     models.distinct().forEach { model ->
                         options.add(
                             ConfigOptionEntity(
                                 category = BranchPresets.OPT_MODEL,
-                                itemGroup = "$cat|$brand",
+                                itemGroup = "$cat | $brand",
                                 optionValue = model
                             )
                         )
                     }
                 }
+            }
+
+            // 2b. Network subtype-scoped models per "$subType | $brand"
+            BranchPresets.networkSubTypeBrandModels.forEach { (subType, brandMap) ->
+                brandMap.forEach { (brand, models) ->
+                    models.distinct().forEach { model ->
+                        options.add(
+                            ConfigOptionEntity(
+                                category = BranchPresets.OPT_MODEL,
+                                itemGroup = "$subType | $brand",
+                                optionValue = model
+                            )
+                        )
+                    }
+                }
+            }
+
+            // 2c. Cartridge models
+            BranchPresets.defaultCartridgeModels.distinct().forEach { model ->
+                options.add(
+                    ConfigOptionEntity(
+                        category = BranchPresets.OPT_MODEL,
+                        itemGroup = "کارتریج",
+                        optionValue = model
+                    )
+                )
             }
 
             // 3. Hardware presets
@@ -222,31 +343,31 @@ abstract class AppDatabase : RoomDatabase() {
             BranchPresets.monitorSizes.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_MONITOR_SIZE, optionValue = it)) }
             BranchPresets.upsRatings.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_UPS_RATING, optionValue = it)) }
 
-            // 4. Organizational Job Roles
+            // 4. Organizational Job Roles (ALL)
             BranchPresets.commonJobRoles.distinct().forEach {
-                options.add(ConfigOptionEntity(category = BranchPresets.OPT_JOB_ROLE, itemGroup = "GENERAL", optionValue = it))
+                options.add(ConfigOptionEntity(category = BranchPresets.OPT_JOB_ROLE, itemGroup = "ALL", optionValue = it))
             }
 
-            // 5. Network Racks
+            // 5. Network Racks (ALL)
             BranchPresets.commonRacks.distinct().forEach {
-                options.add(ConfigOptionEntity(category = BranchPresets.OPT_RACK, itemGroup = "GENERAL", optionValue = it))
+                options.add(ConfigOptionEntity(category = BranchPresets.OPT_RACK, itemGroup = "ALL", optionValue = it))
             }
 
-            // 6. Maintenance & Transfers & Consumables quick-selects
+            // 6. Maintenance & Transfers & Consumables quick-selects (ALL)
             BranchPresets.repairTypes.distinct().forEach {
-                options.add(ConfigOptionEntity(category = BranchPresets.OPT_REPAIR_TYPE, itemGroup = "GENERAL", optionValue = it))
+                options.add(ConfigOptionEntity(category = BranchPresets.OPT_REPAIR_TYPE, itemGroup = "ALL", optionValue = it))
             }
             BranchPresets.repairVendors.distinct().forEach {
-                options.add(ConfigOptionEntity(category = BranchPresets.OPT_REPAIR_VENDOR, itemGroup = "GENERAL", optionValue = it))
+                options.add(ConfigOptionEntity(category = BranchPresets.OPT_REPAIR_VENDOR, itemGroup = "ALL", optionValue = it))
             }
             BranchPresets.transferReasons.distinct().forEach {
-                options.add(ConfigOptionEntity(category = BranchPresets.OPT_TRANSFER_REASON, itemGroup = "GENERAL", optionValue = it))
+                options.add(ConfigOptionEntity(category = BranchPresets.OPT_TRANSFER_REASON, itemGroup = "ALL", optionValue = it))
             }
             BranchPresets.consumableCategories.distinct().forEach {
-                options.add(ConfigOptionEntity(category = BranchPresets.OPT_CONSUMABLE_CAT, itemGroup = "GENERAL", optionValue = it))
+                options.add(ConfigOptionEntity(category = BranchPresets.OPT_CONSUMABLE_CAT, itemGroup = "ALL", optionValue = it))
             }
             BranchPresets.consumableUnits.distinct().forEach {
-                options.add(ConfigOptionEntity(category = BranchPresets.OPT_CONSUMABLE_UNIT, itemGroup = "GENERAL", optionValue = it))
+                options.add(ConfigOptionEntity(category = BranchPresets.OPT_CONSUMABLE_UNIT, itemGroup = "ALL", optionValue = it))
             }
 
             return options.distinctBy { "${it.category}|${it.itemGroup}|${it.optionValue}" }
@@ -263,10 +384,14 @@ abstract class AppDatabase : RoomDatabase() {
 
         /**
          * Serialized via Mutex so concurrent open/create calls can NEVER produce duplicate presets.
-         * Also backfills any newly added preset groups after DB migrations without overwriting user edits.
+         * Also normalizes legacy keys and backfills any newly added preset groups after upgrades.
          */
         suspend fun ensureUnifiedPresetCategoriesSeeded(db: AppDatabase) {
             seedMutex.withLock {
+                runCatching {
+                    normalizeLegacyRecords(db.openHelper.writableDatabase)
+                }
+
                 val existing = db.configOptionDao().getAllOptionsOnce()
                 val defaults = buildDefaultConfigOptions()
 
@@ -275,16 +400,15 @@ abstract class AppDatabase : RoomDatabase() {
                     return@withLock
                 }
 
-                // Backfill any category or itemGroup that is completely missing (e.g. after migrations)
-                // and backfill newly added Network Equipment brands/models via IGNORE conflict strategy
                 val existingGroups = existing.map { it.category to it.itemGroup }.toSet()
                 val existingKeys = existing.map { "${it.category}|${it.itemGroup}|${it.optionValue.trim().lowercase()}" }.toSet()
                 val missing = defaults.filter { opt ->
                     val groupMissing = (opt.category to opt.itemGroup) !in existingGroups
-                    val networkNewOption = (opt.category == BranchPresets.OPT_BRAND && opt.itemGroup == "تجهیزات شبکه") ||
-                        (opt.category == BranchPresets.OPT_MODEL && opt.itemGroup.startsWith("تجهیزات شبکه|"))
+                    val networkOrSubNewOption =
+                        (opt.category == BranchPresets.OPT_BRAND && (opt.itemGroup == "تجهیزات شبکه" || opt.itemGroup.contains(" | ") || opt.itemGroup == "ماوس" || opt.itemGroup == "کیبورد")) ||
+                        (opt.category == BranchPresets.OPT_MODEL && (opt.itemGroup.startsWith("تجهیزات شبکه | ") || opt.itemGroup == "کارتریج" || opt.itemGroup in BranchPresets.networkSubTypeBrandModels.keys.flatMap { sub -> BranchPresets.networkSubTypeBrandModels[sub]!!.keys.map { b -> "$sub | $b" } }))
                     val key = "${opt.category}|${opt.itemGroup}|${opt.optionValue.trim().lowercase()}"
-                    groupMissing || (networkNewOption && key !in existingKeys)
+                    groupMissing || (networkOrSubNewOption && key !in existingKeys)
                 }
                 if (missing.isNotEmpty()) {
                     db.configOptionDao().insertOptions(missing)

@@ -88,6 +88,11 @@ fun EditNodeDialog(
 
     var ipAddress by remember { mutableStateOf(node.ipAddress) }
     var secondaryIpAddress by remember { mutableStateOf(node.secondaryIpAddress) }
+    var nodeStatus by remember {
+        mutableStateOf(
+            if (node.status in listOf("active", "idle", "reserved", "faulty")) node.status else "idle"
+        )
+    }
     var rackLocation by remember {
         mutableStateOf(node.rackLocation.ifBlank { rackOptions.firstOrNull() ?: "رک سوئیچ‌ها" })
     }
@@ -255,6 +260,9 @@ fun EditNodeDialog(
                                             },
                                             onClick = {
                                                 selectedAssetId = asset.id
+                                                if (nodeStatus == "idle") {
+                                                    nodeStatus = "active"
+                                                }
                                                 if (asset.currentEmployeeId != null) {
                                                     selectedEmployeeId = asset.currentEmployeeId
                                                 }
@@ -415,6 +423,35 @@ fun EditNodeDialog(
                     }
 
                     item {
+                        Text(
+                            text = "۵. وضعیت پورت و محل رک",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = BrandNavyPrimary
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        val statusChoices = listOf(
+                            "active" to ("متصل" to StatusSuccess),
+                            "idle" to ("آزاد" to LightOnSurfaceVariant),
+                            "reserved" to ("رزرو" to StatusWarning),
+                            "faulty" to ("خراب / قطع" to StatusError)
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(statusChoices) { (key, meta) ->
+                                val (label, accent) = meta
+                                FilterChip(
+                                    selected = nodeStatus == key,
+                                    onClick = { nodeStatus = key },
+                                    label = { Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = accent,
+                                        selectedLabelColor = Color.White
+                                    ),
+                                    modifier = Modifier.testTag("node_status_chip_$key")
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
                         Text("محل رک:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = BrandNavyPrimary)
                         Spacer(modifier = Modifier.height(6.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -462,7 +499,7 @@ fun EditNodeDialog(
                         onClick = {
                             val cleanRack = rackLocation.trim()
                             if (cleanRack.isNotBlank() && rackOptions.none { it.equals(cleanRack, ignoreCase = true) }) {
-                                viewModel.addConfigOption(BranchPresets.OPT_RACK, "عمومی", cleanRack)
+                                viewModel.addConfigOption(BranchPresets.OPT_RACK, "ALL", cleanRack)
                             }
                             val computedDeviceTitle = selectedAsset?.let { asset ->
                                 if (asset.category == "کامپیوتر" && asset.computerType == "کیس") {
@@ -476,6 +513,11 @@ fun EditNodeDialog(
                                 selectedEmployee?.fullName?.takeIf { it.isNotBlank() }
                             ).joinToString(" | ")
 
+                            val effectiveStatus = if (
+                                nodeStatus == "idle" &&
+                                (selectedAssetId != null || ipAddress.isNotBlank() || secondaryIpAddress.isNotBlank())
+                            ) "active" else nodeStatus
+
                             viewModel.updateNodeDetails(
                                 node = node,
                                 connectedAssetId = selectedAssetId,
@@ -485,7 +527,8 @@ fun EditNodeDialog(
                                 vlan = "",
                                 switchPort = "",
                                 userLoc = computedUserLoc,
-                                rackLocation = cleanRack
+                                rackLocation = cleanRack,
+                                explicitStatus = effectiveStatus
                             )
                             onDismiss()
                         },

@@ -71,11 +71,26 @@ fun MaintenanceTicketDialog(
         mutableStateOf(existingTicket?.repairType ?: repairTypeOptions.firstOrNull() ?: "سخت‌افزاری")
     }
     var priority by remember { mutableStateOf(existingTicket?.priority ?: "عادی") }
-    var repairLocation by remember { mutableStateOf(existingTicket?.repairLocation ?: "درون‌سازمانی") }
+    var repairLocation by remember {
+        mutableStateOf(
+            when (existingTicket?.repairLocation?.trim()) {
+                "ارسال به بیرون", "برون‌سپاری" -> "برون‌سپاری"
+                else -> "درون‌سازمانی"
+            }
+        )
+    }
     var vendor by remember {
         mutableStateOf(existingTicket?.vendorOrServiceCenter ?: vendorOptions.firstOrNull() ?: "واحد IT شعبه")
     }
-    var status by remember { mutableStateOf(existingTicket?.status ?: "در انتظار تعمیر") }
+    var status by remember {
+        mutableStateOf(
+            when (existingTicket?.status?.trim()) {
+                "ارسال به بیرون" -> "در حال تعمیر"
+                null, "" -> "در انتظار تعمیر"
+                else -> existingTicket.status
+            }
+        )
+    }
     var costStr by remember { mutableStateOf(existingTicket?.costAmount?.takeIf { it > 0 }?.toString().orEmpty()) }
     var solutionNotes by remember { mutableStateOf(existingTicket?.solutionNotes.orEmpty()) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -317,7 +332,7 @@ fun MaintenanceTicketDialog(
                     // 4. Dynamic Service Center & Repair Location
                     item {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("درون‌سازمانی", "ارسال به بیرون").forEach { loc ->
+                            BranchPresets.repairLocations.forEach { loc ->
                                 FilterChip(
                                     selected = repairLocation == loc,
                                     onClick = { repairLocation = loc },
@@ -351,7 +366,7 @@ fun MaintenanceTicketDialog(
                         Text("وضعیت فعلی تیکت:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = BrandNavyPrimary)
                         Spacer(modifier = Modifier.height(6.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(listOf("در انتظار تعمیر", "در حال تعمیر", "ارسال به بیرون", "تکمیل شده")) { st ->
+                            items(BranchPresets.maintenanceTicketStatuses) { st ->
                                 FilterChip(
                                     selected = status == st,
                                     onClick = { status = st },

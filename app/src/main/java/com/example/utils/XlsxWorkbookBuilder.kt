@@ -71,6 +71,157 @@ class XlsxWorkbookBuilder(
             }
             return sb.toString()
         }
+        fun sanitizeSheetName(raw: String, fallbackIndex: Int = 1): String {
+            return raw
+                .replace(Regex("""[\\/*?:\[\]]"""), " ")
+                .trim()
+                .take(31)
+                .ifBlank { "گزارش $fallbackIndex" }
+        }
+
+        fun writeMultiSheetWorkbook(outputFile: File, sheets: List<XlsxWorkbookBuilder>) {
+            require(sheets.isNotEmpty()) { "At least one sheet is required." }
+            val usedNames = mutableSetOf<String>()
+            val resolvedNames = sheets.mapIndexed { idx, sheet ->
+                val base = sanitizeSheetName(sheet.sheetName, idx + 1)
+                var candidate = base
+                var suffix = 2
+                while (!usedNames.add(candidate)) {
+                    val tag = " $suffix"
+                    candidate = base.take((31 - tag.length).coerceAtLeast(1)) + tag
+                    suffix++
+                }
+                candidate
+            }
+
+            ZipOutputStream(FileOutputStream(outputFile)).use { zip ->
+                writeZipEntry(zip, "[Content_Types].xml", buildContentTypesXml(sheets.size))
+                writeZipEntry(zip, "_rels/.rels", buildRootRelsXml())
+                writeZipEntry(zip, "xl/workbook.xml", buildWorkbookXml(sheets, resolvedNames))
+                writeZipEntry(zip, "xl/_rels/workbook.xml.rels", buildWorkbookRelsXml(sheets.size))
+                writeZipEntry(zip, "xl/styles.xml", buildStylesXml())
+                sheets.forEachIndexed { idx, sheet ->
+                    writeZipEntry(zip, "xl/worksheets/sheet${idx + 1}.xml", sheet.buildSheetXml(tabSelected = idx == 0))
+                }
+            }
+        }
+
+        private fun writeZipEntry(zip: ZipOutputStream, name: String, content: String) {
+            zip.putNextEntry(ZipEntry(name))
+            zip.write(content.toByteArray(StandardCharsets.UTF_8))
+            zip.closeEntry()
+        }
+
+        private fun buildContentTypesXml(sheetCount: Int): String = buildString {
+            appendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
+            appendLine("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">""")
+            appendLine("""  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>""")
+            appendLine("""  <Default Extension="xml" ContentType="application/xml"/>""")
+            appendLine("""  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>""")
+            for (i in 1..sheetCount) {
+                appendLine("""  <Override PartName="/xl/worksheets/sheet$i.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>""")
+            }
+            appendLine("""  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>""")
+            append("""</Types>""")
+        }
+
+        private fun buildRootRelsXml(): String = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>"""
+
+        private fun buildWorkbookRelsXml(sheetCount: Int): String = buildString {
+            appendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
+            appendLine("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""")
+            for (i in 1..sheetCount) {
+                appendLine("""  <Relationship Id="rId$i" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet$i.xml"/>""")
+            }
+            appendLine("""  <Relationship Id="rId${sheetCount + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>""")
+            append("""</Relationships>""")
+        }
+
+        private fun buildWorkbookXml(
+            sheets: List<XlsxWorkbookBuilder>,
+            resolvedNames: List<String>
+        ): String = buildString {
+            appendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
+            appendLine("""<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">""")
+            appendLine("""  <bookViews>""")
+            appendLine("""    <workbookView xWindow="0" yWindow="0" windowWidth="24000" windowHeight="14000"/>""")
+            appendLine("""  </bookViews>""")
+            appendLine("""  <sheets>""")
+            sheets.forEachIndexed { idx, _ ->
+                val escapedName = xmlEscape(resolvedNames[idx])
+                appendLine("""    <sheet name="$escapedName" sheetId="${idx + 1}" r:id="rId${idx + 1}"/>""")
+            }
+            appendLine("""  </sheets>""")
+            val printTitleEntries = sheets.mapIndexedNotNull { idx, sheet ->
+                if (sheet.repeatHeaderEndRow > 0) {
+                    val escapedName = xmlEscape(resolvedNames[idx]).replace("'", "''")
+                    """    <definedName name="_xlnm.Print_Titles" localSheetId="$idx">'$escapedName'!${'$'}1:${'$'}${sheet.repeatHeaderEndRow}</definedName>"""
+                } else null
+            }
+            if (printTitleEntries.isNotEmpty()) {
+                appendLine("""  <definedNames>""")
+                printTitleEntries.forEach { appendLine(it) }
+                appendLine("""  </definedNames>""")
+            }
+            append("""</workbook>""")
+        }
+
+        private fun buildStylesXml(): String = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <fonts count="9">
+    <font><sz val="11"/><color rgb="FF0F172A"/><name val="B Nazanin"/><charset val="178"/></font>
+    <font><b/><sz val="15"/><color rgb="FFFFFFFF"/><name val="B Nazanin"/><charset val="178"/></font>
+    <font><b/><sz val="12"/><color rgb="FF053D70"/><name val="B Nazanin"/><charset val="178"/></font>
+    <font><b/><sz val="11"/><color rgb="FF053D70"/><name val="B Nazanin"/><charset val="178"/></font>
+    <font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="B Nazanin"/><charset val="178"/></font>
+    <font><b/><sz val="10"/><color rgb="FF053D70"/><name val="Tahoma"/></font>
+    <font><b/><sz val="11"/><color rgb="FFB91C1C"/><name val="B Nazanin"/><charset val="178"/></font>
+    <font><b/><sz val="11"/><color rgb="FF047857"/><name val="B Nazanin"/><charset val="178"/></font>
+    <font><b/><sz val="11"/><color rgb="FF1E293B"/><name val="B Nazanin"/><charset val="178"/></font>
+  </fonts>
+  <fills count="9">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF053D70"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFE0F4F8"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFF1F5F9"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF0A5A9C"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFF8FAFC"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFFEF2F2"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFECFDF5"/><bgColor indexed="64"/></patternFill></fill>
+  </fills>
+  <borders count="7">
+    <border><left/><right/><top/><bottom/><diagonal/></border>
+    <border><left/><right/><top/><bottom style="medium"><color rgb="FF00838F"/></bottom><diagonal/></border>
+    <border><left style="thin"><color rgb="FFCBD5E1"/></left><right style="thin"><color rgb="FFCBD5E1"/></right><top style="thin"><color rgb="FFCBD5E1"/></top><bottom style="thin"><color rgb="FFCBD5E1"/></bottom><diagonal/></border>
+    <border><left style="thin"><color rgb="FFFFFFFF"/></left><right style="thin"><color rgb="FFFFFFFF"/></right><top style="thin"><color rgb="FF053D70"/></top><bottom style="medium"><color rgb="FF053D70"/></bottom><diagonal/></border>
+    <border><left style="thin"><color rgb="FF94A3B8"/></left><right style="thin"><color rgb="FF94A3B8"/></right><top style="thin"><color rgb="FF94A3B8"/></top><bottom style="thin"><color rgb="FF94A3B8"/></bottom><diagonal/></border>
+    <border><left style="thin"><color rgb="FF64748B"/></left><right style="thin"><color rgb="FF64748B"/></right><top style="thin"><color rgb="FF64748B"/></top><bottom style="thin"><color rgb="FF64748B"/></bottom><diagonal/></border>
+    <border><left style="thin"><color rgb="FFFCA5A5"/></left><right style="thin"><color rgb="FFFCA5A5"/></right><top style="thin"><color rgb="FFFCA5A5"/></top><bottom style="thin"><color rgb="FFFCA5A5"/></bottom><diagonal/></border>
+  </borders>
+  <cellStyleXfs count="1">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+  </cellStyleXfs>
+  <cellXfs count="14">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1" readingOrder="2"/></xf>
+    <xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="2"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="2"/></xf>
+    <xf numFmtId="0" fontId="3" fillId="4" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1" readingOrder="2"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="2" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1" readingOrder="2"/></xf>
+    <xf numFmtId="0" fontId="4" fillId="5" borderId="3" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="2"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="4" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="2"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="6" borderId="4" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="2"/></xf>
+    <xf numFmtId="0" fontId="5" fillId="0" borderId="4" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="1"/></xf>
+    <xf numFmtId="0" fontId="5" fillId="6" borderId="4" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="1"/></xf>
+    <xf numFmtId="0" fontId="6" fillId="7" borderId="6" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="2"/></xf>
+    <xf numFmtId="0" fontId="7" fillId="8" borderId="4" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="2"/></xf>
+    <xf numFmtId="0" fontId="8" fillId="4" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1" readingOrder="2"/></xf>
+    <xf numFmtId="0" fontId="3" fillId="0" borderId="5" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="top" wrapText="1" readingOrder="2"/></xf>
+  </cellXfs>
+</styleSheet>"""
     }
 
     data class CellSpec(
@@ -132,133 +283,21 @@ class XlsxWorkbookBuilder(
     }
 
     fun writeToFile(outputFile: File) {
-        val safeSheetName = sheetName
-            .replace(Regex("""[\\/*?:\[\]]"""), " ")
-            .trim()
-            .take(31)
-            .ifBlank { "گزارش" }
-
-        ZipOutputStream(FileOutputStream(outputFile)).use { zip ->
-            writeZipEntry(zip, "[Content_Types].xml", buildContentTypesXml())
-            writeZipEntry(zip, "_rels/.rels", buildRootRelsXml())
-            writeZipEntry(zip, "xl/workbook.xml", buildWorkbookXml(safeSheetName))
-            writeZipEntry(zip, "xl/_rels/workbook.xml.rels", buildWorkbookRelsXml())
-            writeZipEntry(zip, "xl/styles.xml", buildStylesXml())
-            writeZipEntry(zip, "xl/worksheets/sheet1.xml", buildSheetXml())
-        }
+        writeMultiSheetWorkbook(outputFile, listOf(this))
     }
 
-    private fun writeZipEntry(zip: ZipOutputStream, name: String, content: String) {
-        zip.putNextEntry(ZipEntry(name))
-        zip.write(content.toByteArray(StandardCharsets.UTF_8))
-        zip.closeEntry()
-    }
-
-    private fun buildContentTypesXml(): String = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-  <Default Extension="xml" ContentType="application/xml"/>
-  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
-  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
-  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
-</Types>"""
-
-    private fun buildRootRelsXml(): String = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
-</Relationships>"""
-
-    private fun buildWorkbookRelsXml(): String = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
-  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
-</Relationships>"""
-
-    private fun buildWorkbookXml(safeSheetName: String): String {
-        val escapedName = xmlEscape(safeSheetName)
-        val definedNamesXml = if (repeatHeaderEndRow > 0) {
-            """  <definedNames>
-    <definedName name="_xlnm.Print_Titles" localSheetId="0">'${escapedName.replace("'", "''")}'!${'$'}1:${'$'}$repeatHeaderEndRow</definedName>
-  </definedNames>"""
-        } else ""
-
-        return """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-  <bookViews>
-    <workbookView xWindow="0" yWindow="0" windowWidth="24000" windowHeight="14000"/>
-  </bookViews>
-  <sheets>
-    <sheet name="$escapedName" sheetId="1" r:id="rId1"/>
-  </sheets>
-$definedNamesXml
-</workbook>"""
-    }
-
-    private fun buildStylesXml(): String = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <fonts count="9">
-    <font><sz val="11"/><color rgb="FF0F172A"/><name val="B Nazanin"/><charset val="178"/></font>
-    <font><b/><sz val="15"/><color rgb="FFFFFFFF"/><name val="B Nazanin"/><charset val="178"/></font>
-    <font><b/><sz val="12"/><color rgb="FF053D70"/><name val="B Nazanin"/><charset val="178"/></font>
-    <font><b/><sz val="11"/><color rgb="FF053D70"/><name val="B Nazanin"/><charset val="178"/></font>
-    <font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="B Nazanin"/><charset val="178"/></font>
-    <font><b/><sz val="10"/><color rgb="FF053D70"/><name val="Tahoma"/></font>
-    <font><b/><sz val="11"/><color rgb="FFB91C1C"/><name val="B Nazanin"/><charset val="178"/></font>
-    <font><b/><sz val="11"/><color rgb="FF047857"/><name val="B Nazanin"/><charset val="178"/></font>
-    <font><b/><sz val="11"/><color rgb="FF1E293B"/><name val="B Nazanin"/><charset val="178"/></font>
-  </fonts>
-  <fills count="9">
-    <fill><patternFill patternType="none"/></fill>
-    <fill><patternFill patternType="gray125"/></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FF053D70"/><bgColor indexed="64"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFE0F4F8"/><bgColor indexed="64"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFF1F5F9"/><bgColor indexed="64"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FF0A5A9C"/><bgColor indexed="64"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFF8FAFC"/><bgColor indexed="64"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFFEF2F2"/><bgColor indexed="64"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFECFDF5"/><bgColor indexed="64"/></patternFill></fill>
-  </fills>
-  <borders count="7">
-    <border><left/><right/><top/><bottom/><diagonal/></border>
-    <border><left/><right/><top/><bottom style="medium"><color rgb="FF00838F"/></bottom><diagonal/></border>
-    <border><left style="thin"><color rgb="FFCBD5E1"/></left><right style="thin"><color rgb="FFCBD5E1"/></right><top style="thin"><color rgb="FFCBD5E1"/></top><bottom style="thin"><color rgb="FFCBD5E1"/></bottom><diagonal/></border>
-    <border><left style="thin"><color rgb="FFFFFFFF"/></left><right style="thin"><color rgb="FFFFFFFF"/></right><top style="thin"><color rgb="FF053D70"/></top><bottom style="medium"><color rgb="FF053D70"/></bottom><diagonal/></border>
-    <border><left style="thin"><color rgb="FF94A3B8"/></left><right style="thin"><color rgb="FF94A3B8"/></right><top style="thin"><color rgb="FF94A3B8"/></top><bottom style="thin"><color rgb="FF94A3B8"/></bottom><diagonal/></border>
-    <border><left style="thin"><color rgb="FF64748B"/></left><right style="thin"><color rgb="FF64748B"/></right><top style="thin"><color rgb="FF64748B"/></top><bottom style="thin"><color rgb="FF64748B"/></bottom><diagonal/></border>
-    <border><left style="thin"><color rgb="FFFCA5A5"/></left><right style="thin"><color rgb="FFFCA5A5"/></right><top style="thin"><color rgb="FFFCA5A5"/></top><bottom style="thin"><color rgb="FFFCA5A5"/></bottom><diagonal/></border>
-  </borders>
-  <cellStyleXfs count="1">
-    <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
-  </cellStyleXfs>
-  <cellXfs count="14">
-    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1" readingOrder="2"/></xf>
-    <xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="2"/></xf>
-    <xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="2"/></xf>
-    <xf numFmtId="0" fontId="3" fillId="4" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1" readingOrder="2"/></xf>
-    <xf numFmtId="0" fontId="0" fillId="0" borderId="2" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1" readingOrder="2"/></xf>
-    <xf numFmtId="0" fontId="4" fillId="5" borderId="3" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="2"/></xf>
-    <xf numFmtId="0" fontId="0" fillId="0" borderId="4" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="2"/></xf>
-    <xf numFmtId="0" fontId="0" fillId="6" borderId="4" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="2"/></xf>
-    <xf numFmtId="0" fontId="5" fillId="0" borderId="4" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="1"/></xf>
-    <xf numFmtId="0" fontId="5" fillId="6" borderId="4" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="1"/></xf>
-    <xf numFmtId="0" fontId="6" fillId="7" borderId="6" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="2"/></xf>
-    <xf numFmtId="0" fontId="7" fillId="8" borderId="4" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="2"/></xf>
-    <xf numFmtId="0" fontId="8" fillId="4" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1" readingOrder="2"/></xf>
-    <xf numFmtId="0" fontId="3" fillId="0" borderId="5" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="top" wrapText="1" readingOrder="2"/></xf>
-  </cellXfs>
-</styleSheet>"""
-
-    private fun buildSheetXml(): String = buildString {
+    private fun buildSheetXml(tabSelected: Boolean = true): String = buildString {
+        val tabSelectedAttr = if (tabSelected) """ tabSelected="1"""" else ""
         appendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
         appendLine("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">""")
         appendLine("""  <sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>""")
         appendLine("""  <sheetViews>""")
         if (freezeTopRows > 0) {
-            appendLine("""    <sheetView tabSelected="1" rightToLeft="1" workbookViewId="0">""")
+            appendLine("""    <sheetView$tabSelectedAttr rightToLeft="1" workbookViewId="0">""")
             appendLine("""      <pane ySplit="$freezeTopRows" topLeftCell="A${freezeTopRows + 1}" activePane="bottomLeft" state="frozen"/>""")
             appendLine("""    </sheetView>""")
         } else {
-            appendLine("""    <sheetView tabSelected="1" rightToLeft="1" workbookViewId="0"/>""")
+            appendLine("""    <sheetView$tabSelectedAttr rightToLeft="1" workbookViewId="0"/>""")
         }
         appendLine("""  </sheetViews>""")
         appendLine("""  <sheetFormatPr defaultRowHeight="22"/>""")

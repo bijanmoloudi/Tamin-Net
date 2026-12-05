@@ -30,6 +30,7 @@ object BranchBackupHelper {
             put("itOfficerName", b.itOfficerName)
             put("subnetPrefix", b.subnetPrefix)
             put("secondarySubnetPrefix", b.secondarySubnetPrefix)
+            put("createdAt", b.createdAt)
         })
 
         root.put("locations", JSONArray().apply {
@@ -56,6 +57,7 @@ object BranchBackupHelper {
                     put("roleTitle", emp.roleTitle)
                     put("phoneNumber", emp.phoneNumber)
                     put("extensionNumber", emp.extensionNumber)
+                    put("createdAt", emp.createdAt)
                 })
             }
         })
@@ -155,14 +157,18 @@ object BranchBackupHelper {
             }
         })
 
+        val assetCodeById = payload.assets.associate { it.id to it.assetCode }
         root.put("nodes", JSONArray().apply {
             payload.nodes.forEach { n ->
+                val linkedCode = n.connectedAssetId?.let { assetCodeById[it] }
+                    ?: payload.nodeAssetCodes[n.nodeCode.trim().uppercase()].orEmpty()
                 put(JSONObject().apply {
                     put("patchPanel", n.patchPanel)
                     put("portNumber", n.portNumber)
                     put("nodeCode", n.nodeCode)
                     put("status", n.status)
                     put("connectedAssetId", n.connectedAssetId ?: JSONObject.NULL)
+                    put("connectedAssetCode", linkedCode)
                     put("connectedDeviceTitle", n.connectedDeviceTitle)
                     put("ipAddress", n.ipAddress)
                     put("secondaryIpAddress", n.secondaryIpAddress)
@@ -241,7 +247,12 @@ object BranchBackupHelper {
             orgTitle = bObj.optString("orgTitle", "سازمان تأمین اجتماعی"),
             itOfficerName = bObj.optString("itOfficerName", ""),
             subnetPrefix = bObj.optString("subnetPrefix", "172.31."),
-            secondarySubnetPrefix = bObj.optString("secondarySubnetPrefix", "")
+            secondarySubnetPrefix = bObj.optString("secondarySubnetPrefix", ""),
+            createdAt = if (bObj.has("createdAt") && !bObj.isNull("createdAt")) {
+                bObj.optLong("createdAt", System.currentTimeMillis())
+            } else {
+                System.currentTimeMillis()
+            }
         )
 
         val locations = mutableListOf<LocationEntity>()
@@ -275,7 +286,12 @@ object BranchBackupHelper {
                     defaultLocation = o.optString("defaultLocation", ""),
                     roleTitle = o.optString("roleTitle", "کارشناس اداری"),
                     phoneNumber = o.optString("phoneNumber", ""),
-                    extensionNumber = o.optString("extensionNumber", "")
+                    extensionNumber = o.optString("extensionNumber", ""),
+                    createdAt = if (o.has("createdAt") && !o.isNull("createdAt")) {
+                        o.optLong("createdAt", System.currentTimeMillis())
+                    } else {
+                        System.currentTimeMillis()
+                    }
                 )
             )
         }
@@ -312,7 +328,7 @@ object BranchBackupHelper {
                     currentEmployeeId = if (o.isNull("currentEmployeeId")) null else o.optLong("currentEmployeeId"),
                     currentEmployeeName = o.optString("currentEmployeeName", ""),
                     currentLocationName = o.optString("currentLocationName", ""),
-                    assignedDate = o.optLong("assignedDate", System.currentTimeMillis()),
+                    assignedDate = if (o.isNull("assignedDate")) 0L else o.optLong("assignedDate", 0L),
                     notes = o.optString("notes", ""),
                     lastMaintenanceDate = if (o.isNull("lastMaintenanceDate")) null else o.optLong("lastMaintenanceDate")
                 )
@@ -357,10 +373,10 @@ object BranchBackupHelper {
                     locationName = o.optString("locationName", ""),
                     issueDescription = o.optString("issueDescription", ""),
                     repairType = o.optString("repairType", "سخت‌افزاری"),
-                    repairLocation = o.optString("repairLocation", "در شعبه"),
+                    repairLocation = normalizeRepairLocation(o.optString("repairLocation", "درون‌سازمانی")),
                     vendorOrServiceCenter = o.optString("vendorOrServiceCenter", ""),
                     priority = o.optString("priority", "عادی"),
-                    status = o.optString("status", "در انتظار تعمیر"),
+                    status = normalizeTicketStatus(o.optString("status", "در انتظار تعمیر")),
                     sentDate = o.optLong("sentDate", System.currentTimeMillis()),
                     returnDate = if (o.isNull("returnDate")) null else o.optLong("returnDate"),
                     costAmount = o.optLong("costAmount", 0L),
@@ -392,24 +408,30 @@ object BranchBackupHelper {
         }
 
         val nodes = mutableListOf<NetworkNodeEntity>()
+        val nodeAssetCodes = mutableMapOf<String, String>()
         val nArr = root.optJSONArray("nodes") ?: JSONArray()
         for (i in 0 until nArr.length()) {
             val o = nArr.getJSONObject(i)
+            val nodeCode = o.optString("nodeCode", "A01")
+            val assetCodeLink = if (o.isNull("connectedAssetCode")) "" else o.optString("connectedAssetCode", "").trim()
+            if (assetCodeLink.isNotBlank()) {
+                nodeAssetCodes[nodeCode.trim().uppercase()] = assetCodeLink
+            }
             nodes.add(
                 NetworkNodeEntity(
                     branchId = 0L,
                     patchPanel = o.optString("patchPanel", "A"),
                     portNumber = o.optInt("portNumber", 1),
-                    nodeCode = o.optString("nodeCode", "A01"),
+                    nodeCode = nodeCode,
                     status = o.optString("status", "idle"),
                     connectedAssetId = if (o.isNull("connectedAssetId")) null else o.optLong("connectedAssetId"),
                     connectedDeviceTitle = o.optString("connectedDeviceTitle", ""),
                     ipAddress = o.optString("ipAddress", ""),
                     secondaryIpAddress = o.optString("secondaryIpAddress", ""),
-                    vlan = o.optString("vlan", "VLAN 10 (اداری)"),
+                    vlan = o.optString("vlan", ""),
                     switchPort = o.optString("switchPort", ""),
                     locationOrUser = o.optString("locationOrUser", ""),
-                    rackLocation = o.optString("rackLocation", "رک اصلی اتاق سرور")
+                    rackLocation = o.optString("rackLocation", "رک سوئیچ‌ها")
                 )
             )
         }
@@ -418,15 +440,17 @@ object BranchBackupHelper {
         val cArr = root.optJSONArray("consumables") ?: JSONArray()
         for (i in 0 until cArr.length()) {
             val o = cArr.getJSONObject(i)
+            val rawStatus = o.optString("status", "موجود در انبار")
+            val normalizedStatus = if (rawStatus == "مصرف‌شده / اسقاط") "خراب / اسقاط" else rawStatus
             consumables.add(
                 ConsumableEntity(
                     id = o.optLong("id", 0L),
                     branchId = 0L,
                     name = o.optString("name"),
-                    category = o.optString("category", "کارتریج"),
+                    category = o.optString("category", "ماوس"),
                     compatibleModel = o.optString("compatibleModel", ""),
                     quantity = o.optInt("quantity", 1),
-                    minThreshold = o.optInt("minThreshold", 1),
+                    minThreshold = o.optInt("minThreshold", 0),
                     unit = o.optString("unit", "عدد"),
                     notes = o.optString("notes", ""),
                     updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
@@ -434,7 +458,7 @@ object BranchBackupHelper {
                     brand = o.optString("brand", ""),
                     model = o.optString("model", ""),
                     connectionType = o.optString("connectionType", ""),
-                    status = o.optString("status", "موجود در انبار"),
+                    status = normalizedStatus,
                     currentEmployeeId = if (o.isNull("currentEmployeeId")) null else o.optLong("currentEmployeeId"),
                     currentEmployeeName = o.optString("currentEmployeeName", ""),
                     currentLocationName = o.optString("currentLocationName", ""),
@@ -481,12 +505,25 @@ object BranchBackupHelper {
             maintenanceLogs = maintenanceLogs,
             nodes = nodes,
             consumables = consumables,
-            consumableIssues = consumableIssues
+            consumableIssues = consumableIssues,
+            nodeAssetCodes = nodeAssetCodes
         )
     }
 
+    private fun normalizeRepairLocation(raw: String): String = when (raw.trim()) {
+        "", "در شعبه" -> "درون‌سازمانی"
+        "ارسال به بیرون" -> "برون‌سپاری"
+        else -> raw.trim()
+    }
+
+    private fun normalizeTicketStatus(raw: String): String = when (raw.trim()) {
+        "ارسال به بیرون" -> "در حال تعمیر"
+        "" -> "در انتظار تعمیر"
+        else -> raw.trim()
+    }
+
     /**
-     * Full cross-platform USB Sync Package (schema v7) shared between Android & Windows Desktop.
+     * Full cross-platform USB Sync Package (schema v8) shared between Android & Windows Desktop.
      * Supports syncing all branches + serial-tracked consumables & timelines + all ConfigOptions in one package.
      */
     fun toSyncPackageJson(
@@ -499,7 +536,9 @@ object BranchBackupHelper {
         root.put("packageType", "taminnet_sync")
         root.put("schemaVersion", 8)
         root.put("platform", platform)
+        root.put("sourcePlatform", platform.uppercase())
         root.put("deviceName", deviceName)
+        root.put("sourceDevice", deviceName)
         root.put("exportedAt", System.currentTimeMillis())
 
         val branchesArr = JSONArray()
@@ -522,11 +561,18 @@ object BranchBackupHelper {
 
     fun fromSyncPackageJson(jsonStr: String): SyncPackagePayload {
         val root = JSONObject(jsonStr)
+        val resolvedPlatform = root.optString("platform", "").ifBlank {
+            root.optString("sourcePlatform", "windows").lowercase()
+        }
+        val resolvedDevice = root.optString("sourceDevice", "").ifBlank {
+            root.optString("deviceName", "تأمین نت ویندوز")
+        }
+
         // Also gracefully accept a single-branch backup JSON file!
         if (!root.has("branches") && root.has("branch")) {
             return SyncPackagePayload(
-                platform = root.optString("platform", "unknown"),
-                deviceName = root.optString("deviceName", "نسخه ویندوز / پشتیبان"),
+                platform = resolvedPlatform.ifBlank { "unknown" },
+                deviceName = resolvedDevice.ifBlank { "نسخه ویندوز / پشتیبان" },
                 exportedAt = root.optLong("exportedAt", System.currentTimeMillis()),
                 branches = listOf(fromBranchJsonObject(root)),
                 configOptions = emptyList()
@@ -557,8 +603,8 @@ object BranchBackupHelper {
         }
 
         return SyncPackagePayload(
-            platform = root.optString("platform", "windows"),
-            deviceName = root.optString("deviceName", "تأمین نت ویندوز"),
+            platform = resolvedPlatform.ifBlank { "windows" },
+            deviceName = resolvedDevice.ifBlank { "تأمین نت ویندوز" },
             exportedAt = root.optLong("exportedAt", System.currentTimeMillis()),
             branches = branchesList,
             configOptions = optsList

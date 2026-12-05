@@ -31,6 +31,7 @@ import com.example.data.local.entities.ConsumableEntity
 import com.example.data.local.entities.ConsumableIssueEntity
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.GraphicalTimelineItem
+import com.example.ui.components.ModernRtlDialog
 import com.example.ui.dialogs.CameraCodeScannerDialog
 import com.example.ui.dialogs.CameraScanMode
 import com.example.ui.dialogs.CameraScanTarget
@@ -550,14 +551,150 @@ fun ConsumablesScreen(
     }
 
     itemToReturn?.let { item ->
-        ConfirmActionDialog(
-            title = "عودت قطعه به انبار",
-            message = "آیا «${item.name}» با سریال ${item.serialNumber} از تحویل «${item.currentEmployeeName}» خارج و به انبار فناوری اطلاعات عودت داده شود؟",
-            confirmText = "تأیید عودت",
-            isDestructive = false,
-            onConfirm = { viewModel.returnConsumableToWarehouse(item) },
-            onDismiss = { itemToReturn = null }
-        )
+        var returnNotes by remember(item.id) { mutableStateOf("") }
+        var markFaulty by remember(item.id) { mutableStateOf(false) }
+        ModernRtlDialog(onDismissRequest = { itemToReturn = null }) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    .widthIn(max = 460.dp),
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(if (markFaulty) StatusError else MaterialTheme.colorScheme.primary)
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "عودت قطعه به انبار",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        IconButton(onClick = { itemToReturn = null }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "بستن", tint = Color.White)
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "قطعه «${item.name}» با سریال ${item.serialNumber} از تحویل «${item.currentEmployeeName}» خارج و به انبار فناوری اطلاعات عودت داده می‌شود.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (markFaulty) StatusError.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (markFaulty) StatusError.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { markFaulty = !markFaulty }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "عودت به‌عنوان خراب / اسقاط",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (markFaulty) StatusError else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = if (markFaulty) {
+                                            "قطعه با وضعیت «خراب / اسقاط» ثبت و از موجودی سالم کسر می‌شود."
+                                        } else {
+                                            "قطعه به‌عنوان سالم با وضعیت «موجود در انبار» ثبت می‌شود."
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = markFaulty,
+                                    onCheckedChange = { markFaulty = it },
+                                    modifier = Modifier.testTag("return_consumable_faulty_switch"),
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color.White,
+                                        checkedTrackColor = StatusError
+                                    )
+                                )
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = returnNotes,
+                            onValueChange = { returnNotes = it },
+                            label = { Text("توضیحات عودت (اختیاری)") },
+                            placeholder = { Text("مثلاً اتمام تونر، خرابی دکمه، تعویض با نمونه نو...") },
+                            minLines = 2,
+                            maxLines = 3,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("return_consumable_notes_input")
+                        )
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { itemToReturn = null },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("انصراف")
+                        }
+                        Button(
+                            onClick = {
+                                viewModel.returnConsumableToWarehouse(
+                                    consumable = item,
+                                    notes = returnNotes.trim(),
+                                    markFaulty = markFaulty
+                                )
+                                itemToReturn = null
+                            },
+                            modifier = Modifier
+                                .weight(1.3f)
+                                .heightIn(min = 48.dp)
+                                .testTag("confirm_return_consumable_btn"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (markFaulty) StatusError else MaterialTheme.colorScheme.primary
+                            )
+                        ) {
+                            Text(
+                                text = if (markFaulty) "عودت (خراب / اسقاط)" else "تأیید عودت",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 
     itemToDelete?.let { item ->

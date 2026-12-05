@@ -134,14 +134,25 @@ fun AssetEditDialog(
 
     // Dynamic options from ConfigOptionEntity (#2, #9, #10, #15)
     val suggestedBrands = remember(allOptions, category, subType) {
+        val subGroupKey = if (subType.isNotBlank()) "$category | $subType" else ""
+        val dbSubBrands = if (subGroupKey.isNotBlank()) {
+            allOptions
+                .filter { it.category == BranchPresets.OPT_BRAND && it.itemGroup == subGroupKey }
+                .map { it.optionValue }
+                .filter { !it.equals("Other", ignoreCase = true) }
+                .distinctBy { it.trim().lowercase() }
+        } else emptyList()
         val dbBrands = allOptions
             .filter { it.category == BranchPresets.OPT_BRAND && it.itemGroup == category }
             .map { it.optionValue }
+            .filter { !it.equals("Other", ignoreCase = true) }
             .distinctBy { it.trim().lowercase() }
         val preferredOrder = BranchPresets.brandsForCategory(category, subType)
-        if (category == "تجهیزات شبکه" && subType.isNotBlank()) {
-            // Focus on brands relevant to the selected network subtype (Server, Modem, NAS, VoIP Gateway, KVM, etc.)
-            // plus any custom user-added brands not part of other default subtypes
+        if (dbSubBrands.isNotEmpty()) {
+            val prioritized = preferredOrder.filter { pref -> dbSubBrands.any { it.equals(pref, ignoreCase = true) } }
+            val remaining = dbSubBrands.filter { db -> prioritized.none { it.equals(db, ignoreCase = true) } }
+            (prioritized + remaining).distinctBy { it.trim().lowercase() }
+        } else if (category == "تجهیزات شبکه" && subType.isNotBlank()) {
             val allDefaultNetBrands = BranchPresets.brandsForCategory("تجهیزات شبکه")
             val customUserBrands = dbBrands.filter { db ->
                 allDefaultNetBrands.none { it.equals(db, ignoreCase = true) }
@@ -164,29 +175,51 @@ fun AssetEditDialog(
         if (brand.isBlank()) {
             emptyList()
         } else {
-            val groupKey = "$category|${brand.trim()}"
+            val cleanBrand = brand.trim()
+            val spacedGroupKey = "$category | $cleanBrand"
+            val legacyGroupKey = "$category|$cleanBrand"
+            val subSpacedKey = if (subType.isNotBlank()) "$subType | $cleanBrand" else ""
+            val subLegacyKey = if (subType.isNotBlank()) "$subType|$cleanBrand" else ""
+
+            val dbSubModels = if (subSpacedKey.isNotBlank()) {
+                allOptions
+                    .filter {
+                        it.category == BranchPresets.OPT_MODEL &&
+                            (it.itemGroup.equals(subSpacedKey, ignoreCase = true) ||
+                                it.itemGroup.equals(subLegacyKey, ignoreCase = true))
+                    }
+                    .map { it.optionValue }
+                    .distinctBy { it.trim().lowercase() }
+            } else emptyList()
+
             val dbModels = allOptions
                 .filter {
                     it.category == BranchPresets.OPT_MODEL &&
-                        it.itemGroup.equals(groupKey, ignoreCase = true)
+                        (it.itemGroup.equals(spacedGroupKey, ignoreCase = true) ||
+                            it.itemGroup.equals(legacyGroupKey, ignoreCase = true))
                 }
                 .map { it.optionValue }
                 .distinctBy { it.trim().lowercase() }
+
             if (category == "تجهیزات شبکه" && subType.isNotBlank()) {
-                val subSpecific = BranchPresets.modelsForBrand(category, brand, subType)
-                val allDefaultForBrand = BranchPresets.modelsForBrand(category, brand, "")
-                val customUserModels = dbModels.filter { db ->
-                    allDefaultForBrand.none { it.equals(db, ignoreCase = true) }
-                }
-                if (subSpecific.isNotEmpty()) {
-                    (subSpecific + customUserModels).distinctBy { it.trim().lowercase() }
+                if (dbSubModels.isNotEmpty()) {
+                    dbSubModels
                 } else {
-                    dbModels.ifEmpty { allDefaultForBrand }
+                    val subSpecific = BranchPresets.modelsForBrand(category, cleanBrand, subType)
+                    val allDefaultForBrand = BranchPresets.modelsForBrand(category, cleanBrand, "")
+                    val customUserModels = dbModels.filter { db ->
+                        allDefaultForBrand.none { it.equals(db, ignoreCase = true) }
+                    }
+                    if (subSpecific.isNotEmpty()) {
+                        (subSpecific + customUserModels).distinctBy { it.trim().lowercase() }
+                    } else {
+                        dbModels.ifEmpty { allDefaultForBrand }
+                    }
                 }
             } else if (dbModels.isNotEmpty()) {
                 dbModels
             } else {
-                BranchPresets.modelsForBrand(category, brand, subType)
+                BranchPresets.modelsForBrand(category, cleanBrand, subType)
             }
         }
     }

@@ -293,7 +293,26 @@ fun LocationsScreen(
                     }
                 }
             } else {
-                // Job Roles Tab (#1)
+                // Job Roles Tab grouped by organizational unit (desktop parity)
+                val groupedRoles = remember(jobRoles) {
+                    val assigned = mutableSetOf<String>()
+                    val groups = mutableListOf<Pair<String, List<ConfigOptionEntity>>>()
+                    BranchPresets.jobRoleGroups.forEach { (groupName, standardTitles) ->
+                        val matched = standardTitles.mapNotNull { title ->
+                            jobRoles.find { it.optionValue.trim().equals(title, ignoreCase = true) }
+                        }
+                        if (matched.isNotEmpty()) {
+                            matched.forEach { assigned.add(it.optionValue.trim().lowercase()) }
+                            groups.add(groupName to matched)
+                        }
+                    }
+                    val custom = jobRoles.filter { it.optionValue.trim().lowercase() !in assigned }
+                    if (custom.isNotEmpty()) {
+                        groups.add("سایر سمت‌های سفارشی" to custom)
+                    }
+                    groups
+                }
+
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
@@ -304,46 +323,75 @@ fun LocationsScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(jobRoles, key = { it.id }) { role ->
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                        ) {
+                    groupedRoles.forEach { (groupTitle, rolesInGroup) ->
+                        item(key = "header_$groupTitle") {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    .padding(top = 6.dp, bottom = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(RoundedCornerShape(11.dp))
-                                        .background(BrandTealContainer.copy(alpha = 0.35f)),
-                                    contentAlignment = Alignment.Center
+                                Text(
+                                    text = groupTitle,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = BrandNavyPrimary
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = BrandTealContainer.copy(alpha = 0.35f)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Badge,
-                                        contentDescription = null,
-                                        tint = BrandNavyPrimary,
-                                        modifier = Modifier.size(20.dp)
+                                    Text(
+                                        text = "${DateUtils.formatNumber(rolesInGroup.size)} سمت",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = BrandNavyPrimary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                     )
                                 }
-                                Text(
-                                    text = role.optionValue,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                IconButton(onClick = { roleToEdit = role }, modifier = Modifier.size(38.dp)) {
-                                    Icon(Icons.Rounded.Edit, contentDescription = "ویرایش سمت", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                                }
-                                IconButton(onClick = { roleToDelete = role }, modifier = Modifier.size(38.dp)) {
-                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "حذف سمت", tint = StatusError, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        items(rolesInGroup, key = { it.id }) { role ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(RoundedCornerShape(11.dp))
+                                            .background(BrandTealContainer.copy(alpha = 0.35f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Badge,
+                                            contentDescription = null,
+                                            tint = BrandNavyPrimary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = role.optionValue,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(onClick = { roleToEdit = role }, modifier = Modifier.size(38.dp)) {
+                                        Icon(Icons.Rounded.Edit, contentDescription = "ویرایش سمت", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(onClick = { roleToDelete = role }, modifier = Modifier.size(38.dp)) {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "حذف سمت", tint = StatusError, modifier = Modifier.size(18.dp))
+                                    }
                                 }
                             }
                         }
@@ -384,7 +432,7 @@ fun LocationsScreen(
             helperHint = "عنوان سمت جدید را وارد کنید تا در فرم ثبت پرسنل نمایش داده شود",
             onDismiss = { showAddRoleDialog = false },
             onSave = { valStr ->
-                viewModel.addConfigOption(BranchPresets.OPT_JOB_ROLE, "GENERAL", valStr)
+                viewModel.addConfigOption(BranchPresets.OPT_JOB_ROLE, "ALL", valStr)
                 showAddRoleDialog = false
             }
         )

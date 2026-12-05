@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.ui.theme.*
 import com.example.utils.DateUtils
 import com.example.viewmodel.AppViewModel
@@ -125,7 +126,7 @@ fun MoreMenuScreen(
             MoreMenuItem(
                 title = "تنظیمات اپلیکیشن و پشتیبان‌گیری",
                 subtitle = "تم رنگی، حالت شب، اندازه فونت، بکاپ و بازیابی و بازنشانی",
-                badge = "تنظیمات",
+                badge = "نسخه ${DateUtils.toPersianDigits(BuildConfig.VERSION_NAME)}",
                 icon = Icons.Rounded.Settings,
                 tint = StatusWarning,
                 bg = StatusWarning.copy(alpha = 0.16f),
@@ -244,6 +245,56 @@ fun MoreMenuScreen(
         } else {
             items(menuItems.size) { index ->
                 MoreMenuCard(item = menuItems[index], modifier = Modifier.fillMaxWidth())
+            }
+        }
+
+        // App Version Footer Badge
+        item {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("more_menu_version_footer")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Verified,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "سامانه مدیریت اموال و شبکه تأمین نت",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = "نسخه ${DateUtils.toPersianDigits(BuildConfig.VERSION_NAME)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
             }
         }
 

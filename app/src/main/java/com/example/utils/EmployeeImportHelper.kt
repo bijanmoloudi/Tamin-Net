@@ -2,23 +2,25 @@ package com.example.utils
 
 import android.content.Context
 import com.example.data.local.entities.EmployeeEntity
+import org.xmlpull.v1.XmlPullParser
+import org.xmlpull.v1.XmlPullParserFactory
+import java.io.ByteArrayInputStream
 import java.io.File
-import java.io.FileOutputStream
 import java.io.InputStream
-import java.io.OutputStreamWriter
 import java.nio.charset.Charset
 import java.nio.charset.StandardCharsets
+import java.util.zip.ZipInputStream
 
 data class EmployeeImportResult(
     val employees: List<EmployeeEntity>,
+    val updatedEmployees: List<EmployeeEntity> = emptyList(),
     val skippedDuplicates: Int = 0,
     val skippedEmpty: Int = 0
 )
 
 /**
- * #24: Bulk Employee Import from Excel (CSV / TSV / Excel SpreadsheetML .xls)
- * Designed for easily importing 200+ Social Security branch staff with core columns:
- * نام و نام خانوادگی (یا نام + نام خانوادگی)، شماره پرسنلی، کد ملی، شماره موبایل، و فیلدهای اختیاری (واحد، سمت، داخلی).
+ * Bulk Employee Import from real Excel (.xlsx) as well as CSV / TSV / Excel SpreadsheetML (.xls).
+ * Supports Upsert matching by personnelNumber -> nationalCode -> fullName.
  */
 object EmployeeImportHelper {
 
@@ -26,19 +28,56 @@ object EmployeeImportHelper {
         return try {
             val exportDir = File(context.cacheDir, "exports")
             if (!exportDir.exists()) exportDir.mkdirs()
-            val file = File(exportDir, "TaminNet_Personnel_Template.csv")
-            FileOutputStream(file).use { fos ->
-                OutputStreamWriter(fos, StandardCharsets.UTF_8).use { writer ->
-                    writer.write("\uFEFF")
-                    writer.write("نام و نام خانوادگی,شماره پرسنلی,کد ملی,شماره موبایل,واحد سازمانی,سمت سازمانی,داخلی تلفن\n")
-                    writer.write("نمونه: علی رضایی,123456,0012345678,09120000000,وصول حق بیمه,کارشناس وصول حق بیمه,201\n")
-                }
-            }
+            val file = File(exportDir, "TaminNet_Personnel_Template.xlsx")
+            val builder = XlsxWorkbookBuilder(
+                sheetName = "نمونه ورود پرسنل",
+                columnWidths = listOf(26.0, 16.0, 16.0, 16.0, 22.0, 24.0, 12.0),
+                landscape = true,
+                repeatHeaderEndRow = 1,
+                freezeTopRows = 1
+            )
+            builder.addSimpleRow(
+                values = listOf(
+                    "نام و نام خانوادگی",
+                    "شماره پرسنلی",
+                    "کد ملی",
+                    "شماره موبایل",
+                    "واحد سازمانی",
+                    "سمت سازمانی",
+                    "داخلی تلفن"
+                ),
+                styleForCol = { XlsxWorkbookBuilder.STYLE_TABLE_HEADER },
+                heightPt = 28.0
+            )
+            builder.addSimpleRow(
+                values = listOf(
+                    "نمونه: علی رضایی",
+                    "123456",
+                    "0012345678",
+                    "09120000000",
+                    "وصول حق بیمه",
+                    "کارشناس وصول حق بیمه",
+                    "201"
+                ),
+                styleForCol = { col ->
+                    if (col in listOf(1, 2, 3, 6)) XlsxWorkbookBuilder.STYLE_CODE_EVEN else XlsxWorkbookBuilder.STYLE_DATA_EVEN
+                },
+                heightPt = 25.0
+            )
+            builder.writeToFile(file)
             file
         } catch (e: Exception) {
             e.printStackTrace()
             null
         }
+    }
+
+    fun isXlsxZipBytes(rawBytes: ByteArray): Boolean {
+        return rawBytes.size >= 4 &&
+            rawBytes[0] == 0x50.toByte() &&
+            rawBytes[1] == 0x4B.toByte() &&
+            rawBytes[2] == 0x03.toByte() &&
+            rawBytes[3] == 0x04.toByte()
     }
 
     fun parseEmployeesFromBytes(
@@ -48,49 +87,66 @@ object EmployeeImportHelper {
     ): EmployeeImportResult {
         if (rawBytes.isEmpty()) return EmployeeImportResult(emptyList())
 
-        val text = decodeTextSmartly(rawBytes)
-        val rows: List<List<String>> = if (text.contains("<Workbook") && text.contains("<Row")) {
-            parseSpreadsheetMlRows(text)
+        val rows: List<List<String>> = if (isXlsxZipBytes(rawBytes)) {
+            parseXlsxRows(rawBytes)
         } else {
-            parseDelimitedRows(text)
+            val text = decodeTextSmartly(rawBytes)
+            if (text.contains("<Workbook") && text.contains("<Row")) {
+                parseSpreadsheetMlRows(text)
+            } else {
+                parseDelimitedRows(text)
+            }
         }
 
         if (rows.isEmpty()) return EmployeeImportResult(emptyList())
 
-        val headerRow = rows.first().map { normalizeHeader(it) }
-        val hasHeader = headerRow.any { h ->
-            h.contains("نام") || h.contains("پرسنل") || h.contains("ملی") || h.contains("موبایل") ||
-                h.contains("name") || h.contains("personnel") || h.contains("mobile") || h.contains("national")
+        val headerRowIdx = rows.indexOfFirst { row ->
+            val norm = row.map { normalizeHeader(it) }
+            norm.any { h ->
+                h.contains("نام") || h.contains("پرسنل") || h.contains("ملی") || h.contains("موبایل") ||
+                    h.contains("name") || h.contains("personnel") || h.contains("mobile") || h.contains("national")
+            }
+        }
+        val hasHeader = headerRowIdx >= 0
+
+        val colMap = if (hasHeader) {
+            detectColumns(rows[headerRowIdx].map { normalizeHeader(it) })
+        } else {
+            ColumnMapping(
+                fullNameIdx = 0,
+                firstNameIdx = -1,
+                lastNameIdx = -1,
+                personnelIdx = 1,
+                nationalCodeIdx = 2,
+                mobileIdx = 3,
+                locationIdx = 4,
+                roleIdx = 5,
+                extensionIdx = 6
+            )
         }
 
-        val colMap = if (hasHeader) detectColumns(headerRow) else ColumnMapping(
-            fullNameIdx = 0,
-            firstNameIdx = -1,
-            lastNameIdx = -1,
-            personnelIdx = 1,
-            nationalCodeIdx = 2,
-            mobileIdx = 3,
-            locationIdx = 4,
-            roleIdx = 5,
-            extensionIdx = 6
-        )
+        val dataRows = if (hasHeader) rows.drop(headerRowIdx + 1) else rows
 
-        val dataRows = if (hasHeader) rows.drop(1) else rows
+        // Maps for Upsert matching against existing DB employees
+        val existingByPersonnel = mutableMapOf<String, EmployeeEntity>()
+        val existingByNational = mutableMapOf<String, EmployeeEntity>()
+        val existingByName = mutableMapOf<String, EmployeeEntity>()
+        existingEmployees.forEach { emp ->
+            val p = DateUtils.toEnglishDigits(emp.personnelNumber).trim()
+            val n = DateUtils.toEnglishDigits(emp.nationalCode).trim()
+            val name = emp.fullName.trim()
+            if (p.isNotBlank()) existingByPersonnel[p] = emp
+            if (n.isNotBlank()) existingByNational[n] = emp
+            if (name.isNotBlank()) existingByName[name] = emp
+        }
 
-        val existingPersonnel = existingEmployees
-            .map { DateUtils.toEnglishDigits(it.personnelNumber).trim() }
-            .filter { it.isNotBlank() }
-            .toMutableSet()
-        val existingNational = existingEmployees
-            .map { DateUtils.toEnglishDigits(it.nationalCode).trim() }
-            .filter { it.isNotBlank() }
-            .toMutableSet()
-        val existingNames = existingEmployees
-            .map { it.fullName.trim() }
-            .filter { it.isNotBlank() }
-            .toMutableSet()
+        // Track newly parsed rows in this file to prevent intra-file duplicates
+        val newByPersonnel = mutableSetOf<String>()
+        val newByNational = mutableSetOf<String>()
+        val newByName = mutableSetOf<String>()
+        val updatedById = linkedMapOf<Long, EmployeeEntity>()
 
-        val parsed = mutableListOf<EmployeeEntity>()
+        val parsedNew = mutableListOf<EmployeeEntity>()
         var skippedDuplicates = 0
         var skippedEmpty = 0
 
@@ -110,27 +166,55 @@ object EmployeeImportHelper {
                 return@forEach
             }
 
-            val personnel = DateUtils.toEnglishDigits(cols.getOrNull(colMap.personnelIdx).orEmpty()).trim()
-            val national = DateUtils.toEnglishDigits(cols.getOrNull(colMap.nationalCodeIdx).orEmpty()).trim()
-            val mobile = DateUtils.toEnglishDigits(cols.getOrNull(colMap.mobileIdx).orEmpty()).trim()
+            val personnel = cleanNumericIdString(DateUtils.toEnglishDigits(cols.getOrNull(colMap.personnelIdx).orEmpty()).trim())
+            val national = cleanNumericIdString(DateUtils.toEnglishDigits(cols.getOrNull(colMap.nationalCodeIdx).orEmpty()).trim())
+            val mobile = cleanNumericIdString(DateUtils.toEnglishDigits(cols.getOrNull(colMap.mobileIdx).orEmpty()).trim())
             val location = cols.getOrNull(colMap.locationIdx).orEmpty().trim()
             val role = cols.getOrNull(colMap.roleIdx).orEmpty().trim()
-            val ext = DateUtils.toEnglishDigits(cols.getOrNull(colMap.extensionIdx).orEmpty()).trim()
+            val ext = cleanNumericIdString(DateUtils.toEnglishDigits(cols.getOrNull(colMap.extensionIdx).orEmpty()).trim())
 
-            val isDuplicate = (personnel.isNotBlank() && personnel in existingPersonnel) ||
-                (national.isNotBlank() && national in existingNational) ||
-                (personnel.isBlank() && national.isBlank() && rawName in existingNames)
+            // 1. Check for existing DB employee (Upsert match order: personnelNumber -> nationalCode -> fullName)
+            val matchedExisting = (personnel.takeIf { it.isNotBlank() }?.let { existingByPersonnel[it] })
+                ?: (national.takeIf { it.isNotBlank() }?.let { existingByNational[it] })
+                ?: existingByName[rawName]
 
-            if (isDuplicate) {
+            if (matchedExisting != null) {
+                val base = updatedById[matchedExisting.id] ?: matchedExisting
+                val merged = base.copy(
+                    fullName = rawName.ifBlank { base.fullName },
+                    personnelNumber = personnel.ifBlank { base.personnelNumber },
+                    nationalCode = national.ifBlank { base.nationalCode },
+                    phoneNumber = mobile.ifBlank { base.phoneNumber },
+                    defaultLocation = location.ifBlank { base.defaultLocation },
+                    roleTitle = role.ifBlank { base.roleTitle },
+                    extensionNumber = ext.ifBlank { base.extensionNumber }
+                )
+                if (merged != matchedExisting) {
+                    updatedById[matchedExisting.id] = merged
+                    if (merged.personnelNumber.isNotBlank()) existingByPersonnel[DateUtils.toEnglishDigits(merged.personnelNumber).trim()] = merged
+                    if (merged.nationalCode.isNotBlank()) existingByNational[DateUtils.toEnglishDigits(merged.nationalCode).trim()] = merged
+                    existingByName[merged.fullName.trim()] = merged
+                } else {
+                    skippedDuplicates++
+                }
+                return@forEach
+            }
+
+            // 2. Prevent duplicates within the same file
+            val isIntraFileDup = (personnel.isNotBlank() && personnel in newByPersonnel) ||
+                (national.isNotBlank() && national in newByNational) ||
+                (personnel.isBlank() && national.isBlank() && rawName in newByName)
+
+            if (isIntraFileDup) {
                 skippedDuplicates++
                 return@forEach
             }
 
-            if (personnel.isNotBlank()) existingPersonnel.add(personnel)
-            if (national.isNotBlank()) existingNational.add(national)
-            existingNames.add(rawName)
+            if (personnel.isNotBlank()) newByPersonnel.add(personnel)
+            if (national.isNotBlank()) newByNational.add(national)
+            newByName.add(rawName)
 
-            parsed.add(
+            parsedNew.add(
                 EmployeeEntity(
                     branchId = branchId,
                     fullName = rawName,
@@ -145,7 +229,8 @@ object EmployeeImportHelper {
         }
 
         return EmployeeImportResult(
-            employees = parsed,
+            employees = parsedNew,
+            updatedEmployees = updatedById.values.toList(),
             skippedDuplicates = skippedDuplicates,
             skippedEmpty = skippedEmpty
         )
@@ -158,6 +243,169 @@ object EmployeeImportHelper {
     ): EmployeeImportResult {
         val bytes = inputStream.readBytes()
         return parseEmployeesFromBytes(branchId, bytes, existingEmployees)
+    }
+
+    private fun cleanNumericIdString(raw: String): String {
+        val trimmed = raw.trim()
+        return if (trimmed.endsWith(".0") && trimmed.dropLast(2).all { it.isDigit() }) {
+            trimmed.dropLast(2)
+        } else {
+            trimmed
+        }
+    }
+
+    private fun parseXlsxRows(rawBytes: ByteArray): List<List<String>> {
+        var sharedStringsBytes: ByteArray? = null
+        var firstSheetBytes: ByteArray? = null
+        var sheet1Bytes: ByteArray? = null
+
+        ZipInputStream(ByteArrayInputStream(rawBytes)).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                val entryName = entry.name.replace('\\', '/')
+                when {
+                    entryName.equals("xl/sharedStrings.xml", ignoreCase = true) -> {
+                        sharedStringsBytes = zis.readBytes()
+                    }
+                    entryName.equals("xl/worksheets/sheet1.xml", ignoreCase = true) -> {
+                        sheet1Bytes = zis.readBytes()
+                    }
+                    firstSheetBytes == null &&
+                        entryName.startsWith("xl/worksheets/sheet", ignoreCase = true) &&
+                        entryName.endsWith(".xml", ignoreCase = true) -> {
+                        firstSheetBytes = zis.readBytes()
+                    }
+                }
+                zis.closeEntry()
+                entry = zis.nextEntry
+            }
+        }
+
+        val targetSheet = sheet1Bytes ?: firstSheetBytes ?: return emptyList()
+        val sharedStrings = sharedStringsBytes?.let { parseSharedStringsXml(it) } ?: emptyList()
+        return parseWorksheetXml(targetSheet, sharedStrings)
+    }
+
+    private fun parseSharedStringsXml(xmlBytes: ByteArray): List<String> {
+        val result = mutableListOf<String>()
+        val factory = XmlPullParserFactory.newInstance().apply { isNamespaceAware = false }
+        val parser = factory.newPullParser()
+        parser.setInput(ByteArrayInputStream(xmlBytes), "UTF-8")
+
+        var inSi = false
+        val currentText = StringBuilder()
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT) {
+            when (event) {
+                XmlPullParser.START_TAG -> {
+                    when (localTagName(parser.name)) {
+                        "si" -> {
+                            inSi = true
+                            currentText.clear()
+                        }
+                        "t" -> if (inSi) {
+                            currentText.append(parser.nextText())
+                        }
+                    }
+                }
+                XmlPullParser.END_TAG -> {
+                    if (localTagName(parser.name) == "si" && inSi) {
+                        result.add(currentText.toString())
+                        inSi = false
+                    }
+                }
+            }
+            event = parser.next()
+        }
+        return result
+    }
+
+    private fun parseWorksheetXml(xmlBytes: ByteArray, sharedStrings: List<String>): List<List<String>> {
+        val rows = mutableListOf<List<String>>()
+        val factory = XmlPullParserFactory.newInstance().apply { isNamespaceAware = false }
+        val parser = factory.newPullParser()
+        parser.setInput(ByteArrayInputStream(xmlBytes), "UTF-8")
+
+        var inRow = false
+        var currentRowCells = mutableMapOf<Int, String>()
+        var nextAutoCol = 0
+
+        var inCell = false
+        var currentColIdx = 0
+        var currentCellType = ""
+        val currentCellValue = StringBuilder()
+
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT) {
+            when (event) {
+                XmlPullParser.START_TAG -> {
+                    when (localTagName(parser.name)) {
+                        "row" -> {
+                            inRow = true
+                            currentRowCells = mutableMapOf()
+                            nextAutoCol = 0
+                        }
+                        "c" -> if (inRow) {
+                            inCell = true
+                            currentCellValue.clear()
+                            val ref = parser.getAttributeValue(null, "r").orEmpty()
+                            currentColIdx = parseColIndexFromRef(ref) ?: nextAutoCol
+                            nextAutoCol = currentColIdx + 1
+                            currentCellType = parser.getAttributeValue(null, "t").orEmpty()
+                        }
+                        "v" -> if (inCell) {
+                            currentCellValue.append(parser.nextText())
+                        }
+                        "t" -> if (inCell) {
+                            currentCellValue.append(parser.nextText())
+                        }
+                    }
+                }
+                XmlPullParser.END_TAG -> {
+                    when (localTagName(parser.name)) {
+                        "c" -> if (inCell) {
+                            val rawVal = currentCellValue.toString()
+                            val resolved = when (currentCellType) {
+                                "s" -> rawVal.trim().toIntOrNull()?.let { idx -> sharedStrings.getOrNull(idx) }.orEmpty()
+                                "inlineStr", "str" -> rawVal
+                                else -> cleanNumericIdString(rawVal)
+                            }.trim()
+                            currentRowCells[currentColIdx] = resolved
+                            inCell = false
+                        }
+                        "row" -> if (inRow) {
+                            val maxCol = currentRowCells.keys.maxOrNull() ?: -1
+                            if (maxCol >= 0) {
+                                val rowList = (0..maxCol).map { col -> currentRowCells[col].orEmpty() }
+                                if (rowList.any { it.isNotBlank() }) {
+                                    rows.add(rowList)
+                                }
+                            }
+                            inRow = false
+                        }
+                    }
+                }
+            }
+            event = parser.next()
+        }
+        return rows
+    }
+
+    private fun localTagName(raw: String?): String {
+        if (raw.isNullOrBlank()) return ""
+        val colon = raw.indexOf(':')
+        return if (colon >= 0) raw.substring(colon + 1) else raw
+    }
+
+    private fun parseColIndexFromRef(cellRef: String): Int? {
+        if (cellRef.isBlank()) return null
+        val letters = cellRef.takeWhile { it.isLetter() }.uppercase()
+        if (letters.isEmpty()) return null
+        var col = 0
+        for (ch in letters) {
+            col = col * 26 + (ch.code - 'A'.code + 1)
+        }
+        return col - 1
     }
 
     private data class ColumnMapping(
@@ -233,11 +481,9 @@ object EmployeeImportHelper {
     }
 
     private fun decodeTextSmartly(bytes: ByteArray): String {
-        // UTF-8 BOM
         if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) {
             return String(bytes, 3, bytes.size - 3, StandardCharsets.UTF_8)
         }
-        // UTF-16 LE / BE BOM
         if (bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) {
             return String(bytes, 2, bytes.size - 2, StandardCharsets.UTF_16LE)
         }
@@ -245,7 +491,6 @@ object EmployeeImportHelper {
             return String(bytes, 2, bytes.size - 2, StandardCharsets.UTF_16BE)
         }
         val utf8 = String(bytes, StandardCharsets.UTF_8)
-        // If replacement char appears, fallback to Windows-1256 (common Iranian Excel ANSI CSV export!)
         return if (utf8.contains('\uFFFD')) {
             try {
                 String(bytes, Charset.forName("windows-1256"))

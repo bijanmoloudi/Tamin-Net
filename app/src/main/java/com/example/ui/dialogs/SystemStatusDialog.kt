@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.ui.components.ModernRtlDialog
 import com.example.ui.theme.*
 import com.example.utils.DateUtils
@@ -288,6 +289,13 @@ fun SystemStatusDialog(
                                     text = "کل اموال ثبت‌شده: ${DateUtils.formatNumber(totalAssets)} | نود متصل: ${DateUtils.formatNumber(activeNodes)} | نود آزاد: ${DateUtils.formatNumber(idleNodes)}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = LightOnSurfaceVariant
+                                )
+                                Text(
+                                    text = "نسخه برنامه تأمین نت: ${DateUtils.toPersianDigits(BuildConfig.VERSION_NAME)} (کد ساخت ${DateUtils.formatNumber(BuildConfig.VERSION_CODE)})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = BrandNavyPrimary,
+                                    modifier = Modifier.testTag("system_status_version_text")
                                 )
                             }
                         }

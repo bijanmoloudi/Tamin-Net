@@ -228,8 +228,12 @@ fun BranchSwitcherDialog(
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             OutlinedTextField(
                                 value = newCode,
-                                onValueChange = { newCode = DateUtils.toEnglishDigits(it).filter { c -> c.isDigit() }.take(6) },
-                                label = { Text("کد شعبه", maxLines = 1) },
+                                onValueChange = { newCode = DateUtils.toEnglishDigits(it).filter { c -> c.isDigit() }.take(4) },
+                                label = {
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                        RequiredFieldLabel("کد شعبه")
+                                    }
+                                },
                                 placeholder = { Text("6810", fontFamily = JetBrainsMonoFontFamily) },
                                 textStyle = TextStyle(
                                     fontFamily = JetBrainsMonoFontFamily,
@@ -347,8 +351,12 @@ fun BranchSwitcherDialog(
                                     viewModel.showToast("نام شعبه الزامی است.")
                                     return@Button
                                 }
+                                if (newCode.length != 4) {
+                                    viewModel.showToast("لطفاً کد ۴ رقمی معتبر شعبه را وارد نمایید.")
+                                    return@Button
+                                }
                                 viewModel.createBranch(
-                                    branchCode = newCode.ifBlank { "${(1000..9999).random()}" },
+                                    branchCode = newCode,
                                     branchName = newName,
                                     province = newProvince,
                                     city = newProvince,

@@ -105,17 +105,27 @@ fun PresetsManagerScreen(
     val activeItemGroup = remember(selectedSectionKey, selectedAssetCat, selectedBrandForModels, selectedHardwareGroup) {
         when (selectedSectionKey) {
             BranchPresets.OPT_BRAND -> selectedAssetCat
-            BranchPresets.OPT_MODEL -> "$selectedAssetCat|$selectedBrandForModels"
+            BranchPresets.OPT_MODEL -> "$selectedAssetCat | $selectedBrandForModels"
             BranchPresets.OPT_HARDWARE -> selectedHardwareGroup
-            else -> "GENERAL"
+            else -> "ALL"
         }
     }
 
-    val displayedOptions = remember(allOptions, selectedSectionKey, activeItemGroup, searchQuery) {
+    val displayedOptions = remember(allOptions, selectedSectionKey, activeItemGroup, selectedAssetCat, selectedBrandForModels, searchQuery) {
         val q = searchQuery.trim()
+        val legacyModelGroup = "$selectedAssetCat|$selectedBrandForModels"
         allOptions.filter { opt ->
+            val groupMatch = when (selectedSectionKey) {
+                BranchPresets.OPT_MODEL ->
+                    opt.itemGroup.equals(activeItemGroup, ignoreCase = true) ||
+                        opt.itemGroup.equals(legacyModelGroup, ignoreCase = true)
+                BranchPresets.OPT_BRAND, BranchPresets.OPT_HARDWARE ->
+                    opt.itemGroup == activeItemGroup
+                else ->
+                    opt.itemGroup == "ALL" || opt.itemGroup == "GENERAL" || opt.itemGroup == "عمومی" || opt.itemGroup.isBlank()
+            }
             opt.category == selectedSectionKey &&
-                opt.itemGroup == activeItemGroup &&
+                groupMatch &&
                 (q.isEmpty() || opt.optionValue.contains(q, ignoreCase = true))
         }.distinctBy { it.optionValue.trim().lowercase() }
     }

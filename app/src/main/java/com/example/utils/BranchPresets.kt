@@ -77,27 +77,25 @@ object BranchPresets {
         "رک شعبه ادغامی"
     )
 
-    // Organizational job roles — editable in Locations & Roles screen
-    val commonJobRoles = listOf(
-        "رئیس شعبه",
-        "معاون شعبه",
-        "مسئول فناوری اطلاعات",
-        "کارشناس فناوری اطلاعات",
-        "مسئول اداری",
-        "کارشناس اداری",
-        "مسئول مالی",
-        "کارشناس مالی",
-        "مسئول اجرائیات",
-        "کارشناس اجرائیات",
-        "مسئول وصول حق بیمه",
-        "کارشناس وصول حق بیمه",
-        "مسئول نام‌نویسی",
-        "کارشناس نام‌نویسی",
-        "مسئول بازرسی",
-        "کارشناس بازرسی",
-        "مسئول مطالبات",
-        "مسئول تعهدات بیمه‌ای"
+    // 20 Standard organizational job roles aligned with desktop (src/utils/jobRoles.ts)
+    val jobRoleGroups: List<Pair<String, List<String>>> = listOf(
+        "ریاست و معاونت" to listOf("رئیس شعبه", "معاون شعبه"),
+        "فناوری اطلاعات" to listOf("مسئول واحد فناوری اطلاعات", "کارشناس فناوری اطلاعات"),
+        "اداری و مالی" to listOf("مسئول واحد اداری", "کارشناس اداری", "مسئول واحد مالی", "کارشناس مالی"),
+        "اجرائیات و مطالبات" to listOf("مسئول واحد اجرائیات", "کارشناس اجرائیات", "مسئول مطالبات"),
+        "وصول حق بیمه" to listOf("مسئول واحد وصول حق بیمه", "کارشناس وصول حق بیمه"),
+        "فنی، نام‌نویسی و بازرسی" to listOf(
+            "مسئول واحد فنی بیمه‌شدگان",
+            "کارشناس فنی بیمه‌شدگان",
+            "مسئول تعهدات بیمه‌ای",
+            "مسئول واحد نام‌نویسی",
+            "کارشناس نام‌نویسی",
+            "مسئول واحد بازرسی",
+            "کارشناس بازرسی"
+        )
     )
+
+    val commonJobRoles: List<String> = jobRoleGroups.flatMap { it.second }
 
     // Hardware specs
     val cpuTypes = listOf("Celeron", "Pentium", "Core i3", "Core i5", "Core i7", "Core i9", "Ryzen 3", "Ryzen 5", "Ryzen 7", "Xeon")
@@ -118,52 +116,60 @@ object BranchPresets {
 
     val repairTypes = listOf("سخت‌افزاری", "نرم‌افزاری", "شبکه", "سرویس دوره‌ای", "تعویض قطعه / کارتریج")
     val repairPriorities = listOf("عادی", "فوری", "حیاتی")
+    val repairLocations = listOf("درون‌سازمانی", "برون‌سپاری")
+    val maintenanceTicketStatuses = listOf("در انتظار تعمیر", "در حال تعمیر", "تکمیل شده")
     val repairVendors = listOf("واحد IT شعبه", "واحد IT اداره کل استان", "پیمانکار سخت‌افزار طرف قرارداد", "شرکت خدمات ماشین‌های اداری", "سایر")
-    val transferReasons = listOf("تخصیص به همکار", "جابجایی بین واحدها", "عودت به انبار IT", "جایگزینی تجهیز معیوب", "ارسال جهت اسقاط")
+    val transferReasons = listOf("تخصیص به همکار", "جابجایی بین واحدها", "عودت به انبار فناوری اطلاعات", "جایگزینی تجهیز معیوب", "ارسال جهت اسقاط")
 
     // Serial-tracked consumables defaults
     val consumableCategories = listOf("ماوس", "کیبورد", "کارتریج")
     val consumableUnits = listOf("عدد", "بسته", "کارتریج")
     val peripheralBrands = listOf(
         "Logitech", "Rapoo", "TSCO", "Farassoo", "Green", "A4Tech",
-        "Genius", "HP", "Lenovo", "Microsoft", "Master Tech", "Other"
+        "Genius", "HP", "Lenovo", "Microsoft", "Master Tech"
+    )
+    val defaultCartridgeModels = listOf(
+        "HP 05A", "HP 12A", "HP 26A", "HP 35A", "HP 53A", "HP 59A",
+        "HP 78A", "HP 80A", "HP 83A", "HP 85A", "HP 87A", "HP 151A",
+        "Canon 719", "Canon 725", "Canon 728", "Canon 057",
+        "Samsung MLT-D111S", "Samsung MLT-D101S", "Brother TN-2320"
     )
     val connectionTypes = listOf("باسیم", "بی‌سیم")
-    val consumableStatuses = listOf("موجود در انبار", "تحویل به همکار", "مصرف‌شده / اسقاط")
+    val consumableStatuses = listOf("موجود در انبار", "تحویل به همکار", "خراب / اسقاط")
 
     /**
-     * All brands strictly in English, ordered by operational priority.
+     * All brands strictly in English, ordered by operational priority (no "Other" entry in presets).
      */
     fun brandsForCategory(category: String, subType: String = ""): List<String> = when (category) {
         "کامپیوتر" -> when (subType) {
-            "تین‌کلاینت" -> listOf("ThinAva", "SimAva", "HP", "Dell Wyse", "Master Tech", "Lenovo", "Other")
-            "آل‌این‌وان" -> listOf("Master Tech", "Univo", "HP", "Lenovo", "Asus", "MSI", "Dell", "Other")
-            else -> listOf("HP", "Lenovo", "Dell", "Asus", "MSI", "Master Tech", "ThinAva", "SimAva", "Univo", "Green", "Other")
+            "تین‌کلاینت" -> listOf("ThinAva", "SimAva", "HP", "Dell Wyse", "Master Tech", "Lenovo")
+            "آل‌این‌وان" -> listOf("Master Tech", "Univo", "HP", "Lenovo", "Asus", "MSI", "Dell")
+            else -> listOf("HP", "Lenovo", "Dell", "Asus", "MSI", "Master Tech", "ThinAva", "SimAva", "Univo", "Green")
         }
-        "مانیتور" -> listOf("Samsung", "LG", "MSI", "Master Tech", "Asus", "HP", "Dell", "BenQ", "AOC", "Gplus", "Univo", "X.Vision", "Other")
-        "چاپگر" -> listOf("HP", "G&B", "Gplus", "Canon", "Brother", "Epson", "Samsung", "Kyocera", "Lexmark", "ThinAva", "Other")
-        "اسکنر" -> listOf("Kodak", "Avision", "Fujitsu", "Canon", "Epson", "HP", "Plustek", "Other")
-        "تلفن VoIP" -> listOf("Yealink", "Fanvil", "Cisco", "Grandstream", "Avaya", "Panasonic", "Other")
-        "UPS" -> listOf("Faratel", "APC", "Pernik", "Hazhir Sanat", "Alef-Ba", "Master", "Other")
+        "مانیتور" -> listOf("Samsung", "LG", "MSI", "Master Tech", "Asus", "HP", "Dell", "BenQ", "AOC", "Gplus", "Univo", "X.Vision")
+        "چاپگر" -> listOf("HP", "G&B", "Gplus", "Canon", "Brother", "Epson", "Samsung", "Kyocera", "Lexmark", "ThinAva")
+        "اسکنر" -> listOf("Kodak", "Avision", "Fujitsu", "Canon", "Epson", "HP", "Plustek")
+        "تلفن VoIP" -> listOf("Yealink", "Fanvil", "Cisco", "Grandstream", "Avaya", "Panasonic")
+        "UPS" -> listOf("Faratel", "APC", "Pernik", "Hazhir Sanat", "Alef-Ba", "Master")
         "تجهیزات شبکه" -> when (subType) {
-            "سوئیچ" -> listOf("Cisco", "HP Aruba", "MikroTik", "D-Link", "TP-Link", "Ubiquiti", "Other")
-            "روتر" -> listOf("MikroTik", "Cisco", "Ubiquiti", "TP-Link", "D-Link", "Other")
-            "سرور" -> listOf("HPE", "Dell", "Lenovo", "Supermicro", "Other")
-            "مودم" -> listOf("D-Link", "TP-Link", "Huawei", "UTel", "Cisco", "Zyxel", "Other")
-            "ذخیره‌ساز NAS" -> listOf("QNAP", "Synology", "WD", "Asustor", "Other")
-            "ویپ Gateway" -> listOf("Grandstream", "NewRock", "Dinstar", "Yeastar", "Cisco", "Sangoma", "Other")
-            "KVM سوییچ" -> listOf("ATEN", "D-Link", "TP-Link", "TRENDnet", "UGREEN", "Other")
-            "رک" -> listOf("HPix", "Kaveh", "Nexans", "Other")
+            "سوئیچ" -> listOf("Cisco", "HP Aruba", "MikroTik", "D-Link", "TP-Link", "Ubiquiti")
+            "روتر" -> listOf("MikroTik", "Cisco", "Ubiquiti", "TP-Link", "D-Link")
+            "سرور" -> listOf("HPE", "Dell", "Lenovo", "Supermicro")
+            "مودم" -> listOf("D-Link", "TP-Link", "Huawei", "UTel", "Cisco", "Zyxel")
+            "ذخیره‌ساز NAS" -> listOf("QNAP", "Synology", "WD", "Asustor")
+            "ویپ Gateway" -> listOf("Grandstream", "NewRock", "Dinstar", "Yeastar", "Cisco", "Sangoma")
+            "KVM سوییچ" -> listOf("ATEN", "D-Link", "TP-Link", "TRENDnet", "UGREEN")
+            "رک" -> listOf("HPix", "Kaveh", "Nexans")
             else -> listOf(
                 "Cisco", "MikroTik", "HP Aruba", "HPE", "Dell", "Lenovo", "Supermicro",
                 "D-Link", "TP-Link", "Huawei", "UTel", "Zyxel",
                 "QNAP", "Synology", "WD", "Asustor",
                 "Grandstream", "NewRock", "Dinstar", "Yeastar", "Sangoma",
-                "ATEN", "TRENDnet", "UGREEN", "Ubiquiti", "HPix", "Kaveh", "Nexans", "Other"
+                "ATEN", "TRENDnet", "UGREEN", "Ubiquiti", "HPix", "Kaveh", "Nexans"
             )
         }
-        "تبلت و لپ‌تاپ" -> listOf("Lenovo", "HP", "Asus", "Dell", "Samsung", "Acer", "Apple", "Microsoft", "Other")
-        else -> listOf("HP", "Samsung", "LG", "Sony", "Hikvision", "Dahua", "Other")
+        "تبلت و لپ‌تاپ" -> listOf("Lenovo", "HP", "Asus", "Dell", "Samsung", "Acer", "Apple", "Microsoft")
+        else -> listOf("HP", "Samsung", "LG", "Sony", "Hikvision", "Dahua")
     }
 
     /**
@@ -308,7 +314,7 @@ object BranchPresets {
      * Subtype-scoped models for Network Equipment so multi-role brands (Cisco, D-Link, TP-Link)
      * surface only the relevant models when a specific subtype (Modem, Switch, VoIP Gateway, KVM, etc.) is active.
      */
-    private val networkSubTypeBrandModels: Map<String, Map<String, List<String>>> = mapOf(
+    val networkSubTypeBrandModels: Map<String, Map<String, List<String>>> = mapOf(
         "سوئیچ" to mapOf(
             "Cisco" to listOf("Catalyst 2960-X 24P", "Catalyst 2960-X 48P", "Catalyst 9200L-24P", "SG350-28"),
             "HP Aruba" to listOf("Aruba 2530-24G", "Aruba 2930F-24G", "Instant On 1930 24G"),

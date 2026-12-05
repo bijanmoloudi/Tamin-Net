@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -199,6 +200,23 @@ fun AssetDetailAndTimelineDialog(
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("ویرایش", style = MaterialTheme.typography.labelMedium)
                             }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FilledTonalButton(
+                            onClick = { viewModel.exportAssetHandoverReceipt(asset) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("asset_detail_handover_excel_btn"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = BrandTealSecondary.copy(alpha = 0.14f),
+                                contentColor = BrandNavyPrimary
+                            )
+                        ) {
+                            Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp), tint = BrandTealSecondary)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("صدور صورتجلسه اکسل تحویل اموال (.xlsx)", fontWeight = FontWeight.SemiBold)
                         }
                     }
 

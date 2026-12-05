@@ -51,9 +51,29 @@ fun ConsumableEditDialog(
     onDismiss: () -> Unit
 ) {
     val isNew = initialItem.id == 0L
-    val dedupedCategories = remember(categories) {
-        (if (categories.isNotEmpty()) categories else BranchPresets.consumableCategories)
-            .distinctBy { it.trim().lowercase() }
+    val dedupedCategories = remember(categories, initialItem.category) {
+        val base = if (categories.isNotEmpty()) categories else BranchPresets.consumableCategories
+        (base + listOfNotNull(initialItem.category.takeIf { it.isNotBlank() }))
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinctBy { it.lowercase() }
+    }
+    val unitOptions = remember(allOptions, initialItem.unit) {
+        val fromDb = allOptions
+            .filter { it.category == BranchPresets.OPT_CONSUMABLE_UNIT }
+            .map { it.optionValue.trim() }
+            .filter { it.isNotBlank() }
+        val defaults = listOf("عدد", "بسته", "کارتریج")
+        (fromDb.ifEmpty { defaults } + listOfNotNull(initialItem.unit.takeIf { it.isNotBlank() }))
+            .distinctBy { it.lowercase() }
+    }
+    val cartridgeModelSuggestions = remember(allOptions) {
+        val fromDb = allOptions
+            .filter { it.category == BranchPresets.OPT_MODEL && it.itemGroup == "کارتریج" }
+            .map { it.optionValue.trim() }
+            .filter { it.isNotBlank() }
+        (fromDb + BranchPresets.defaultCartridgeModels)
+            .distinctBy { it.lowercase() }
     }
 
     var category by remember {
@@ -61,12 +81,22 @@ fun ConsumableEditDialog(
             initialItem.category.ifBlank { dedupedCategories.firstOrNull() ?: "ماوس" }
         )
     }
+    var showCustomCategoryField by remember { mutableStateOf(false) }
+    var customCategoryInput by remember { mutableStateOf("") }
     var serialNumber by remember { mutableStateOf(initialItem.serialNumber) }
     var brand by remember { mutableStateOf(initialItem.brand) }
     var model by remember { mutableStateOf(initialItem.model) }
     var connectionType by remember {
         mutableStateOf(initialItem.connectionType.ifBlank { BranchPresets.connectionTypes.first() })
     }
+    var selectedUnit by remember {
+        mutableStateOf(
+            initialItem.unit.ifBlank {
+                if (initialItem.category == "کارتریج") "کارتریج" else "عدد"
+            }
+        )
+    }
+    var userEditedUnit by remember { mutableStateOf(!isNew && initialItem.unit.isNotBlank()) }
     var customName by remember { mutableStateOf(initialItem.name) }
     var notes by remember { mutableStateOf(initialItem.notes) }
     var status by remember {
@@ -77,15 +107,15 @@ fun ConsumableEditDialog(
         )
     }
 
-    // Multi-select compatible printer models for Cartridges
+    // Multi-select compatible printer models for Cartridges (supports both "چاپگر | HP" and legacy "چاپگر|HP")
     val availablePrinterModels = remember(allOptions, allAssets) {
         val fromOptions = allOptions
             .filter {
                 it.category == BranchPresets.OPT_MODEL &&
-                    it.itemGroup.startsWith("چاپگر|")
+                    (it.itemGroup.startsWith("چاپگر |") || it.itemGroup.startsWith("چاپگر|"))
             }
             .map { opt ->
-                val b = opt.itemGroup.substringAfter("چاپگر|").trim()
+                val b = opt.itemGroup.substringAfter("|").trim()
                 if (b.isNotBlank() && !opt.optionValue.startsWith(b, ignoreCase = true)) {
                     "$b ${opt.optionValue}"
                 } else {
@@ -123,16 +153,30 @@ fun ConsumableEditDialog(
     var printerFilterQuery by remember { mutableStateOf("") }
     var showSerialScanner by remember { mutableStateOf(false) }
 
-    val isPeripheral = category == "ماوس" || category == "کیبورد"
-    val isCartridge = category == "کارتریج"
+    val effectiveCategory = remember(showCustomCategoryField, customCategoryInput, category) {
+        if (showCustomCategoryField && customCategoryInput.trim().isNotBlank()) {
+            customCategoryInput.trim()
+        } else {
+            category.trim()
+        }
+    }
+    val isPeripheral = effectiveCategory == "ماوس" || effectiveCategory == "کیبورد"
+    val isCartridge = effectiveCategory == "کارتریج"
 
-    val computedName = remember(category, brand, model, connectionType, customName) {
+    LaunchedEffect(effectiveCategory) {
+        if (!userEditedUnit) {
+            selectedUnit = if (effectiveCategory == "کارتریج") "کارتریج" else "عدد"
+        }
+    }
+
+    val computedName = remember(effectiveCategory, brand, model, connectionType, customName) {
         when {
-            isPeripheral -> buildList {
-                add(category)
-                if (connectionType.isNotBlank()) add(connectionType)
-                if (brand.isNotBlank()) add(brand.trim())
-            }.joinToString(" ")
+            isPeripheral -> listOf(
+                effectiveCategory,
+                brand.trim(),
+                model.trim(),
+                connectionType.trim()
+            ).filter { it.isNotBlank() }.joinToString(" ")
             isCartridge -> buildList {
                 add("کارتریج")
                 if (model.isNotBlank()) add(model.trim())
@@ -141,12 +185,14 @@ fun ConsumableEditDialog(
         }
     }
 
-    val canSave = remember(category, serialNumber, brand, model, customName) {
+    val canSave = remember(effectiveCategory, serialNumber, brand, model, customName) {
         val hasSerial = serialNumber.trim().isNotBlank()
+        val hasCategory = effectiveCategory.isNotBlank()
         when {
-            isPeripheral -> hasSerial && brand.trim().isNotBlank()
-            isCartridge -> hasSerial && model.trim().isNotBlank()
-            else -> hasSerial && customName.trim().isNotBlank()
+            !hasCategory || !hasSerial -> false
+            isPeripheral -> brand.trim().isNotBlank()
+            isCartridge -> model.trim().isNotBlank()
+            else -> customName.trim().isNotBlank()
         }
     }
 
@@ -197,7 +243,7 @@ fun ConsumableEditDialog(
                     contentPadding = PaddingValues(18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // 1. Category selector
+                    // 1. Category selector + inline custom category option
                     item {
                         Text(
                             text = "نوع کالا:",
@@ -209,8 +255,11 @@ fun ConsumableEditDialog(
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(dedupedCategories) { cat ->
                                 FilterChip(
-                                    selected = category == cat,
-                                    onClick = { category = cat },
+                                    selected = !showCustomCategoryField && category == cat,
+                                    onClick = {
+                                        showCustomCategoryField = false
+                                        category = cat
+                                    },
                                     label = { Text(cat) },
                                     modifier = Modifier.testTag("consumable_cat_$cat"),
                                     colors = FilterChipDefaults.filterChipColors(
@@ -219,6 +268,32 @@ fun ConsumableEditDialog(
                                     )
                                 )
                             }
+                            item {
+                                FilterChip(
+                                    selected = showCustomCategoryField,
+                                    onClick = { showCustomCategoryField = !showCustomCategoryField },
+                                    label = { Text("+ دسته جدید") },
+                                    modifier = Modifier.testTag("consumable_cat_custom_btn"),
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = BrandTealSecondary,
+                                        selectedLabelColor = Color.White
+                                    )
+                                )
+                            }
+                        }
+                        if (showCustomCategoryField) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = customCategoryInput,
+                                onValueChange = { customCategoryInput = it },
+                                label = { RequiredFieldLabel("نام دسته جدید کالا") },
+                                placeholder = { Text("مثلاً باتری UPS، کابل شبکه، پچ‌کورد...") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("consumable_custom_cat_input")
+                            )
                         }
                     }
 
@@ -306,6 +381,18 @@ fun ConsumableEditDialog(
                                     .fillMaxWidth()
                                     .testTag("consumable_brand_input")
                             )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = model,
+                                onValueChange = { model = it },
+                                label = { Text("مدل (اختیاری)") },
+                                placeholder = { Text("مثلاً M185، K120، FK11...") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("consumable_peripheral_model_input")
+                            )
                         }
 
                         item {
@@ -342,6 +429,27 @@ fun ConsumableEditDialog(
                         }
                     } else if (isCartridge) {
                         item {
+                            Text(
+                                text = "مدل‌های پرتکرار کارتریج:",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(cartridgeModelSuggestions) { suggested ->
+                                    FilterChip(
+                                        selected = model.equals(suggested, ignoreCase = true),
+                                        onClick = { model = suggested },
+                                        label = { Text(suggested, style = MaterialTheme.typography.labelSmall) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = BrandTealSecondary,
+                                            selectedLabelColor = Color.White
+                                        )
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
                             OutlinedTextField(
                                 value = model,
                                 onValueChange = { model = it },
@@ -466,8 +574,36 @@ fun ConsumableEditDialog(
                         }
                     }
 
-                    // 4. Status selector (when not assigned or marking defective)
-                    if (!isNew && initialItem.currentEmployeeName.isBlank()) {
+                    // 4. Unit selector
+                    item {
+                        Text(
+                            text = "واحد شمارش:",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(unitOptions) { unit ->
+                                FilterChip(
+                                    selected = selectedUnit == unit,
+                                    onClick = {
+                                        selectedUnit = unit
+                                        userEditedUnit = true
+                                    },
+                                    label = { Text(unit) },
+                                    modifier = Modifier.testTag("consumable_unit_$unit"),
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    // 5. Status selector (when not assigned — available on creation & edit)
+                    if (initialItem.currentEmployeeName.isBlank()) {
                         item {
                             Text(
                                 text = "وضعیت فعلی:",
@@ -492,7 +628,7 @@ fun ConsumableEditDialog(
                         }
                     }
 
-                    // 5. Notes
+                    // 6. Notes
                     item {
                         OutlinedTextField(
                             value = notes,
@@ -533,9 +669,9 @@ fun ConsumableEditDialog(
                                 val resolvedQty = if (resolvedStatus == "موجود در انبار") 1 else 0
                                 onSave(
                                     initialItem.copy(
-                                        name = computedName.ifBlank { category },
-                                        category = category,
-                                        unit = if (isCartridge) "کارتریج" else "عدد",
+                                        name = computedName.ifBlank { effectiveCategory },
+                                        category = effectiveCategory,
+                                        unit = selectedUnit.ifBlank { if (isCartridge) "کارتریج" else "عدد" },
                                         quantity = resolvedQty,
                                         minThreshold = 0,
                                         compatibleModel = if (isCartridge) {
@@ -545,7 +681,7 @@ fun ConsumableEditDialog(
                                         },
                                         serialNumber = serialNumber.trim().uppercase(),
                                         brand = if (isPeripheral) brand.trim() else "",
-                                        model = if (isCartridge) model.trim() else "",
+                                        model = if (isCartridge || isPeripheral) model.trim() else "",
                                         connectionType = if (isPeripheral) connectionType else "",
                                         status = resolvedStatus,
                                         notes = notes.trim()

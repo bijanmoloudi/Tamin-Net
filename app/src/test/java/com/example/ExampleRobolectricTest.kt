@@ -19,6 +19,7 @@ import com.example.utils.DateUtils
 import com.example.utils.EmployeeImportHelper
 import com.example.utils.ExcelExportHelper
 import com.example.utils.UsbSyncConflictPolicy
+import com.example.utils.UsbSyncServer
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -173,22 +174,37 @@ class ExampleRobolectricTest {
             )
         )
 
-        // Initial registration creates exactly 1 log and activates node A03
-        assertEquals(1, repository.getLogsForAsset(branchId, assetId).first().size)
+        // Initial unassigned storage registration creates 0 transfer logs (desktop parity) and activates node A03
+        assertEquals(0, repository.getLogsForAsset(branchId, assetId).first().size)
         val nodeA03 = repository.getAllNodesByBranch(branchId).first().find { it.nodeCode == "A03" }
         assertNotNull(nodeA03)
         assertEquals("active", nodeA03?.status)
         assertEquals("172.31.3.25", nodeA03?.ipAddress)
 
-        // Editing the asset moves it from A03 to A05 without duplicating registration log
+        // Editing the asset moves it from A03 to A05 without creating spurious transfer logs
         val existing = repository.getAssetById(assetId)!!
         repository.saveAsset(existing.copy(ramSize = "16 GB", networkNode = "A05", ipAddress = "172.31.3.30"))
 
-        assertEquals(1, repository.getLogsForAsset(branchId, assetId).first().size)
+        assertEquals(0, repository.getLogsForAsset(branchId, assetId).first().size)
         val nodesAfter = repository.getAllNodesByBranch(branchId).first()
         assertEquals("idle", nodesAfter.find { it.nodeCode == "A03" }?.status)
         assertEquals("active", nodesAfter.find { it.nodeCode == "A05" }?.status)
         assertEquals("172.31.3.30", nodesAfter.find { it.nodeCode == "A05" }?.ipAddress)
+
+        // Registering an asset already assigned to an employee creates exactly 1 initial transfer log
+        val assignedAssetId = repository.saveAsset(
+            AssetEntity(
+                branchId = branchId,
+                assetCode = "SSA-3030-PC-002",
+                category = "کامپیوتر",
+                brand = "HP",
+                model = "ProDesk",
+                status = "فعال - تحویل",
+                currentEmployeeName = "علی رضایی",
+                currentLocationName = "فناوری اطلاعات"
+            )
+        )
+        assertEquals(1, repository.getLogsForAsset(branchId, assignedAssetId).first().size)
     }
 
     @Test
@@ -246,7 +262,7 @@ class ExampleRobolectricTest {
         assertNull(returned.currentEmployeeId)
         assertEquals("", returned.networkNode)
         assertEquals("idle", repository.getAllNodesByBranch(branchId).first().find { it.nodeCode == "A02" }?.status)
-        assertEquals(3, repository.getLogsForAsset(branchId, assetId).first().size)
+        assertEquals(2, repository.getLogsForAsset(branchId, assetId).first().size)
     }
 
     @Test
@@ -1033,12 +1049,14 @@ class ExampleRobolectricTest {
         assertFalse(locNames.contains("امور فنی مستمری‌ها"))
         assertFalse(locNames.contains("اجرائیات و مطالبات"))
 
-        // Exact 18 organizational job roles
-        assertEquals(18, BranchPresets.commonJobRoles.size)
+        // Exact 20 organizational job roles (desktop parity)
+        assertEquals(20, BranchPresets.commonJobRoles.size)
         assertTrue(BranchPresets.commonJobRoles.contains("رئیس شعبه"))
         assertTrue(BranchPresets.commonJobRoles.contains("معاون شعبه"))
         assertTrue(BranchPresets.commonJobRoles.contains("مسئول مطالبات"))
         assertTrue(BranchPresets.commonJobRoles.contains("مسئول تعهدات بیمه‌ای"))
+        assertTrue(BranchPresets.commonJobRoles.contains("مسئول واحد بازرسی"))
+        assertTrue(BranchPresets.commonJobRoles.contains("کارشناس بازرسی"))
 
         // Consumables default strictly Mouse, Keyboard, Cartridge
         assertEquals(listOf("ماوس", "کیبورد", "کارتریج"), BranchPresets.consumableCategories)
@@ -1129,7 +1147,7 @@ class ExampleRobolectricTest {
         val timeline = db.consumableIssueDao().getIssuesBySerial(branchId, "CRG-05A-9901").first()
         assertEquals(3, timeline.size)
         assertEquals("تحویل به همکار", timeline[0].actionType)
-        assertEquals("انبار IT", timeline[0].fromEmployeeName)
+        assertEquals("انبار فناوری اطلاعات", timeline[0].fromEmployeeName)
         assertEquals("علی رضایی", timeline[0].employeeName)
         assertEquals("جابجایی بین همکاران", timeline[1].actionType)
         assertEquals("علی رضایی", timeline[1].fromEmployeeName)
@@ -1260,5 +1278,392 @@ class ExampleRobolectricTest {
         assertNotNull(nodesXlsx)
         assertTrue(assetsXlsx!!.length() > 1000L)
         assertTrue(nodesXlsx!!.length() > 1000L)
+    }
+
+    @Test
+    fun `desktop parity USB sync uses port 18475 and maps desktop conflict policy aliases`() {
+        assertEquals(18475, UsbSyncServer.DEFAULT_PORT)
+        assertEquals(UsbSyncConflictPolicy.SMART_MERGE, UsbSyncConflictPolicy.fromKey("MERGE_LATEST"))
+        assertEquals(UsbSyncConflictPolicy.PREFER_WINDOWS, UsbSyncConflictPolicy.fromKey("WINDOWS_WINS"))
+        assertEquals(UsbSyncConflictPolicy.PREFER_ANDROID, UsbSyncConflictPolicy.fromKey("ANDROID_WINS"))
+        assertEquals(UsbSyncConflictPolicy.SMART_MERGE, UsbSyncConflictPolicy.fromKey("SMART"))
+    }
+
+    @Test
+    fun `desktop parity backup parser handles null assignedDate, connectedAssetCode relinking, faulty node rank, consumablesUpdated, and actionType dedupe`() = runBlocking {
+        val branchId = repository.createBranch(
+            BranchEntity(branchCode = "6820", branchName = "شعبه تفت", subnetPrefix = "172.31.12."),
+            seedDefaultPatchPanels = true
+        )
+        val empId = repository.saveEmployee(
+            EmployeeEntity(branchId = branchId, fullName = "سعید مرادی", personnelNumber = "3001", defaultLocation = "درآمد")
+        )
+        val assetId = repository.saveAsset(
+            AssetEntity(
+                branchId = branchId,
+                assetCode = "6820/5001",
+                category = "کامپیوتر",
+                brand = "Lenovo",
+                model = "ThinkCentre",
+                status = "فعال - تحویل",
+                currentEmployeeId = empId,
+                currentEmployeeName = "سعید مرادی",
+                currentLocationName = "درآمد"
+            )
+        )
+        val consId = repository.saveConsumable(
+            ConsumableEntity(
+                branchId = branchId,
+                name = "کارتریج HP 05A",
+                category = "کارتریج",
+                model = "HP 05A",
+                serialNumber = "CRG-5001",
+                status = "موجود در انبار",
+                quantity = 1,
+                unit = "کارتریج",
+                updatedAt = 1000L
+            )
+        )
+
+        // Incoming desktop JSON with assignedDate: null, connectedAssetCode, faulty node, updated consumable, and 2 distinct consumable actions
+        val incomingJson = """
+            {
+              "schemaVersion": 8,
+              "exportedAt": 5000,
+              "branch": {
+                "branchCode": "6820",
+                "branchName": "شعبه تفت",
+                "province": "یزد",
+                "city": "تفت",
+                "subnetPrefix": "172.31.12.",
+                "createdAt": 1000
+              },
+              "locations": [{"name": "درآمد", "floor": "همکف"}],
+              "employees": [{"fullName": "سعید مرادی", "personnelNumber": "3001", "defaultLocation": "درآمد", "createdAt": 1000}],
+              "assets": [{
+                "assetCode": "6820/5001",
+                "category": "کامپیوتر",
+                "brand": "Lenovo",
+                "model": "ThinkCentre",
+                "status": "فعال - تحویل",
+                "currentEmployeeName": "سعید مرادی",
+                "currentLocationName": "درآمد",
+                "assignedDate": null
+              }],
+              "nodes": [
+                {
+                  "nodeCode": "A04",
+                  "patchPanel": "A",
+                  "portNumber": 4,
+                  "status": "active",
+                  "connectedAssetCode": "6820/5001",
+                  "ipAddress": "172.31.12.44"
+                },
+                {
+                  "nodeCode": "A06",
+                  "patchPanel": "A",
+                  "portNumber": 6,
+                  "status": "faulty",
+                  "locationOrUser": "قطعی زوج سیم"
+                }
+              ],
+              "consumables": [{
+                "name": "کارتریج HP 05A",
+                "category": "کارتریج",
+                "model": "HP 05A",
+                "serialNumber": "CRG-5001",
+                "status": "تحویل به همکار",
+                "currentEmployeeName": "سعید مرادی",
+                "quantity": 0,
+                "unit": "کارتریج",
+                "updatedAt": 4500000000000
+              }],
+              "consumableIssues": [
+                {
+                  "consumableName": "کارتریج HP 05A",
+                  "category": "کارتریج",
+                  "serialNumber": "CRG-5001",
+                  "employeeName": "سعید مرادی",
+                  "actionType": "تحویل به همکار",
+                  "fromEmployeeName": "انبار فناوری اطلاعات",
+                  "issuedAt": 3000
+                },
+                {
+                  "consumableName": "کارتریج HP 05A",
+                  "category": "کارتریج",
+                  "serialNumber": "CRG-5001",
+                  "employeeName": "سعید مرادی",
+                  "actionType": "عودت به انبار",
+                  "fromEmployeeName": "سعید مرادی",
+                  "issuedAt": 3000
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = BranchBackupHelper.fromJsonString(incomingJson)
+        assertEquals(0L, parsed.assets.first().assignedDate)
+        assertEquals("6820/5001", parsed.nodeAssetCodes["A04"])
+
+        val summary = repository.mergeBranchPayload(
+            incoming = parsed,
+            preferIncomingOnConflict = false
+        )
+        assertEquals(1, summary.consumablesUpdated)
+        assertEquals(2, summary.consumableIssuesAdded)
+
+        val nodeA04 = db.networkNodeDao().getNodeByCode(branchId, "A04")!!
+        assertEquals(assetId, nodeA04.connectedAssetId)
+        assertEquals("active", nodeA04.status)
+
+        val nodeA06 = db.networkNodeDao().getNodeByCode(branchId, "A06")!!
+        assertEquals("faulty", nodeA06.status)
+        assertEquals(1, repository.getFaultyNodeCount(branchId).first())
+
+        val updatedCons = db.consumableDao().getConsumableById(consId)!!
+        assertEquals("تحویل به همکار", updatedCons.status)
+        assertEquals("سعید مرادی", updatedCons.currentEmployeeName)
+    }
+
+    @Test
+    fun `desktop parity native XLSX employee template and import supports upsert matching`() = runBlocking {
+        val branchId = repository.createBranch(
+            BranchEntity(branchCode = "6830", branchName = "شعبه میبد")
+        )
+        val existingId = repository.saveEmployee(
+            EmployeeEntity(
+                branchId = branchId,
+                fullName = "علی احمدی",
+                personnelNumber = "1001",
+                nationalCode = "4431112223",
+                roleTitle = "کارشناس درآمد",
+                defaultLocation = "درآمد"
+            )
+        )
+        val existingEmployees = db.employeeDao().getEmployeesByBranchOnce(branchId)
+
+        // Generate native .xlsx template — verify it is valid OOXML and safely skips the "نمونه:" placeholder row
+        val templateFile = EmployeeImportHelper.generateEmployeeTemplateFile(context)
+        assertNotNull(templateFile)
+        assertTrue(templateFile!!.name.endsWith(".xlsx"))
+        val templateBytes = templateFile.readBytes()
+        assertTrue(EmployeeImportHelper.isXlsxZipBytes(templateBytes))
+        val templateParse = EmployeeImportHelper.parseEmployeesFromBytes(
+            branchId = branchId,
+            rawBytes = templateBytes,
+            existingEmployees = existingEmployees
+        )
+        assertEquals(0, templateParse.employees.size)
+        assertEquals(1, templateParse.skippedEmpty)
+
+        // Build a custom .xlsx file with 1 existing employee (updated role/unit) and 1 brand-new employee
+        val upsertFile = File(context.cacheDir, "test_upsert_employees.xlsx")
+        val builder = com.example.utils.XlsxWorkbookBuilder(
+            sheetName = "پرسنل",
+            columnWidths = listOf(24.0, 14.0, 14.0, 20.0, 18.0, 12.0, 14.0)
+        )
+        builder.addSimpleRow(
+            values = listOf("نام و نام خانوادگی", "شماره پرسنلی", "کد ملی", "سمت سازمانی", "واحد استقرار", "داخلی تلفن", "شماره موبایل"),
+            styleForCol = { com.example.utils.XlsxWorkbookBuilder.STYLE_TABLE_HEADER }
+        )
+        builder.addSimpleRow(
+            values = listOf("علی احمدی", "1001", "4431112223", "مسئول درآمد", "مدیریت", "210", "09131112233"),
+            styleForCol = { com.example.utils.XlsxWorkbookBuilder.STYLE_DATA_EVEN }
+        )
+        builder.addSimpleRow(
+            values = listOf("زهرا نوری", "1002", "4432223334", "کارشناس مستمری", "مستمری‌ها", "215", "09132223344"),
+            styleForCol = { com.example.utils.XlsxWorkbookBuilder.STYLE_DATA_ODD }
+        )
+        builder.writeToFile(upsertFile)
+
+        val upsertResult = EmployeeImportHelper.parseEmployeesFromBytes(
+            branchId = branchId,
+            rawBytes = upsertFile.readBytes(),
+            existingEmployees = existingEmployees
+        )
+        assertEquals(1, upsertResult.employees.size)
+        assertEquals("زهرا نوری", upsertResult.employees.first().fullName)
+        assertEquals(1, upsertResult.updatedEmployees.size)
+        assertEquals(existingId, upsertResult.updatedEmployees.first().id)
+        assertEquals("مسئول درآمد", upsertResult.updatedEmployees.first().roleTitle)
+        assertEquals("مدیریت", upsertResult.updatedEmployees.first().defaultLocation)
+    }
+
+    @Test
+    fun `desktop parity 5-sheet comprehensive branch Excel workbook contains all 5 worksheets and parity columns`() = runBlocking {
+        val branch = BranchEntity(
+            id = 1L,
+            branchCode = "6840",
+            branchName = "شعبه مهریز",
+            province = "یزد",
+            city = "مهریز",
+            subnetPrefix = "172.31.15.",
+            secondarySubnetPrefix = "172.31.18."
+        )
+        val employee = EmployeeEntity(
+            id = 1L,
+            branchId = 1L,
+            fullName = "مهدی کریمی",
+            personnelNumber = "4001",
+            defaultLocation = "فناوری اطلاعات"
+        )
+        val asset = AssetEntity(
+            id = 1L,
+            branchId = 1L,
+            assetCode = "6840/1001",
+            category = "کامپیوتر",
+            computerType = "مینی‌کیس",
+            brand = "HP",
+            model = "ProDesk",
+            ipAddress = "172.31.15.20",
+            secondaryIpAddress = "172.31.18.40",
+            status = "فعال - تحویل",
+            currentEmployeeName = "مهدی کریمی",
+            currentLocationName = "فناوری اطلاعات",
+            assignedDate = 1760000000000L
+        )
+        val ticket = MaintenanceTicketEntity(
+            id = 1L,
+            branchId = 1L,
+            ticketNumber = "TKT-6840-001",
+            assetId = 1L,
+            assetCode = "6840/1001",
+            assetTitle = "HP ProDesk",
+            employeeName = "مهدی کریمی",
+            locationName = "فناوری اطلاعات",
+            issueDescription = "تعمیر منبع تغذیه",
+            repairType = "سخت‌افزار",
+            repairLocation = "برون‌سپاری",
+            priority = "فوری",
+            status = "در حال تعمیر",
+            costAmount = 1200000L
+        )
+        val faultyNode = NetworkNodeEntity(
+            id = 1L,
+            branchId = 1L,
+            patchPanel = "A",
+            portNumber = 9,
+            nodeCode = "A09",
+            status = "faulty",
+            locationOrUser = "خرابی کیستون"
+        )
+        val consumable = ConsumableEntity(
+            id = 1L,
+            branchId = 1L,
+            name = "کارتریج HP 05A",
+            category = "کارتریج",
+            serialNumber = "CRG-8811",
+            status = "موجود در انبار",
+            quantity = 1,
+            unit = "کارتریج"
+        )
+
+        val file = ExcelExportHelper.exportFullBranchWorkbook(
+            context = context,
+            branch = branch,
+            assets = listOf(asset),
+            employees = listOf(employee),
+            tickets = listOf(ticket),
+            nodes = listOf(faultyNode),
+            consumables = listOf(consumable),
+            issues = emptyList()
+        )
+        assertNotNull(file)
+        assertTrue(file!!.name.startsWith("TaminNet_Report_6840"))
+
+        ZipFile(file).use { zip ->
+            for (i in 1..5) {
+                assertNotNull("Missing sheet$i.xml", zip.getEntry("xl/worksheets/sheet$i.xml"))
+            }
+            val sheet2Xml = zip.getInputStream(zip.getEntry("xl/worksheets/sheet2.xml")).bufferedReader().readText()
+            assertTrue(sheet2Xml.contains("تاریخ تحویل"))
+            val sheet4Xml = zip.getInputStream(zip.getEntry("xl/worksheets/sheet4.xml")).bufferedReader().readText()
+            assertTrue(sheet4Xml.contains("خراب / قطع"))
+            val sheet5Xml = zip.getInputStream(zip.getEntry("xl/worksheets/sheet5.xml")).bufferedReader().readText()
+            assertTrue(sheet5Xml.contains("واحد استقرار"))
+            assertTrue(sheet5Xml.contains("انبار فناوری اطلاعات"))
+        }
+    }
+
+    @Test
+    fun `desktop parity cascades rename patch panel, employee rename and delete, and faulty consumable return`() = runBlocking {
+        val branchId = repository.createBranch(
+            BranchEntity(branchCode = "6850", branchName = "شعبه بافق"),
+            seedDefaultPatchPanels = true
+        )
+        // 1. Rename patch panel A -> P
+        assertTrue(repository.renamePatchPanel(branchId, "A", "P"))
+        val renamedNodes = db.networkNodeDao().getAllNodesByBranchOnce(branchId)
+        assertTrue(renamedNodes.any { it.patchPanel == "P" && it.nodeCode == "P01" })
+        assertFalse(renamedNodes.any { it.patchPanel == "A" })
+
+        // 2. Employee rename cascades to assets, nodes, and consumables
+        val empId = repository.saveEmployee(
+            EmployeeEntity(branchId = branchId, fullName = "حسین علوی", personnelNumber = "9001", defaultLocation = "پذیرش")
+        )
+        val assetId = repository.saveAsset(
+            AssetEntity(
+                branchId = branchId,
+                assetCode = "6850/101",
+                category = "کامپیوتر",
+                brand = "Dell",
+                model = "OptiPlex",
+                status = "فعال - تحویل",
+                currentEmployeeId = empId,
+                currentEmployeeName = "حسین علوی",
+                currentLocationName = "پذیرش",
+                networkNode = "P01",
+                ipAddress = "172.31.15.11",
+                isNetworkEnabled = true
+            )
+        )
+        val consId = repository.saveConsumable(
+            ConsumableEntity(
+                branchId = branchId,
+                name = "ماوس Logitech",
+                category = "ماوس",
+                brand = "Logitech",
+                serialNumber = "MS-7001",
+                status = "موجود در انبار",
+                quantity = 1,
+                unit = "عدد"
+            )
+        )
+        val cons = db.consumableDao().getConsumableById(consId)!!
+        repository.issueConsumable(
+            consumable = cons,
+            issue = ConsumableIssueEntity(
+                branchId = branchId,
+                consumableId = consId,
+                consumableName = cons.name,
+                category = cons.category,
+                serialNumber = cons.serialNumber,
+                employeeId = empId,
+                employeeName = "حسین علوی",
+                locationName = "پذیرش"
+            )
+        )
+
+        val savedEmp = db.employeeDao().getEmployeesByBranchOnce(branchId).first { it.id == empId }
+        repository.saveEmployee(savedEmp.copy(fullName = "سید حسین علوی"))
+
+        assertEquals("سید حسین علوی", db.assetDao().getAssetById(assetId)!!.currentEmployeeName)
+        assertEquals("سید حسین علوی", db.consumableDao().getConsumableById(consId)!!.currentEmployeeName)
+        assertEquals("سید حسین علوی | پذیرش", db.networkNodeDao().getNodeByCode(branchId, "P01")!!.locationOrUser)
+
+        // 3. Return consumable marked faulty sets status="خراب / اسقاط" and quantity=0
+        val issuedCons = db.consumableDao().getConsumableById(consId)!!
+        repository.returnConsumableToWarehouse(issuedCons, notes = "خرابی کلید چپ", markFaulty = true)
+        val faultyCons = db.consumableDao().getConsumableById(consId)!!
+        assertEquals("خراب / اسقاط", faultyCons.status)
+        assertEquals(0, faultyCons.quantity)
+        assertEquals("", faultyCons.currentEmployeeName)
+
+        // 4. Delete employee detaches assets cleanly
+        val renamedEmp = db.employeeDao().getEmployeesByBranchOnce(branchId).first { it.id == empId }
+        repository.deleteEmployee(renamedEmp)
+        val detachedAsset = db.assetDao().getAssetById(assetId)!!
+        assertNull(detachedAsset.currentEmployeeId)
+        assertEquals("", detachedAsset.currentEmployeeName)
     }
 }

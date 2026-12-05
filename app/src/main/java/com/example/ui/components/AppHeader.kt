@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
+import com.example.BuildConfig
 import com.example.R
 import com.example.ui.theme.*
 import com.example.utils.DateUtils
@@ -147,15 +148,16 @@ fun AppHeader(
 
                         Text(
                             text = if (branchCode.isNotBlank()) {
-                                "کد شعبه: ${DateUtils.toPersianDigits(branchCode)} | پایش اموال و فناوری اطلاعات"
+                                "کد شعبه: ${DateUtils.toPersianDigits(branchCode)} | نسخه ${DateUtils.toPersianDigits(BuildConfig.VERSION_NAME)}"
                             } else {
-                                "مدیریت دارایی‌ها، شبکه و تعمیرات شعبه"
+                                "مدیریت دارایی‌ها و شبکه | نسخه ${DateUtils.toPersianDigits(BuildConfig.VERSION_NAME)}"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             fontSize = 11.sp,
-                            color = Color.White.copy(alpha = 0.78f),
+                            color = Color.White.copy(alpha = 0.82f),
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("header_version_subtitle")
                         )
                     }
                 }

@@ -35,8 +35,14 @@ enum class UsbSyncConflictPolicy(val key: String, val label: String, val descrip
     );
 
     companion object {
-        fun fromKey(key: String?): UsbSyncConflictPolicy =
-            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: SMART_MERGE
+        fun fromKey(key: String?): UsbSyncConflictPolicy {
+            return when (key?.trim()?.uppercase()) {
+                "SMART", "MERGE_LATEST" -> SMART_MERGE
+                "PREFER_WINDOWS", "WINDOWS_WINS" -> PREFER_WINDOWS
+                "PREFER_ANDROID", "ANDROID_WINS" -> PREFER_ANDROID
+                else -> entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: SMART_MERGE
+            }
+        }
     }
 }
 
@@ -55,6 +61,7 @@ data class UsbSyncReport(
     val ticketsAdded: Int = 0,
     val ticketsUpdated: Int = 0,
     val consumablesAdded: Int = 0,
+    val consumablesUpdated: Int = 0,
     val consumableIssuesAdded: Int = 0,
     val optionsAdded: Int = 0
 ) {
@@ -73,23 +80,24 @@ data class UsbSyncReport(
         put("ticketsAdded", ticketsAdded)
         put("ticketsUpdated", ticketsUpdated)
         put("consumablesAdded", consumablesAdded)
+        put("consumablesUpdated", consumablesUpdated)
         put("consumableIssuesAdded", consumableIssuesAdded)
         put("optionsAdded", optionsAdded)
     }
 }
 
 /**
- * Lightweight embedded loopback-only HTTP/JSON USB Sync Bridge (127.0.0.1:8765).
+ * Lightweight embedded loopback-only HTTP/JSON USB Sync Bridge (127.0.0.1:18475).
  *
- * Works strictly over USB cable via `adb forward tcp:8765 tcp:8765` from the TaminNet Windows app:
+ * Works strictly over USB cable via `adb forward tcp:18475 tcp:18475` from the TaminNet Windows app:
  * - Zero Wi-Fi or internet required
  * - Bound exclusively to localhost (127.0.0.1) so no external network device can reach it
- * - Protected by a per-session 4-digit PIN header (`X-TaminNet-Pin`)
+ * - Protected by a per-session 4-digit PIN header (`X-Sync-Token` or `X-TaminNet-Pin`)
  *
- * Endpoints:
- *   GET  /api/ping                           -> Device info & branch summary
- *   GET  /api/sync/export                    -> Export Android full TaminNetSyncPackage JSON
- *   POST /api/sync/merge?policy=SMART        -> Merge incoming Windows package & return unified JSON + report
+ * Endpoints (supports both v1 Desktop protocol and legacy mobile endpoints):
+ *   GET  /api/v1/status | /api/ping                     -> Device info & branch summary
+ *   GET  /api/v1/export | /api/sync/export              -> Export Android full TaminNetSyncPackage JSON
+ *   POST /api/v1/sync   | /api/sync/merge?policy=...    -> Merge incoming Windows package & return unified JSON + report
  */
 class UsbSyncServer(
     private val port: Int = DEFAULT_PORT,
@@ -99,7 +107,7 @@ class UsbSyncServer(
     private val onStatusUpdate: (String) -> Unit
 ) {
     companion object {
-        const val DEFAULT_PORT = 8765
+        const val DEFAULT_PORT = 18475
         private const val TAG = "UsbSyncServer"
     }
 
@@ -190,9 +198,10 @@ class UsbSyncServer(
                 }
             }
 
-            // Validate PIN on sync endpoints (ping is open so Windows can discover the device)
-            val providedPin = headers["x-taminnet-pin"] ?: queryParams["pin"].orEmpty()
-            if (path != "/api/ping" && providedPin != sessionPin) {
+            // Validate PIN on sync endpoints (ping/status are open so Windows can discover the device)
+            val providedPin = headers["x-sync-token"] ?: headers["x-taminnet-pin"] ?: queryParams["pin"].orEmpty()
+            val isOpenStatusEndpoint = path == "/api/ping" || path == "/api/v1/status"
+            if (!isOpenStatusEndpoint && providedPin != sessionPin) {
                 writeJsonResponse(output, 401, """{"error":"کد اتصال USB نادرست است"}""")
                 return
             }
@@ -202,26 +211,31 @@ class UsbSyncServer(
             val bodyString = String(bodyBytes, Charsets.UTF_8)
 
             when {
-                method == "GET" && path == "/api/ping" -> {
+                method == "GET" && (path == "/api/ping" || path == "/api/v1/status") -> {
+                    val deviceLabel = "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "Android Device" }
                     val info = onPingInfo().apply {
+                        put("status", "ok")
                         put("app", "TaminNet")
                         put("platform", "android")
-                        put("deviceName", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
+                        put("sourcePlatform", "ANDROID")
+                        put("deviceName", deviceLabel)
+                        put("sourceDevice", deviceLabel)
                         put("schemaVersion", 8)
+                        put("port", port)
                         put("pinRequired", true)
                     }
                     onStatusUpdate("نسخه ویندوز از طریق کابل USB شناسایی شد")
                     writeJsonResponse(output, 200, info.toString())
                 }
 
-                method == "GET" && path == "/api/sync/export" -> {
+                method == "GET" && (path == "/api/sync/export" || path == "/api/v1/export") -> {
                     onStatusUpdate("در حال ارسال داده‌ها به نسخه ویندوز...")
                     val jsonPkg = onExportPackage()
                     onStatusUpdate("داده‌های اندروید با موفقیت به ویندوز ارسال شد")
                     writeJsonResponse(output, 200, jsonPkg)
                 }
 
-                method == "POST" && path == "/api/sync/merge" -> {
+                method == "POST" && (path == "/api/sync/merge" || path == "/api/v1/sync") -> {
                     if (bodyString.isBlank()) {
                         writeJsonResponse(output, 400, """{"error":"بسته همگام‌سازی خالی است"}""")
                         return
@@ -229,10 +243,12 @@ class UsbSyncServer(
                     onStatusUpdate("در حال دریافت و ادغام هوشمند با نسخه ویندوز...")
                     val policy = UsbSyncConflictPolicy.fromKey(queryParams["policy"])
                     val (report, mergedPackageJson) = onMergePackage(bodyString, policy)
+                    val mergedObj = JSONObject(mergedPackageJson)
                     val responseObj = JSONObject().apply {
                         put("status", "ok")
                         put("report", report.toJson())
-                        put("mergedPackage", JSONObject(mergedPackageJson))
+                        put("mergedPackage", mergedObj)
+                        put("data", mergedObj)
                     }
                     onStatusUpdate("همگام‌سازی دوطرفه با موفقیت انجام شد")
                     writeJsonResponse(output, 200, responseObj.toString())

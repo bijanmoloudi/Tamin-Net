@@ -57,6 +57,9 @@ interface EmployeeDao {
     @Query("SELECT COUNT(*) FROM employees WHERE branchId = :branchId")
     fun getEmployeeCount(branchId: Long): Flow<Int>
 
+    @Query("UPDATE employees SET roleTitle = :newTitle WHERE roleTitle = :oldTitle")
+    suspend fun updateRoleTitleForAll(oldTitle: String, newTitle: String)
+
     @Query("DELETE FROM employees WHERE branchId = :branchId")
     suspend fun deleteEmployeesByBranch(branchId: Long)
 }
@@ -125,6 +128,9 @@ interface AssetDao {
 
     @Query("UPDATE assets SET currentEmployeeId = NULL, currentEmployeeName = '', status = 'موجود در انبار' WHERE branchId = :branchId AND currentEmployeeId = :employeeId")
     suspend fun detachEmployeeFromAssets(branchId: Long, employeeId: Long)
+
+    @Query("UPDATE assets SET currentEmployeeName = :newName WHERE branchId = :branchId AND currentEmployeeId = :employeeId")
+    suspend fun updateEmployeeNameForAssets(branchId: Long, employeeId: Long, newName: String)
 
     @Query("DELETE FROM assets WHERE branchId = :branchId")
     suspend fun deleteAssetsByBranch(branchId: Long)
@@ -249,6 +255,12 @@ interface NetworkNodeDao {
     @Query("SELECT COUNT(*) FROM network_nodes WHERE branchId = :branchId AND status = 'reserved'")
     fun getReservedNodeCount(branchId: Long): Flow<Int>
 
+    @Query("SELECT COUNT(*) FROM network_nodes WHERE branchId = :branchId AND status = 'faulty'")
+    fun getFaultyNodeCount(branchId: Long): Flow<Int>
+
+    @Query("UPDATE network_nodes SET locationOrUser = REPLACE(locationOrUser, :oldName, :newName) WHERE branchId = :branchId AND locationOrUser LIKE '%' || :oldName || '%'")
+    suspend fun updateLocationOrUserForEmployee(branchId: Long, oldName: String, newName: String)
+
     @Query("UPDATE network_nodes SET status = 'idle', connectedAssetId = NULL, connectedDeviceTitle = '', ipAddress = '', secondaryIpAddress = '', locationOrUser = '' WHERE branchId = :branchId")
     suspend fun resetAllNodesToIdle(branchId: Long)
 
@@ -284,6 +296,12 @@ interface ConsumableDao {
 
     @Delete
     suspend fun deleteConsumable(item: ConsumableEntity)
+
+    @Query("UPDATE consumables SET currentEmployeeId = NULL WHERE branchId = :branchId AND currentEmployeeId = :employeeId")
+    suspend fun detachEmployeeFromConsumables(branchId: Long, employeeId: Long)
+
+    @Query("UPDATE consumables SET currentEmployeeName = :newName WHERE branchId = :branchId AND currentEmployeeId = :employeeId")
+    suspend fun updateEmployeeNameForConsumables(branchId: Long, employeeId: Long, newName: String)
 
     @Query("DELETE FROM consumables WHERE branchId = :branchId")
     suspend fun deleteConsumablesByBranch(branchId: Long)
@@ -321,7 +339,7 @@ interface ConsumableIssueDao {
 
 @Dao
 interface ConfigOptionDao {
-    @Query("SELECT * FROM config_options WHERE category = :category AND (itemGroup = :group OR itemGroup = 'GENERAL') ORDER BY id ASC")
+    @Query("SELECT * FROM config_options WHERE category = :category AND (itemGroup = :group OR itemGroup = 'ALL' OR itemGroup = 'GENERAL') ORDER BY id ASC")
     fun getOptions(category: String, group: String): Flow<List<ConfigOptionEntity>>
 
     @Query("SELECT * FROM config_options ORDER BY id ASC")

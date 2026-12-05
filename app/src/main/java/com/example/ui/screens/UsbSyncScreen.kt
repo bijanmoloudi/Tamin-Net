@@ -36,7 +36,7 @@ import com.example.viewmodel.ScreenTab
 /**
  * Bidirectional USB Sync Center between Android & TaminNet Windows Desktop.
  * Supports:
- * 1. Live USB Cable Bridge (127.0.0.1:8765 over `adb forward tcp:8765 tcp:8765`) with 4-digit pairing PIN
+ * 1. Live USB Cable Bridge (127.0.0.1:18475 over `adb forward tcp:18475 tcp:18475`) with 4-digit pairing PIN
  * 2. Zero-Setup USB Storage Two-Way Smart Merge (`TaminNet-Sync.json` via MTP/SAF)
  */
 @Composable
@@ -211,7 +211,7 @@ fun UsbSyncScreen(
             }
         }
 
-        // Method 1: Live USB Cable Tunnel (127.0.0.1:8765)
+        // Method 1: Live USB Cable Tunnel (127.0.0.1:18475)
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -438,7 +438,7 @@ fun UsbSyncScreen(
                             )
                         }
                         Text(
-                            text = "اموال جدید: ${DateUtils.formatNumber(report.assetsAdded)} | بروزرسانی اموال: ${DateUtils.formatNumber(report.assetsUpdated)} | پرسنل جدید: ${DateUtils.formatNumber(report.employeesAdded)} | نود شبکه: ${DateUtils.formatNumber(report.nodesAdded + report.nodesUpdated)} | تیکت‌ها: ${DateUtils.formatNumber(report.ticketsAdded + report.ticketsUpdated)} | تحویل مصرفی: ${DateUtils.formatNumber(report.consumableIssuesAdded)}",
+                            text = "اموال جدید: ${DateUtils.formatNumber(report.assetsAdded)} | بروزرسانی اموال: ${DateUtils.formatNumber(report.assetsUpdated)} | پرسنل جدید: ${DateUtils.formatNumber(report.employeesAdded)} | نود شبکه: ${DateUtils.formatNumber(report.nodesAdded + report.nodesUpdated)} | تیکت‌ها: ${DateUtils.formatNumber(report.ticketsAdded + report.ticketsUpdated)} | مصرفی: ${DateUtils.formatNumber(report.consumablesAdded + report.consumablesUpdated)} | تحویل مصرفی: ${DateUtils.formatNumber(report.consumableIssuesAdded)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )

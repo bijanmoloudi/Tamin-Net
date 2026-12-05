@@ -77,19 +77,21 @@ class AssetRepository(private val db: AppDatabase) {
 
         val savedId = if (isNew) {
             val id = db.assetDao().insertAsset(asset)
-            db.transferDao().insertTransferLog(
-                AssetTransferLogEntity(
-                    branchId = asset.branchId,
-                    assetId = id,
-                    assetCode = asset.assetCode,
-                    fromLocation = "ثبت اولیه در سامانه",
-                    toLocation = asset.currentLocationName.ifBlank { "ثبت نشده" },
-                    toEmployeeId = asset.currentEmployeeId,
-                    toEmployeeName = asset.currentEmployeeName.ifBlank { null },
-                    transferReason = "ثبت دارایی جدید",
-                    documentNumber = "REG-${System.currentTimeMillis() % 10000}"
+            if (asset.currentEmployeeId != null || asset.currentEmployeeName.isNotBlank()) {
+                db.transferDao().insertTransferLog(
+                    AssetTransferLogEntity(
+                        branchId = asset.branchId,
+                        assetId = id,
+                        assetCode = asset.assetCode,
+                        fromLocation = "ثبت اولیه در سامانه",
+                        toLocation = asset.currentLocationName.ifBlank { "ثبت نشده" },
+                        toEmployeeId = asset.currentEmployeeId,
+                        toEmployeeName = asset.currentEmployeeName.ifBlank { null },
+                        transferReason = "ثبت دارایی جدید",
+                        documentNumber = "REG-${System.currentTimeMillis() % 10000}"
+                    )
                 )
-            )
+            }
             id
         } else {
             db.assetDao().updateAsset(asset)
@@ -264,8 +266,24 @@ class AssetRepository(private val db: AppDatabase) {
 
     fun getEmployeeCount(branchId: Long): Flow<Int> = db.employeeDao().getEmployeeCount(branchId)
 
-    suspend fun saveEmployee(employee: EmployeeEntity): Long =
-        db.employeeDao().insertEmployee(employee)
+    suspend fun saveEmployee(employee: EmployeeEntity): Long {
+        val previous = if (employee.id > 0L) db.employeeDao().getEmployeeById(employee.id) else null
+        val savedId = db.employeeDao().insertEmployee(employee)
+        val newName = employee.fullName.trim()
+        val oldName = previous?.fullName?.trim().orEmpty()
+        if (previous != null && oldName.isNotBlank() && newName.isNotBlank() && oldName != newName) {
+            db.assetDao().updateEmployeeNameForAssets(employee.branchId, employee.id, newName)
+            db.consumableDao().updateEmployeeNameForConsumables(employee.branchId, employee.id, newName)
+            db.networkNodeDao().updateLocationOrUserForEmployee(employee.branchId, oldName, newName)
+        }
+        return savedId
+    }
+
+    suspend fun updateEmployeesBulk(employees: List<EmployeeEntity>) {
+        employees.forEach { emp ->
+            saveEmployee(emp)
+        }
+    }
 
     suspend fun insertEmployeesBulk(employees: List<EmployeeEntity>) {
         if (employees.isNotEmpty()) {
@@ -278,6 +296,7 @@ class AssetRepository(private val db: AppDatabase) {
 
     suspend fun deleteEmployee(employee: EmployeeEntity) {
         db.assetDao().detachEmployeeFromAssets(employee.branchId, employee.id)
+        db.consumableDao().detachEmployeeFromConsumables(employee.branchId, employee.id)
         db.employeeDao().deleteEmployee(employee)
     }
 
@@ -431,6 +450,7 @@ class AssetRepository(private val db: AppDatabase) {
     fun getActiveNodeCount(branchId: Long): Flow<Int> = db.networkNodeDao().getActiveNodeCount(branchId)
     fun getIdleNodeCount(branchId: Long): Flow<Int> = db.networkNodeDao().getIdleNodeCount(branchId)
     fun getReservedNodeCount(branchId: Long): Flow<Int> = db.networkNodeDao().getReservedNodeCount(branchId)
+    fun getFaultyNodeCount(branchId: Long): Flow<Int> = db.networkNodeDao().getFaultyNodeCount(branchId)
 
     suspend fun createPatchPanel(
         branchId: Long,
@@ -467,7 +487,41 @@ class AssetRepository(private val db: AppDatabase) {
         return nodes.size
     }
 
+    suspend fun renamePatchPanel(branchId: Long, oldPanel: String, newPanel: String): Boolean {
+        val cleanOld = oldPanel.trim().uppercase(Locale.US)
+        val cleanNew = newPanel.trim().uppercase(Locale.US)
+        if (cleanOld.isBlank() || cleanNew.isBlank() || cleanOld == cleanNew) return false
+        val allNodes = db.networkNodeDao().getAllNodesByBranchOnce(branchId)
+        if (allNodes.any { it.patchPanel.equals(cleanNew, ignoreCase = true) }) return false
+        val panelNodes = allNodes.filter { it.patchPanel.equals(cleanOld, ignoreCase = true) }
+        if (panelNodes.isEmpty()) return false
+        val assetsById = db.assetDao().getAssetsByBranchOnce(branchId).associateBy { it.id }
+        panelNodes.forEach { n ->
+            val portStr = String.format(Locale.US, "%02d", n.portNumber)
+            val newCode = "$cleanNew$portStr"
+            db.networkNodeDao().updateNode(n.copy(patchPanel = cleanNew, nodeCode = newCode))
+            n.connectedAssetId?.let { aid ->
+                assetsById[aid]?.let { asset ->
+                    if (asset.networkNode.equals(n.nodeCode, ignoreCase = true)) {
+                        db.assetDao().updateAsset(asset.copy(networkNode = newCode))
+                    }
+                }
+            }
+        }
+        return true
+    }
+
     suspend fun deletePatchPanel(branchId: Long, panelName: String) {
+        val panelNodes = db.networkNodeDao().getAllNodesByBranchOnce(branchId)
+            .filter { it.patchPanel.equals(panelName, ignoreCase = true) }
+        panelNodes.forEach { n ->
+            n.connectedAssetId?.let { aid ->
+                val asset = db.assetDao().getAssetById(aid)
+                if (asset != null && asset.networkNode.equals(n.nodeCode, ignoreCase = true)) {
+                    db.assetDao().updateAsset(asset.copy(networkNode = ""))
+                }
+            }
+        }
         db.networkNodeDao().deletePanel(branchId, panelName)
     }
 
@@ -546,7 +600,7 @@ class AssetRepository(private val db: AppDatabase) {
         val freshItem = db.consumableDao().getConsumableById(consumable.id) ?: consumable
         val isSerialTracked = freshItem.serialNumber.isNotBlank()
         val qty = if (isSerialTracked) 1 else issue.quantity.coerceAtLeast(1)
-        val previousHolder = freshItem.currentEmployeeName.ifBlank { "انبار IT" }
+        val previousHolder = freshItem.currentEmployeeName.ifBlank { "انبار فناوری اطلاعات" }
         val derivedActionType = when {
             isSerialTracked && freshItem.currentEmployeeName.isNotBlank() &&
                 (issue.actionType.isBlank() || issue.actionType == "تحویل به همکار") -> "جابجایی بین همکاران"
@@ -591,14 +645,17 @@ class AssetRepository(private val db: AppDatabase) {
 
     /**
      * Returns a serial-tracked consumable from its current colleague back to IT warehouse
-     * and logs a timeline entry for complete auditability.
+     * (optionally marking it as defective/scrap) and logs a timeline entry for complete auditability.
      */
     suspend fun returnConsumableToWarehouse(
         consumable: ConsumableEntity,
-        notes: String = ""
+        notes: String = "",
+        markFaulty: Boolean = false
     ): Long {
         val freshItem = db.consumableDao().getConsumableById(consumable.id) ?: consumable
         val previousHolder = freshItem.currentEmployeeName.ifBlank { "همکار" }
+        val actionLabel = if (markFaulty) "عودت (خراب / اسقاط)" else "عودت به انبار"
+        val defaultNote = if (markFaulty) "عودت به عنوان خراب / اسقاط" else "عودت به انبار فناوری اطلاعات"
         val logId = db.consumableIssueDao().insertIssue(
             ConsumableIssueEntity(
                 branchId = freshItem.branchId,
@@ -608,22 +665,22 @@ class AssetRepository(private val db: AppDatabase) {
                 unit = freshItem.unit,
                 quantity = 1,
                 employeeId = null,
-                employeeName = "انبار IT",
+                employeeName = "انبار فناوری اطلاعات",
                 locationName = "انبار فناوری اطلاعات",
                 assetId = null,
                 assetCode = freshItem.currentAssetCode,
                 assetTitle = freshItem.currentAssetTitle,
                 issuedAt = System.currentTimeMillis(),
-                notes = notes.trim().ifBlank { "عودت به انبار فناوری اطلاعات" },
+                notes = notes.trim().ifBlank { defaultNote },
                 serialNumber = freshItem.serialNumber,
-                actionType = "عودت به انبار",
+                actionType = actionLabel,
                 fromEmployeeName = previousHolder
             )
         )
         db.consumableDao().updateConsumable(
             freshItem.copy(
-                status = "موجود در انبار",
-                quantity = 1,
+                status = if (markFaulty) "خراب / اسقاط" else "موجود در انبار",
+                quantity = if (markFaulty) 0 else 1,
                 currentEmployeeId = null,
                 currentEmployeeName = "",
                 currentLocationName = "",
@@ -668,45 +725,100 @@ class AssetRepository(private val db: AppDatabase) {
     // ==================== CONFIG OPTIONS ====================
     val allOptions: Flow<List<ConfigOptionEntity>> = db.configOptionDao().getAllOptions()
 
+    private fun normalizeOptionGroup(category: String, rawGroup: String): String {
+        val trimmed = rawGroup.trim()
+        val globalCategories = setOf(
+            BranchPresets.OPT_JOB_ROLE,
+            BranchPresets.OPT_RACK,
+            BranchPresets.OPT_REPAIR_TYPE,
+            BranchPresets.OPT_REPAIR_VENDOR,
+            BranchPresets.OPT_TRANSFER_REASON,
+            BranchPresets.OPT_CONSUMABLE_CAT,
+            BranchPresets.OPT_CONSUMABLE_UNIT
+        )
+        if (category in globalCategories && (trimmed.isBlank() || trimmed.equals("GENERAL", ignoreCase = true) || trimmed == "عمومی")) {
+            return "ALL"
+        }
+        if ((category == BranchPresets.OPT_MODEL || category == BranchPresets.OPT_BRAND) && trimmed.contains("|")) {
+            return trimmed.split("|").joinToString(" | ") { it.trim() }
+        }
+        return trimmed.ifBlank { "ALL" }
+    }
+
     suspend fun insertOption(option: ConfigOptionEntity): Long {
         val cleanVal = option.optionValue.trim()
         if (cleanVal.isBlank()) return 0L
+        if (option.category == BranchPresets.OPT_BRAND && cleanVal.equals("Other", ignoreCase = true)) {
+            return 0L
+        }
+        val normalizedGroup = normalizeOptionGroup(option.category, option.itemGroup)
         val existing = db.configOptionDao().getAllOptionsOnce()
         val duplicate = existing.any {
             it.category == option.category &&
-                it.itemGroup.equals(option.itemGroup, ignoreCase = true) &&
+                normalizeOptionGroup(it.category, it.itemGroup).equals(normalizedGroup, ignoreCase = true) &&
                 it.optionValue.equals(cleanVal, ignoreCase = true)
         }
         if (duplicate) return 0L
-        return db.configOptionDao().insertOption(option.copy(optionValue = cleanVal))
+        return db.configOptionDao().insertOption(
+            option.copy(itemGroup = normalizedGroup, optionValue = cleanVal)
+        )
     }
 
-    suspend fun updateOption(option: ConfigOptionEntity) {
+    suspend fun updateOption(option: ConfigOptionEntity, previousValue: String? = null) {
         val cleanVal = option.optionValue.trim()
-        if (cleanVal.isNotBlank()) {
-            db.configOptionDao().updateOption(option.copy(optionValue = cleanVal))
+        if (cleanVal.isBlank()) return
+        val normalizedGroup = normalizeOptionGroup(option.category, option.itemGroup)
+        db.configOptionDao().updateOption(option.copy(itemGroup = normalizedGroup, optionValue = cleanVal))
+        val oldVal = previousValue?.trim().orEmpty()
+        if (option.category == BranchPresets.OPT_JOB_ROLE && oldVal.isNotBlank() && oldVal != cleanVal) {
+            db.employeeDao().updateRoleTitleForAll(oldVal, cleanVal)
         }
     }
 
     suspend fun deleteOption(option: ConfigOptionEntity) =
         db.configOptionDao().deleteOption(option)
 
-    suspend fun ensureBrandAndModelSaved(assetCategory: String, brand: String, model: String) {
+    suspend fun ensureBrandAndModelSaved(
+        assetCategory: String,
+        brand: String,
+        model: String,
+        subType: String = ""
+    ) {
         val cleanBrand = brand.trim()
         val cleanModel = model.trim()
+        val cleanSubType = subType.trim()
         if (cleanBrand.isNotBlank() && !cleanBrand.equals("نامشخص", ignoreCase = true) && !cleanBrand.equals("Other", ignoreCase = true)) {
+            val brandGroup = when {
+                assetCategory == "تجهیزات شبکه" && cleanSubType.isNotBlank() -> "$assetCategory | $cleanSubType"
+                assetCategory == "کامپیوتر" && cleanSubType in listOf("تین‌کلاینت", "آل‌این‌وان") -> "$assetCategory | $cleanSubType"
+                else -> assetCategory
+            }
             insertOption(
                 ConfigOptionEntity(
                     category = BranchPresets.OPT_BRAND,
-                    itemGroup = assetCategory,
+                    itemGroup = brandGroup,
                     optionValue = cleanBrand
                 )
             )
+            if (brandGroup != assetCategory) {
+                insertOption(
+                    ConfigOptionEntity(
+                        category = BranchPresets.OPT_BRAND,
+                        itemGroup = assetCategory,
+                        optionValue = cleanBrand
+                    )
+                )
+            }
             if (cleanModel.isNotBlank()) {
+                val modelGroup = if (assetCategory == "تجهیزات شبکه" && cleanSubType.isNotBlank()) {
+                    "$cleanSubType | $cleanBrand"
+                } else {
+                    "$assetCategory | $cleanBrand"
+                }
                 insertOption(
                     ConfigOptionEntity(
                         category = BranchPresets.OPT_MODEL,
-                        itemGroup = "$assetCategory|$cleanBrand",
+                        itemGroup = modelGroup,
                         optionValue = cleanModel
                     )
                 )
@@ -893,7 +1005,9 @@ class AssetRepository(private val db: AppDatabase) {
                 assetsAdded++
             } else {
                 if (incAsset.id > 0L) assetIdMap[incAsset.id] = match.id
-                val incomingIsNewer = incAsset.assignedDate > match.assignedDate
+                val incomingRecency = maxOf(incAsset.assignedDate, incAsset.lastMaintenanceDate ?: 0L)
+                val localRecency = maxOf(match.assignedDate, match.lastMaintenanceDate ?: 0L)
+                val incomingIsNewer = incomingRecency > localRecency
                 val shouldTakeIncoming = preferIncomingOnConflict || incomingIsNewer
                 if (shouldTakeIncoming) {
                     val updated = incAsset.copy(
@@ -910,7 +1024,14 @@ class AssetRepository(private val db: AppDatabase) {
             }
         }
 
-        // 4. Network Nodes (keyed by nodeCode)
+        // 4. Network Nodes (keyed by nodeCode; status rank: active > faulty > reserved > idle)
+        fun nodeStatusRank(status: String): Int = when (status.trim().lowercase(Locale.US)) {
+            "active" -> 4
+            "faulty" -> 3
+            "reserved" -> 2
+            else -> 1
+        }
+
         var nodesAdded = 0
         var nodesUpdated = 0
         val existingNodes = db.networkNodeDao().getAllNodesByBranchOnce(targetBranchId)
@@ -920,7 +1041,10 @@ class AssetRepository(private val db: AppDatabase) {
         incoming.nodes.forEach { incNode ->
             val key = incNode.nodeCode.trim().uppercase(Locale.US)
             if (key.isBlank()) return@forEach
-            val mappedAssetId = incNode.connectedAssetId?.let { assetIdMap[it] }
+            val mappedAssetId = incoming.nodeAssetCodes[key]
+                ?.let { code -> currentAssets[code.trim().uppercase(Locale.US)]?.id }
+                ?: incNode.connectedAssetId?.let { assetIdMap[it] }
+                ?: currentAssets.values.firstOrNull { it.networkNode.equals(key, ignoreCase = true) }?.id
             val match = existingNodes[key]
             if (match == null) {
                 newNodesToInsert.add(
@@ -932,9 +1056,11 @@ class AssetRepository(private val db: AppDatabase) {
                 )
                 nodesAdded++
             } else {
+                val incRank = nodeStatusRank(incNode.status)
+                val localRank = nodeStatusRank(match.status)
                 val incomingHasData = incNode.status != "idle" || incNode.ipAddress.isNotBlank() || incNode.secondaryIpAddress.isNotBlank() || incNode.connectedDeviceTitle.isNotBlank()
                 val localIsIdle = match.status == "idle" && match.ipAddress.isBlank() && match.secondaryIpAddress.isBlank() && match.connectedDeviceTitle.isBlank()
-                if (preferIncomingOnConflict || (incomingHasData && localIsIdle)) {
+                if (preferIncomingOnConflict || incRank > localRank || (incomingHasData && localIsIdle)) {
                     val updated = incNode.copy(
                         id = match.id,
                         branchId = targetBranchId,
@@ -1036,6 +1162,7 @@ class AssetRepository(private val db: AppDatabase) {
 
         // 8. Consumables (keyed by serialNumber first if present, else name + compatibleModel)
         var consumablesAdded = 0
+        var consumablesUpdated = 0
         val existingConsList = db.consumableDao().getConsumablesByBranchOnce(targetBranchId)
         val existingConsByKey = existingConsList.associateBy { c ->
             if (c.serialNumber.isNotBlank()) "SN:${c.serialNumber.trim().uppercase(Locale.US)}"
@@ -1061,25 +1188,28 @@ class AssetRepository(private val db: AppDatabase) {
             } else {
                 if (c.id > 0L) consumableIdMap[c.id] = match.id
                 if (preferIncomingOnConflict || c.updatedAt > match.updatedAt) {
-                    db.consumableDao().updateConsumable(
-                        c.copy(
-                            id = match.id,
-                            branchId = targetBranchId,
-                            currentEmployeeId = mappedHolderId ?: match.currentEmployeeId
-                        )
+                    val updated = c.copy(
+                        id = match.id,
+                        branchId = targetBranchId,
+                        currentEmployeeId = mappedHolderId ?: match.currentEmployeeId
                     )
+                    if (updated != match) {
+                        db.consumableDao().updateConsumable(updated)
+                        existingConsByKey[key] = updated
+                        consumablesUpdated++
+                    }
                 }
             }
         }
 
-        // 9. Consumable Issuance Logs (deduplicated by serialNumber + consumableName + employeeName + issuedAt + quantity)
+        // 9. Consumable Issuance Logs (deduplicated by serialNumber + consumableName + employeeName + issuedAt + quantity + actionType)
         var consumableIssuesAdded = 0
         val existingIssues = db.consumableIssueDao().getIssuesByBranchOnce(targetBranchId)
-            .map { "${it.serialNumber.trim().uppercase(Locale.US)}|${it.consumableName.trim().lowercase(Locale.US)}|${it.employeeName.trim().lowercase(Locale.US)}|${it.issuedAt}|${it.quantity}" }
+            .map { "${it.serialNumber.trim().uppercase(Locale.US)}|${it.consumableName.trim().lowercase(Locale.US)}|${it.employeeName.trim().lowercase(Locale.US)}|${it.issuedAt}|${it.quantity}|${it.actionType.trim().lowercase(Locale.US)}" }
             .toMutableSet()
         val issuesToInsert = mutableListOf<ConsumableIssueEntity>()
         incoming.consumableIssues.forEach { issue ->
-            val sig = "${issue.serialNumber.trim().uppercase(Locale.US)}|${issue.consumableName.trim().lowercase(Locale.US)}|${issue.employeeName.trim().lowercase(Locale.US)}|${issue.issuedAt}|${issue.quantity}"
+            val sig = "${issue.serialNumber.trim().uppercase(Locale.US)}|${issue.consumableName.trim().lowercase(Locale.US)}|${issue.employeeName.trim().lowercase(Locale.US)}|${issue.issuedAt}|${issue.quantity}|${issue.actionType.trim().lowercase(Locale.US)}"
             if (sig !in existingIssues) {
                 val mappedConsId = consumableIdMap[issue.consumableId]
                     ?: existingConsByKey.values.firstOrNull {
@@ -1121,6 +1251,7 @@ class AssetRepository(private val db: AppDatabase) {
             ticketsAdded = ticketsAdded,
             ticketsUpdated = ticketsUpdated,
             consumablesAdded = consumablesAdded,
+            consumablesUpdated = consumablesUpdated,
             consumableIssuesAdded = consumableIssuesAdded
         )
     }
@@ -1140,16 +1271,22 @@ class AssetRepository(private val db: AppDatabase) {
         }
 
         val assetIdMap = mutableMapOf<Long, Long>()
+        val assetIdByCode = mutableMapOf<String, Long>()
         payload.assets.forEach { asset ->
             val mappedEmpId = asset.currentEmployeeId?.let { empIdMap[it] }
             val newId = db.assetDao().insertAsset(
                 asset.copy(id = 0L, branchId = newBranchId, currentEmployeeId = mappedEmpId)
             )
             assetIdMap[asset.id] = newId
+            if (asset.assetCode.isNotBlank()) {
+                assetIdByCode[asset.assetCode.trim().uppercase(Locale.US)] = newId
+            }
         }
 
         payload.transfers.forEach { log ->
-            val mappedAssetId = assetIdMap[log.assetId] ?: 0L
+            val mappedAssetId = assetIdMap[log.assetId]
+                ?: assetIdByCode[log.assetCode.trim().uppercase(Locale.US)]
+                ?: 0L
             db.transferDao().insertTransferLog(
                 log.copy(
                     id = 0L,
@@ -1167,7 +1304,9 @@ class AssetRepository(private val db: AppDatabase) {
                 t.copy(
                     id = 0L,
                     branchId = newBranchId,
-                    assetId = assetIdMap[t.assetId] ?: 0L
+                    assetId = assetIdMap[t.assetId]
+                        ?: assetIdByCode[t.assetCode.trim().uppercase(Locale.US)]
+                        ?: 0L
                 )
             )
             if (t.id > 0L) ticketIdMap[t.id] = newTicketId
@@ -1178,7 +1317,9 @@ class AssetRepository(private val db: AppDatabase) {
                 log.copy(
                     id = 0L,
                     branchId = newBranchId,
-                    assetId = assetIdMap[log.assetId] ?: 0L,
+                    assetId = assetIdMap[log.assetId]
+                        ?: assetIdByCode[log.assetCode.trim().uppercase(Locale.US)]
+                        ?: 0L,
                     ticketId = log.ticketId?.let { ticketIdMap[it] }
                 )
             }
@@ -1186,17 +1327,27 @@ class AssetRepository(private val db: AppDatabase) {
         }
 
         val nodesToInsert = payload.nodes.map { n ->
+            val key = n.nodeCode.trim().uppercase(Locale.US)
+            val resolvedAssetId = payload.nodeAssetCodes[key]
+                ?.let { code -> assetIdByCode[code.trim().uppercase(Locale.US)] }
+                ?: n.connectedAssetId?.let { assetIdMap[it] }
             n.copy(
                 id = 0L,
                 branchId = newBranchId,
-                connectedAssetId = n.connectedAssetId?.let { assetIdMap[it] }
+                connectedAssetId = resolvedAssetId
             )
         }
         if (nodesToInsert.isNotEmpty()) db.networkNodeDao().insertNodes(nodesToInsert)
 
         val consumableIdMap = mutableMapOf<Long, Long>()
         payload.consumables.forEach { c ->
-            val newConsId = db.consumableDao().insertConsumable(c.copy(id = 0L, branchId = newBranchId))
+            val newConsId = db.consumableDao().insertConsumable(
+                c.copy(
+                    id = 0L,
+                    branchId = newBranchId,
+                    currentEmployeeId = c.currentEmployeeId?.let { empIdMap[it] }
+                )
+            )
             if (c.id > 0L) consumableIdMap[c.id] = newConsId
         }
 
@@ -1208,6 +1359,7 @@ class AssetRepository(private val db: AppDatabase) {
                     consumableId = consumableIdMap[issue.consumableId] ?: 0L,
                     employeeId = issue.employeeId?.let { empIdMap[it] },
                     assetId = issue.assetId?.let { assetIdMap[it] }
+                        ?: assetIdByCode[issue.assetCode.trim().uppercase(Locale.US)]
                 )
             }
             db.consumableIssueDao().insertIssues(mappedIssues)
@@ -1244,7 +1396,8 @@ data class BranchBackupPayload(
     val maintenanceLogs: List<MaintenanceLogs> = emptyList(),
     val nodes: List<NetworkNodes>,
     val consumables: List<ConsumableEntity>,
-    val consumableIssues: List<ConsumableIssueEntity> = emptyList()
+    val consumableIssues: List<ConsumableIssueEntity> = emptyList(),
+    val nodeAssetCodes: Map<String, String> = emptyMap()
 )
 
 data class BranchMergeStats(
@@ -1260,5 +1413,6 @@ data class BranchMergeStats(
     val ticketsAdded: Int = 0,
     val ticketsUpdated: Int = 0,
     val consumablesAdded: Int = 0,
+    val consumablesUpdated: Int = 0,
     val consumableIssuesAdded: Int = 0
 )

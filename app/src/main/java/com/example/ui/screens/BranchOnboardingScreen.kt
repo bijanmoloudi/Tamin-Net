@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
 import com.example.R
 import com.example.ui.components.RequiredFieldLabel
 import com.example.ui.theme.*
@@ -111,13 +112,31 @@ fun BranchOnboardingScreen(
                                     .size(54.dp)
                                     .clip(RoundedCornerShape(14.dp))
                             )
-                            Column {
-                                Text(
-                                    text = "سامانه جامع تأمین نت",
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "سامانه جامع تأمین نت",
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = Color.White.copy(alpha = 0.20f),
+                                        modifier = Modifier.testTag("onboarding_version_badge")
+                                    ) {
+                                        Text(
+                                            text = "نسخه ${DateUtils.toPersianDigits(BuildConfig.VERSION_NAME)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
                                 Text(
                                     text = "سازمان تأمین اجتماعی | مدیریت IT شعب",
                                     style = MaterialTheme.typography.bodySmall,
@@ -177,7 +196,7 @@ fun BranchOnboardingScreen(
                                 onValueChange = { branchCode = DateUtils.toEnglishDigits(it).filter { c -> c.isDigit() }.take(4) },
                                 label = {
                                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                        Text("کد شعبه", maxLines = 1)
+                                        RequiredFieldLabel("کد شعبه")
                                     }
                                 },
                                 placeholder = { Text("6810", fontFamily = JetBrainsMonoFontFamily) },
@@ -358,8 +377,12 @@ fun BranchOnboardingScreen(
                                 viewModel.showToast("لطفاً نام شعبه را وارد نمایید.")
                                 return@Button
                             }
+                            if (branchCode.length != 4) {
+                                viewModel.showToast("لطفاً کد ۴ رقمی معتبر شعبه را وارد نمایید (مثلاً 6810).")
+                                return@Button
+                            }
                             viewModel.createBranch(
-                                branchCode = branchCode.ifBlank { "1001" },
+                                branchCode = branchCode,
                                 branchName = branchName,
                                 province = province,
                                 city = city.ifBlank { province },

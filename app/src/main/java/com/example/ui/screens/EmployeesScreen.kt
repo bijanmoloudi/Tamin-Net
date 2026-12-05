@@ -122,7 +122,7 @@ fun EmployeesScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "ثبت دستی یا ورود گروهی از فایل اکسل",
+                                text = "ثبت دستی یا ورود/بروزرسانی گروهی از اکسل (.xlsx / CSV)",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -138,10 +138,11 @@ fun EmployeesScreen(
                             onClick = {
                                 importExcelLauncher.launch(
                                     arrayOf(
+                                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                        "application/vnd.ms-excel",
                                         "text/csv",
                                         "text/comma-separated-values",
                                         "text/plain",
-                                        "application/vnd.ms-excel",
                                         "application/xml",
                                         "text/xml",
                                         "*/*"
