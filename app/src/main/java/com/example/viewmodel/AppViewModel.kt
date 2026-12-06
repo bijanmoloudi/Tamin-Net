@@ -28,7 +28,7 @@ import org.json.JSONObject
 
 sealed class ScreenTab(val route: String, val title: String) {
     data object Dashboard : ScreenTab("dashboard", "داشبورد")
-    data object AssetCatalog : ScreenTab("asset_catalog", "اموال")
+    data object AssetCatalog : ScreenTab("asset_catalog", "تجهیزات")
     data object NetworkAndNodes : ScreenTab("network_and_nodes", "شبکه و نود")
     data object Maintenance : ScreenTab("maintenance", "تعمیرات")
     data object MoreMenu : ScreenTab("more_menu", "بیشتر")
@@ -234,6 +234,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun navigateToAssetsWithStatus(statusFilter: String) {
         _selectedCategoryFilter.value = "همه"
         _selectedLocationFilter.value = "همه"
+        _selectedTagFilter.value = "همه"
         _selectedStatusFilter.value = statusFilter
         _currentTab.value = ScreenTab.AssetCatalog
     }
@@ -278,6 +279,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedLocationFilter = MutableStateFlow("همه")
     val selectedLocationFilter: StateFlow<String> = _selectedLocationFilter.asStateFlow()
 
+    private val _selectedTagFilter = MutableStateFlow("همه")
+    val selectedTagFilter: StateFlow<String> = _selectedTagFilter.asStateFlow()
+
     private val _sortOption = MutableStateFlow(AssetSortOption.NEWEST)
     val sortOption: StateFlow<AssetSortOption> = _sortOption.asStateFlow()
 
@@ -286,8 +290,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _searchQuery,
         _selectedCategoryFilter,
         _selectedStatusFilter,
-        combine(_selectedLocationFilter, _sortOption) { loc, sort -> loc to sort }
-    ) { assets, query, cat, status, (locFilter, sort) ->
+        combine(_selectedLocationFilter, _selectedTagFilter, _sortOption) { loc, tag, sort -> Triple(loc, tag, sort) }
+    ) { assets, query, cat, status, (locFilter, tagFilter, sort) ->
         val filtered = assets.filter { asset ->
             val q = query.trim()
             val matchesQuery = if (q.isEmpty()) true else {
@@ -303,7 +307,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     asset.secondaryIpAddress.contains(q, ignoreCase = true) ||
                     asset.voipExtension.contains(q, ignoreCase = true) ||
                     asset.motherboard.contains(q, ignoreCase = true) ||
-                    asset.caseName.contains(q, ignoreCase = true)
+                    asset.caseName.contains(q, ignoreCase = true) ||
+                    (!asset.hasAssetTag && ("فاقد برچسب".contains(q) || "بدون برچسب".contains(q)))
             }
 
             val matchesCategory = if (cat == "همه") true else asset.category == cat
@@ -319,7 +324,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
             val matchesLocation = if (locFilter == "همه") true else asset.currentLocationName == locFilter
 
-            matchesQuery && matchesCategory && matchesStatus && matchesLocation
+            val matchesTag = when (tagFilter) {
+                "دارای برچسب" -> asset.hasAssetTag
+                "فاقد برچسب" -> !asset.hasAssetTag
+                else -> true
+            }
+
+            matchesQuery && matchesCategory && matchesStatus && matchesLocation && matchesTag
         }
 
         when (sort) {
@@ -335,6 +346,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setCategoryFilter(category: String) { _selectedCategoryFilter.value = category }
     fun setStatusFilter(status: String) { _selectedStatusFilter.value = status }
     fun setLocationFilter(location: String) { _selectedLocationFilter.value = location }
+    fun setTagFilter(tagFilter: String) { _selectedTagFilter.value = tagFilter }
     fun setSortOption(option: AssetSortOption) {
         _sortOption.value = option
         showToast("مرتب‌سازی بر اساس «${option.label}» اعمال شد.")
@@ -768,7 +780,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val branchId = activeBranch.value?.id ?: return
         viewModelScope.launch {
             val isNew = asset.id == 0L
-            repository.saveAsset(asset.copy(branchId = branchId))
+            val savedId = repository.saveAsset(asset.copy(branchId = branchId))
+            val savedAsset = repository.getAssetById(savedId)
             // Auto-learn newly typed or camera-scanned brand & model into quick-select presets (#13)
             val isPcCase = asset.category == "کامپیوتر" && asset.computerType == "کیس"
             if (!isPcCase) {
@@ -782,7 +795,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             showAddEditAssetDialog.value = null
-            showToast(if (isNew) "دارایی ${asset.assetCode} با موفقیت ثبت شد." else "تغییرات دارایی ${asset.assetCode} ذخیره شد.")
+            val displayCode = savedAsset?.assetCode ?: asset.assetCode
+            val isUnlabeled = savedAsset?.hasAssetTag == false || !asset.hasAssetTag
+            val toast = when {
+                isNew && isUnlabeled -> "تجهیز فاقد برچسب با شناسه $displayCode ثبت شد."
+                isNew -> "تجهیز $displayCode با موفقیت ثبت شد."
+                isUnlabeled -> "تغییرات تجهیز فاقد برچسب ($displayCode) ذخیره شد."
+                else -> "تغییرات تجهیز $displayCode ذخیره شد."
+            }
+            showToast(toast)
         }
     }
 

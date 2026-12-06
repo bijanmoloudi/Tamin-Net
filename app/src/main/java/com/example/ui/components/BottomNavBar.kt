@@ -35,7 +35,7 @@ data class NavItem(
 
 private val primaryNavItems = listOf(
     NavItem(ScreenTab.Dashboard, Icons.Default.Dashboard, "داشبورد"),
-    NavItem(ScreenTab.AssetCatalog, Icons.Default.Inventory2, "اموال"),
+    NavItem(ScreenTab.AssetCatalog, Icons.Default.Inventory2, "تجهیزات"),
     NavItem(ScreenTab.NetworkAndNodes, Icons.Default.Lan, "شبکه"),
     NavItem(ScreenTab.Maintenance, Icons.Default.BuildCircle, "تعمیرات"),
     NavItem(ScreenTab.MoreMenu, Icons.Default.GridView, "بیشتر")

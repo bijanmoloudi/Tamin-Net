@@ -52,9 +52,9 @@ object ExcelExportHelper {
         val hasDualIp = !branch?.secondarySubnetPrefix.isNullOrBlank() || assets.any { it.secondaryIpAddress.isNotBlank() }
 
         val colWidths = if (hasDualIp) {
-            listOf(6.0, 14.0, 13.0, 13.0, 15.0, 15.0, 26.0, 17.0, 10.0, 14.5, 14.5, 10.0, 17.0, 17.0, 13.0, 13.0, 20.0)
+            listOf(6.0, 14.0, 13.0, 13.0, 12.5, 15.0, 15.0, 25.0, 16.5, 10.0, 14.5, 14.5, 10.0, 17.0, 17.0, 13.0, 13.0, 20.0)
         } else {
-            listOf(7.0, 15.0, 14.0, 14.0, 16.0, 16.0, 28.0, 18.0, 11.0, 15.0, 11.0, 18.0, 18.0, 14.0, 13.5, 22.0)
+            listOf(6.5, 15.0, 13.5, 13.5, 13.5, 16.0, 16.0, 27.0, 17.5, 11.0, 15.0, 11.0, 18.0, 18.0, 14.0, 13.5, 22.0)
         }
 
         val builder = XlsxWorkbookBuilder(
@@ -66,8 +66,10 @@ object ExcelExportHelper {
         )
 
         builder.addMergedBannerRow("$orgTitle | $reportTitle", XlsxWorkbookBuilder.STYLE_TITLE_BANNER, 34.0)
+        val unlabeledTotal = assets.count { !it.hasAssetTag }
+        val unlabeledSuffix = if (unlabeledTotal > 0) "  |  فاقد برچسب: ${DateUtils.formatNumber(unlabeledTotal)}" else ""
         builder.addMergedBannerRow(
-            "شعبه: $branchTitle  |  کد شعبه: $branchCode  |  مسئول فناوری اطلاعات: $itOfficer  |  تاریخ گزارش: $todayShamsi  |  تعداد کل: ${DateUtils.formatNumber(assets.size)} قلم",
+            "شعبه: $branchTitle  |  کد شعبه: $branchCode  |  مسئول فناوری اطلاعات: $itOfficer  |  تاریخ گزارش: $todayShamsi  |  تعداد کل: ${DateUtils.formatNumber(assets.size)} قلم$unlabeledSuffix",
             XlsxWorkbookBuilder.STYLE_SUB_BANNER,
             25.0
         )
@@ -75,13 +77,13 @@ object ExcelExportHelper {
 
         val headers = if (hasDualIp) {
             listOf(
-                "ردیف", "کد اموال", "دسته‌بندی", "زیرنوع", "برند / نام کیس", "مدل / مادربورد",
+                "ردیف", "کد اموال / شناسه", "وضعیت برچسب", "دسته‌بندی", "زیرنوع", "برند / نام کیس", "مدل / مادربورد",
                 "مشخصات فنی", "شماره سریال", "نود شبکه", "آدرس IP اول", "آدرس IP دوم", "داخلی VoIP",
                 "تحویل‌گیرنده", "محل استقرار", "وضعیت", "تاریخ تحویل", "توضیحات"
             )
         } else {
             listOf(
-                "ردیف", "کد اموال", "دسته‌بندی", "زیرنوع", "برند / نام کیس", "مدل / مادربورد",
+                "ردیف", "کد اموال / شناسه", "وضعیت برچسب", "دسته‌بندی", "زیرنوع", "برند / نام کیس", "مدل / مادربورد",
                 "مشخصات فنی", "شماره سریال", "نود شبکه", "آدرس IP", "داخلی VoIP",
                 "تحویل‌گیرنده", "محل استقرار", "وضعیت", "تاریخ تحویل", "توضیحات"
             )
@@ -91,8 +93,9 @@ object ExcelExportHelper {
         if (assets.isEmpty()) {
             builder.addMergedBannerRow("هیچ تجهیزی برای نمایش در این گزارش ثبت نشده است.", XlsxWorkbookBuilder.STYLE_DATA_EVEN, 28.0)
         } else {
-            val codeCols = if (hasDualIp) listOf(1, 7, 8, 9, 10, 11) else listOf(1, 7, 8, 9, 10)
-            val statusCol = if (hasDualIp) 14 else 13
+            val codeCols = if (hasDualIp) listOf(1, 8, 9, 10, 11, 12) else listOf(1, 8, 9, 10, 11)
+            val tagCol = 2
+            val statusCol = if (hasDualIp) 15 else 14
             assets.forEachIndexed { idx, asset ->
                 val isOdd = idx % 2 == 1
                 val isPcCase = asset.category == "کامپیوتر" && asset.computerType == "کیس"
@@ -100,10 +103,16 @@ object ExcelExportHelper {
                 val displayModel = if (isPcCase) asset.motherboard else asset.model
                 val specs = formatAssetSpecsForExport(asset).ifBlank { "---" }
                 val assignedDateText = if (asset.assignedDate > 0L) DateUtils.formatShamsiDate(asset.assignedDate) else "---"
+                val secondaryIpDisplay = if (BranchPresets.supportsDualIp(asset.category, asset.computerType)) {
+                    asset.secondaryIpAddress.ifBlank { "---" }
+                } else {
+                    "---"
+                }
 
                 val values = buildList {
                     add(DateUtils.formatNumber(idx + 1))
                     add(asset.assetCode)
+                    add(if (asset.hasAssetTag) "دارای برچسب" else "فاقد برچسب")
                     add(asset.category)
                     add(asset.computerType.ifBlank { "---" })
                     add(displayBrand.ifBlank { "---" })
@@ -112,7 +121,7 @@ object ExcelExportHelper {
                     add(asset.serialNumber.ifBlank { "---" })
                     add(asset.networkNode.ifBlank { "---" })
                     add(asset.ipAddress.ifBlank { "---" })
-                    if (hasDualIp) add(asset.secondaryIpAddress.ifBlank { "---" })
+                    if (hasDualIp) add(secondaryIpDisplay)
                     add(asset.voipExtension.ifBlank { "---" })
                     add(asset.currentEmployeeName.ifBlank { "انبار / بدون تخصیص" })
                     add(asset.currentLocationName.ifBlank { "---" })
@@ -124,6 +133,7 @@ object ExcelExportHelper {
                     values = values,
                     styleForCol = { col ->
                         when {
+                            col == tagCol && !asset.hasAssetTag -> XlsxWorkbookBuilder.STYLE_ALERT
                             col in codeCols -> if (isOdd) XlsxWorkbookBuilder.STYLE_CODE_ODD else XlsxWorkbookBuilder.STYLE_CODE_EVEN
                             col == statusCol && (asset.status.contains("تعمیر") || asset.status.contains("اسقاط")) -> XlsxWorkbookBuilder.STYLE_ALERT
                             col == statusCol && asset.status.contains("فعال") -> XlsxWorkbookBuilder.STYLE_SUCCESS
@@ -140,8 +150,18 @@ object ExcelExportHelper {
             builder.addRow(
                 heightPt = 58.0,
                 cells = listOf(
-                    XlsxWorkbookBuilder.CellSpec(0, "تهیه و تنظیم (فناوری اطلاعات)\n$itOfficer\nتاریخ: $todayShamsi", XlsxWorkbookBuilder.STYLE_SIGNATURE, mergeAcross = 7),
-                    XlsxWorkbookBuilder.CellSpec(8, "تأیید و امضای ریاست / معاونت شعبه\n$branchTitle\nمهر و امضاء", XlsxWorkbookBuilder.STYLE_SIGNATURE, mergeAcross = if (hasDualIp) 8 else 7)
+                    XlsxWorkbookBuilder.CellSpec(
+                        0,
+                        "تهیه و تنظیم (فناوری اطلاعات)\n$itOfficer\nتاریخ: $todayShamsi",
+                        XlsxWorkbookBuilder.STYLE_SIGNATURE,
+                        mergeAcross = if (hasDualIp) 8 else 7
+                    ),
+                    XlsxWorkbookBuilder.CellSpec(
+                        if (hasDualIp) 9 else 8,
+                        "تأیید و امضای ریاست / معاونت شعبه\n$branchTitle\nمهر و امضاء",
+                        XlsxWorkbookBuilder.STYLE_SIGNATURE,
+                        mergeAcross = 8
+                    )
                 )
             )
         }
@@ -742,16 +762,21 @@ object ExcelExportHelper {
                     val specs = formatAssetSpecsForExport(asset).ifBlank { "---" }
                     val categoryLabel = if (asset.computerType.isNotBlank()) "${asset.category} | ${asset.computerType}" else asset.category
 
+                    val effectiveSecondaryIp = if (BranchPresets.supportsDualIp(asset.category, asset.computerType)) {
+                        asset.secondaryIpAddress
+                    } else {
+                        ""
+                    }
                     builder.addSimpleRow(
                         values = listOf(
                             DateUtils.formatNumber(idx + 1),
-                            asset.assetCode,
+                            if (asset.hasAssetTag) asset.assetCode else "${asset.assetCode} (فاقد برچسب)",
                             categoryLabel,
                             titleStr,
                             specs,
                             asset.serialNumber.ifBlank { "---" },
                             asset.networkNode.ifBlank { "---" },
-                            listOf(asset.ipAddress, asset.secondaryIpAddress)
+                            listOf(asset.ipAddress, effectiveSecondaryIp)
                                 .filter { it.isNotBlank() }
                                 .joinToString(" / ")
                                 .ifBlank { "---" },

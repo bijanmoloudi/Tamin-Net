@@ -45,6 +45,7 @@ fun AssetCatalogScreen(
     val selectedCategory by viewModel.selectedCategoryFilter.collectAsState()
     val selectedStatus by viewModel.selectedStatusFilter.collectAsState()
     val selectedLocation by viewModel.selectedLocationFilter.collectAsState()
+    val selectedTag by viewModel.selectedTagFilter.collectAsState()
     val sortOption by viewModel.sortOption.collectAsState()
 
     var showSortMenu by remember { mutableStateOf(false) }
@@ -60,6 +61,9 @@ fun AssetCatalogScreen(
             "اسقاط" to allAssets.count { it.status.contains("اسقاط") }
         )
     }
+
+    val labeledCount = remember(allAssets) { allAssets.count { it.hasAssetTag } }
+    val unlabeledCount = remember(allAssets) { allAssets.count { !it.hasAssetTag } }
 
     val categories = remember { listOf("همه") + BranchPresets.assetCategories }
 
@@ -255,8 +259,50 @@ fun AssetCatalogScreen(
                         }
                     }
 
+                    // Asset Tag Filter Chips (دارای برچسب / فاقد برچسب)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilterChip(
+                            selected = selectedTag == "دارای برچسب",
+                            onClick = {
+                                viewModel.setTagFilter(if (selectedTag == "دارای برچسب") "همه" else "دارای برچسب")
+                            },
+                            label = {
+                                Text(
+                                    "دارای برچسب (${DateUtils.formatNumber(labeledCount)})",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = BrandNavyPrimary,
+                                selectedLabelColor = Color.White
+                            ),
+                            modifier = Modifier.testTag("filter_tag_labeled")
+                        )
+                        FilterChip(
+                            selected = selectedTag == "فاقد برچسب",
+                            onClick = {
+                                viewModel.setTagFilter(if (selectedTag == "فاقد برچسب") "همه" else "فاقد برچسب")
+                            },
+                            label = {
+                                Text(
+                                    "فاقد برچسب (${DateUtils.formatNumber(unlabeledCount)})",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = StatusWarning,
+                                selectedLabelColor = Color.White
+                            ),
+                            modifier = Modifier.testTag("filter_tag_unlabeled")
+                        )
+                    }
+
                     // Active filter summary strip
-                    if (selectedLocation != "همه" || sortOption != AssetSortOption.NEWEST) {
+                    if (selectedLocation != "همه" || selectedTag != "همه" || sortOption != AssetSortOption.NEWEST) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -265,19 +311,21 @@ fun AssetCatalogScreen(
                             Text(
                                 text = buildString {
                                     append("نمایش ${DateUtils.formatNumber(filteredAssets.size)} تجهیز")
+                                    if (selectedTag != "همه") append(" | $selectedTag")
                                     if (selectedLocation != "همه") append(" | واحد: $selectedLocation")
                                     append(" | مرتب‌سازی: ${sortOption.label}")
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = LightOnSurfaceVariant
                             )
-                            if (selectedLocation != "همه" || selectedCategory != "همه" || selectedStatus != "همه" || searchQuery.isNotEmpty()) {
+                            if (selectedLocation != "همه" || selectedCategory != "همه" || selectedStatus != "همه" || selectedTag != "همه" || searchQuery.isNotEmpty()) {
                                 TextButton(
                                     onClick = {
                                         viewModel.setSearchQuery("")
                                         viewModel.setCategoryFilter("همه")
                                         viewModel.setStatusFilter("همه")
                                         viewModel.setLocationFilter("همه")
+                                        viewModel.setTagFilter("همه")
                                     },
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                                 ) {
@@ -347,7 +395,8 @@ fun AssetCatalogScreen(
                             onDuplicate = {
                                 viewModel.showAddEditAssetDialog.value = asset.copy(
                                     id = 0L,
-                                    assetCode = viewModel.createEmptyAssetDraft(category = asset.category).assetCode,
+                                    assetCode = if (asset.hasAssetTag) viewModel.createEmptyAssetDraft(category = asset.category).assetCode else "",
+                                    hasAssetTag = asset.hasAssetTag,
                                     serialNumber = "",
                                     networkNode = "",
                                     ipAddress = "",
@@ -385,7 +434,8 @@ fun AssetCatalogScreen(
                             onDuplicate = {
                                 viewModel.showAddEditAssetDialog.value = asset.copy(
                                     id = 0L,
-                                    assetCode = viewModel.createEmptyAssetDraft(category = asset.category).assetCode,
+                                    assetCode = if (asset.hasAssetTag) viewModel.createEmptyAssetDraft(category = asset.category).assetCode else "",
+                                    hasAssetTag = asset.hasAssetTag,
                                     serialNumber = "",
                                     networkNode = "",
                                     ipAddress = "",
@@ -488,17 +538,33 @@ private fun AssetCatalogCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        if (!asset.hasAssetTag) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = StatusWarningContainer
+                            ) {
+                                Text(
+                                    text = "فاقد برچسب",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = StatusWarning,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
                         Text(
                             text = asset.assetCode,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             fontFamily = JetBrainsMonoFontFamily,
-                            color = MaterialTheme.colorScheme.primary
+                            color = if (asset.hasAssetTag) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
                             text = "| ${asset.category}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     val isPcCase = asset.category == "کامپیوتر" && asset.computerType == "کیس"

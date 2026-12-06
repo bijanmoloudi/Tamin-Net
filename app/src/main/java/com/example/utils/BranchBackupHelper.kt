@@ -17,7 +17,7 @@ object BranchBackupHelper {
 
     fun toBranchJsonObject(payload: BranchBackupPayload): JSONObject {
         val root = JSONObject()
-        root.put("schemaVersion", 8)
+        root.put("schemaVersion", 9)
         root.put("exportedAt", System.currentTimeMillis())
 
         val b = payload.branch
@@ -67,6 +67,7 @@ object BranchBackupHelper {
                 put(JSONObject().apply {
                     put("id", a.id)
                     put("assetCode", a.assetCode)
+                    put("hasAssetTag", a.hasAssetTag)
                     put("category", a.category)
                     put("computerType", a.computerType)
                     put("brand", a.brand)
@@ -300,13 +301,27 @@ object BranchBackupHelper {
         val assetArr = root.optJSONArray("assets") ?: JSONArray()
         for (i in 0 until assetArr.length()) {
             val o = assetArr.getJSONObject(i)
+            val parsedCode = o.optString("assetCode")
+            val parsedCategory = o.optString("category", "کامپیوتر")
+            val parsedSubType = o.optString("computerType", "")
+            val parsedHasTag = if (o.has("hasAssetTag") && !o.isNull("hasAssetTag")) {
+                o.optBoolean("hasAssetTag", true)
+            } else {
+                !parsedCode.trim().startsWith("NT-", ignoreCase = true)
+            }
+            val parsedSecondaryIp = if (BranchPresets.supportsDualIp(parsedCategory, parsedSubType)) {
+                o.optString("secondaryIpAddress", "")
+            } else {
+                ""
+            }
             assets.add(
                 AssetEntity(
                     id = o.optLong("id", 0L),
                     branchId = 0L,
-                    assetCode = o.optString("assetCode"),
-                    category = o.optString("category", "کامپیوتر"),
-                    computerType = o.optString("computerType", ""),
+                    assetCode = parsedCode,
+                    hasAssetTag = parsedHasTag,
+                    category = parsedCategory,
+                    computerType = parsedSubType,
                     brand = o.optString("brand", ""),
                     model = o.optString("model", ""),
                     screenSize = o.optString("screenSize", ""),
@@ -320,7 +335,7 @@ object BranchBackupHelper {
                     serialNumber = o.optString("serialNumber", ""),
                     networkNode = o.optString("networkNode", ""),
                     ipAddress = o.optString("ipAddress", ""),
-                    secondaryIpAddress = o.optString("secondaryIpAddress", ""),
+                    secondaryIpAddress = parsedSecondaryIp,
                     macAddress = o.optString("macAddress", ""),
                     voipExtension = o.optString("voipExtension", ""),
                     isNetworkEnabled = o.optBoolean("isNetworkEnabled", false),
@@ -523,8 +538,8 @@ object BranchBackupHelper {
     }
 
     /**
-     * Full cross-platform USB Sync Package (schema v8) shared between Android & Windows Desktop.
-     * Supports syncing all branches + serial-tracked consumables & timelines + all ConfigOptions in one package.
+     * Full cross-platform USB Sync Package (schema v9) shared between Android & Windows Desktop.
+     * Supports syncing all branches + unlabeled equipment (hasAssetTag) + serial-tracked consumables & timelines + all ConfigOptions in one package.
      */
     fun toSyncPackageJson(
         branches: List<BranchBackupPayload>,
@@ -534,7 +549,7 @@ object BranchBackupHelper {
     ): String {
         val root = JSONObject()
         root.put("packageType", "taminnet_sync")
-        root.put("schemaVersion", 8)
+        root.put("schemaVersion", 9)
         root.put("platform", platform)
         root.put("sourcePlatform", platform.uppercase())
         root.put("deviceName", deviceName)

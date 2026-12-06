@@ -3,6 +3,7 @@ package com.example.data.repository
 import com.example.data.local.AppDatabase
 import com.example.data.local.entities.*
 import com.example.utils.BranchPresets
+import com.example.utils.DateUtils
 import kotlinx.coroutines.flow.Flow
 import java.util.Locale
 
@@ -67,7 +68,31 @@ class AssetRepository(private val db: AppDatabase) {
         db.assetDao().getAssetByCode(branchId, code)
 
     /**
+     * Generates the next unique internal tracking code for equipment without an official asset tag:
+     * NT-<4-digit-branchCode>-<001> (e.g. NT-6810-001).
+     */
+    suspend fun generateNextUnlabeledAssetCode(branchId: Long, branchCodeHint: String = ""): String {
+        val rawBranchCode = branchCodeHint.ifBlank {
+            db.branchDao().getBranchById(branchId)?.branchCode.orEmpty()
+        }
+        val branchDigits = DateUtils.toEnglishDigits(rawBranchCode)
+            .filter { it.isDigit() }
+            .take(4)
+            .ifBlank { "0000" }
+        val prefix = "NT-$branchDigits-"
+        val existingAssets = db.assetDao().getAssetsByBranchOnce(branchId)
+        val maxSeq = existingAssets
+            .map { it.assetCode.trim().uppercase(Locale.US) }
+            .filter { it.startsWith(prefix) }
+            .mapNotNull { it.removePrefix(prefix).toIntOrNull() }
+            .maxOrNull() ?: 0
+        return "$prefix${String.format(Locale.US, "%03d", maxSeq + 1)}"
+    }
+
+    /**
      * Inserts a new asset OR updates an existing one.
+     * - Supports equipment without an official asset tag (hasAssetTag = false) by assigning a unique internal code NT-<branch>-<seq>.
+     * - Enforces primary-branch-only IP for non-Windows devices such as network printers and VoIP phones.
      * - Only creates an initial registration transfer log when inserting a brand-new asset (id == 0L).
      * - Automatically syncs the linked NetworkNodeEntity in the same branch!
      */
@@ -75,35 +100,66 @@ class AssetRepository(private val db: AppDatabase) {
         val isNew = asset.id == 0L
         val previousAsset = if (!isNew) db.assetDao().getAssetById(asset.id) else null
 
+        val cleanedCode = DateUtils.toEnglishDigits(asset.assetCode).trim()
+        val resolvedHasTag = asset.hasAssetTag && cleanedCode.isNotBlank() && !cleanedCode.endsWith("/")
+        val resolvedCode = when {
+            resolvedHasTag -> cleanedCode
+            !isNew && cleanedCode.startsWith("NT-", ignoreCase = true) -> cleanedCode.uppercase(Locale.US)
+            !isNew && previousAsset != null && previousAsset.assetCode.startsWith("NT-", ignoreCase = true) ->
+                previousAsset.assetCode.uppercase(Locale.US)
+            else -> generateNextUnlabeledAssetCode(asset.branchId)
+        }
+
+        val resolvedSecondaryIp = if (BranchPresets.supportsDualIp(asset.category, asset.computerType)) {
+            asset.secondaryIpAddress.trim()
+        } else {
+            ""
+        }
+        val resolvedPrimaryIp = asset.ipAddress.trim()
+        val resolvedNode = asset.networkNode.trim()
+        val resolvedNetworkEnabled = asset.isNetworkEnabled ||
+            resolvedPrimaryIp.isNotBlank() ||
+            resolvedSecondaryIp.isNotBlank() ||
+            resolvedNode.isNotBlank()
+
+        val normalizedAsset = asset.copy(
+            assetCode = resolvedCode,
+            hasAssetTag = resolvedHasTag,
+            networkNode = resolvedNode,
+            ipAddress = resolvedPrimaryIp,
+            secondaryIpAddress = resolvedSecondaryIp,
+            isNetworkEnabled = resolvedNetworkEnabled
+        )
+
         val savedId = if (isNew) {
-            val id = db.assetDao().insertAsset(asset)
-            if (asset.currentEmployeeId != null || asset.currentEmployeeName.isNotBlank()) {
+            val id = db.assetDao().insertAsset(normalizedAsset)
+            if (normalizedAsset.currentEmployeeId != null || normalizedAsset.currentEmployeeName.isNotBlank()) {
                 db.transferDao().insertTransferLog(
                     AssetTransferLogEntity(
-                        branchId = asset.branchId,
+                        branchId = normalizedAsset.branchId,
                         assetId = id,
-                        assetCode = asset.assetCode,
+                        assetCode = normalizedAsset.assetCode,
                         fromLocation = "ثبت اولیه در سامانه",
-                        toLocation = asset.currentLocationName.ifBlank { "ثبت نشده" },
-                        toEmployeeId = asset.currentEmployeeId,
-                        toEmployeeName = asset.currentEmployeeName.ifBlank { null },
-                        transferReason = "ثبت دارایی جدید",
+                        toLocation = normalizedAsset.currentLocationName.ifBlank { "ثبت نشده" },
+                        toEmployeeId = normalizedAsset.currentEmployeeId,
+                        toEmployeeName = normalizedAsset.currentEmployeeName.ifBlank { null },
+                        transferReason = if (resolvedHasTag) "ثبت تجهیز جدید" else "ثبت تجهیز فاقد برچسب",
                         documentNumber = "REG-${System.currentTimeMillis() % 10000}"
                     )
                 )
             }
             id
         } else {
-            db.assetDao().updateAsset(asset)
-            asset.id
+            db.assetDao().updateAsset(normalizedAsset)
+            normalizedAsset.id
         }
 
         // Sync network node binding cleanly
         syncNetworkNodeForAsset(
-            branchId = asset.branchId,
+            branchId = normalizedAsset.branchId,
             assetId = savedId,
             oldNodeCode = previousAsset?.networkNode.orEmpty(),
-            newAsset = asset.copy(id = savedId)
+            newAsset = normalizedAsset.copy(id = savedId)
         )
 
         return savedId
@@ -991,16 +1047,23 @@ class AssetRepository(private val db: AppDatabase) {
                         it.fullName.equals(incAsset.currentEmployeeName.trim(), ignoreCase = true)
                 }?.id
 
+            val sanitizedIncoming = incAsset.copy(
+                secondaryIpAddress = if (BranchPresets.supportsDualIp(incAsset.category, incAsset.computerType)) {
+                    incAsset.secondaryIpAddress.trim()
+                } else {
+                    ""
+                }
+            )
             val match = currentAssets[key]
             if (match == null) {
                 val newId = db.assetDao().insertAsset(
-                    incAsset.copy(
+                    sanitizedIncoming.copy(
                         id = 0L,
                         branchId = targetBranchId,
                         currentEmployeeId = mappedEmpId
                     )
                 )
-                currentAssets[key] = incAsset.copy(id = newId, branchId = targetBranchId, currentEmployeeId = mappedEmpId)
+                currentAssets[key] = sanitizedIncoming.copy(id = newId, branchId = targetBranchId, currentEmployeeId = mappedEmpId)
                 if (incAsset.id > 0L) assetIdMap[incAsset.id] = newId
                 assetsAdded++
             } else {
@@ -1010,7 +1073,7 @@ class AssetRepository(private val db: AppDatabase) {
                 val incomingIsNewer = incomingRecency > localRecency
                 val shouldTakeIncoming = preferIncomingOnConflict || incomingIsNewer
                 if (shouldTakeIncoming) {
-                    val updated = incAsset.copy(
+                    val updated = sanitizedIncoming.copy(
                         id = match.id,
                         branchId = targetBranchId,
                         currentEmployeeId = mappedEmpId ?: match.currentEmployeeId

@@ -75,7 +75,11 @@ fun AssetDetailAndTimelineDialog(
                             color = Color.White
                         )
                         Text(
-                            text = "کد اموال: ${asset.assetCode} | ${asset.status}",
+                            text = if (asset.hasAssetTag) {
+                                "کد اموال: ${asset.assetCode} | ${asset.status}"
+                            } else {
+                                "فاقد برچسب اموال (${asset.assetCode}) | ${asset.status}"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = JetBrainsMonoFontFamily,
                             color = BrandTealContainer
@@ -110,7 +114,15 @@ fun AssetDetailAndTimelineDialog(
                                     fontWeight = FontWeight.Bold,
                                     color = BrandNavyPrimary
                                 )
-                                DetailPair("کد اموال", asset.assetCode, mono = true)
+                                DetailPair(
+                                    "وضعیت برچسب اموال",
+                                    if (asset.hasAssetTag) "دارای برچسب اموال" else "فاقد برچسب اموال"
+                                )
+                                DetailPair(
+                                    if (asset.hasAssetTag) "کد اموال" else "شناسه پیگیری داخلی",
+                                    asset.assetCode,
+                                    mono = true
+                                )
                                 DetailPair("شماره سریال", asset.serialNumber.ifBlank { "---" }, mono = true)
                                 DetailPair("تحویل‌گیرنده", asset.currentEmployeeName.ifBlank { "موجود در انبار" })
                                 DetailPair("واحد استقرار", asset.currentLocationName)

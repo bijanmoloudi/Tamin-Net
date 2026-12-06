@@ -57,14 +57,18 @@ fun AssetEditDialog(
         if (branchCodeDigits.isNotEmpty()) "$branchCodeDigits/" else ""
     }
 
+    var hasAssetTag by remember(initialAsset.id, initialAsset.hasAssetTag) {
+        mutableStateOf(initialAsset.hasAssetTag)
+    }
+
     var assetCode by remember(initialAsset.id, initialAsset.assetCode) {
         mutableStateOf(
-            if (initialAsset.assetCode.isNotBlank()) initialAsset.assetCode else defaultCodePrefix
+            if (initialAsset.assetCode.isNotBlank()) initialAsset.assetCode else if (initialAsset.hasAssetTag) defaultCodePrefix else ""
         )
     }
 
-    LaunchedEffect(defaultCodePrefix) {
-        if (isNew && assetCode.isBlank() && defaultCodePrefix.isNotEmpty()) {
+    LaunchedEffect(defaultCodePrefix, hasAssetTag) {
+        if (isNew && hasAssetTag && assetCode.isBlank() && defaultCodePrefix.isNotEmpty()) {
             assetCode = defaultCodePrefix
         }
     }
@@ -101,7 +105,8 @@ fun AssetEditDialog(
             initialAsset.isNetworkEnabled ||
                 initialAsset.ipAddress.isNotBlank() ||
                 initialAsset.secondaryIpAddress.isNotBlank() ||
-                initialAsset.networkNode.isNotBlank()
+                initialAsset.networkNode.isNotBlank() ||
+                (isNew && initialAsset.category in listOf("کامپیوتر", "چاپگر", "تلفن VoIP", "تجهیزات شبکه", "تبلت و لپ‌تاپ"))
         )
     }
     var networkNode by remember { mutableStateOf(initialAsset.networkNode) }
@@ -245,7 +250,7 @@ fun AssetEditDialog(
     val monitorSizeOptions = remember(allOptions) { hwOptions(BranchPresets.HW_MONITOR_SIZE, BranchPresets.monitorSizes) }
     val upsRatingOptions = remember(allOptions) { hwOptions(BranchPresets.HW_UPS_RATING, BranchPresets.upsRatings) }
 
-    val isAssetCodeValid = remember(assetCode, defaultCodePrefix) {
+    val hasManualAssetCode = remember(assetCode, defaultCodePrefix) {
         val cleaned = DateUtils.toEnglishDigits(assetCode).trim()
         cleaned.isNotBlank() && cleaned != defaultCodePrefix && !cleaned.endsWith("/")
     }
@@ -280,7 +285,7 @@ fun AssetEditDialog(
                             color = Color.White
                         )
                         Text(
-                            text = "${activeBranch?.branchName ?: ""} | فیلدهای ستاره‌دار الزامی هستند",
+                            text = "${activeBranch?.branchName ?: ""} | ثبت تجهیزات با برچسب یا فاقد برچسب اموال",
                             style = MaterialTheme.typography.labelSmall,
                             color = BrandTealContainer
                         )
@@ -384,64 +389,140 @@ fun AssetEditDialog(
                         }
                     }
 
-                    // 2. Asset Code (6810/1234 format) - #8: Numeric keyboard & LTR alignment!
+                    // 2. Unlabeled Equipment Toggle + Optional Asset Code (6810/1234 format)
                     item {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                OutlinedTextField(
-                                    value = assetCode,
-                                    onValueChange = { input ->
-                                        assetCode = CameraCodeParser.normalizePersianAndPlateDigits(input)
-                                            .replace(" ", "")
-                                    },
-                                    label = {
-                                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                            RequiredFieldLabel("کد اموال شعبه")
-                                        }
-                                    },
-                                    placeholder = {
-                                        Text(
-                                            text = if (defaultCodePrefix.isNotEmpty()) "${defaultCodePrefix}1234" else "6810/1234",
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            textAlign = TextAlign.Left
-                                        )
-                                    },
-                                    textStyle = TextStyle(
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 17.sp,
-                                        textAlign = TextAlign.Left,
-                                        color = BrandNavyPrimary
-                                    ),
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                    singleLine = true,
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (!hasAssetTag) StatusWarningContainer.copy(alpha = 0.65f) else MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (!hasAssetTag) StatusWarning.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .testTag("asset_code_input"),
-                                    shape = RoundedCornerShape(12.dp)
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "پیش‌فرض با ۴ رقم کد شعبه شروع می‌شود و قابل ویرایش است",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (defaultCodePrefix.isNotEmpty() && !assetCode.startsWith(defaultCodePrefix)) {
-                                    TextButton(
-                                        onClick = { assetCode = defaultCodePrefix },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                                    ) {
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "درج $defaultCodePrefix",
-                                            fontFamily = JetBrainsMonoFontFamily,
+                                            text = "فاقد برچسب اموال",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (!hasAssetTag) StatusWarning else MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "برای تجهیزات بدون پلاک اموال؛ شناسه داخلی خودکار صادر می‌شود",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = BrandTealSecondary
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Switch(
+                                        checked = !hasAssetTag,
+                                        onCheckedChange = { isUnlabeled ->
+                                            hasAssetTag = !isUnlabeled
+                                            if (!isUnlabeled) {
+                                                if (assetCode.isBlank() || assetCode.startsWith("NT-", ignoreCase = true)) {
+                                                    assetCode = defaultCodePrefix
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("asset_no_tag_switch")
+                                    )
+                                }
+                            }
+
+                            if (hasAssetTag) {
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    OutlinedTextField(
+                                        value = assetCode,
+                                        onValueChange = { input ->
+                                            assetCode = CameraCodeParser.normalizePersianAndPlateDigits(input)
+                                                .replace(" ", "")
+                                        },
+                                        label = {
+                                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                                Text("کد برچسب اموال شعبه (اختیاری)")
+                                            }
+                                        },
+                                        placeholder = {
+                                            Text(
+                                                text = if (defaultCodePrefix.isNotEmpty()) "${defaultCodePrefix}1234" else "6810/1234",
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                textAlign = TextAlign.Left
+                                            )
+                                        },
+                                        textStyle = TextStyle(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 17.sp,
+                                            textAlign = TextAlign.Left,
+                                            color = BrandNavyPrimary
+                                        ),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("asset_code_input"),
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "اگر خالی بماند، به‌صورت خودکار به عنوان «فاقد برچسب اموال» ثبت می‌شود",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (defaultCodePrefix.isNotEmpty() && !assetCode.startsWith(defaultCodePrefix)) {
+                                        TextButton(
+                                            onClick = { assetCode = defaultCodePrefix },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                        ) {
+                                            Text(
+                                                text = "درج $defaultCodePrefix",
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = BrandTealSecondary
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = StatusInfoContainer.copy(alpha = 0.65f),
+                                    border = BorderStroke(1.dp, StatusInfo.copy(alpha = 0.35f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Info,
+                                            contentDescription = null,
+                                            tint = StatusInfo,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = if (!isNew && initialAsset.assetCode.startsWith("NT-", ignoreCase = true)) {
+                                                "شناسه پیگیری داخلی: ${initialAsset.assetCode} | قابل تخصیص به پرسنل، واحد یا انبار شعبه"
+                                            } else {
+                                                "شناسه داخلی یکتا (NT-${branchCodeDigits.ifBlank { "0000" }}-...) پس از ثبت به‌صورت خودکار ایجاد می‌شود و قابل تخصیص به پرسنل یا انبار است."
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
                                     }
                                 }
@@ -768,12 +849,34 @@ fun AssetEditDialog(
                                 }
 
                                 if (isNetworkEnabled) {
+                                    val primaryIpTitle = when {
+                                        showSecondaryIpField -> "آدرس IP اول شعبه | عدد آخر را وارد کنید:"
+                                        category == "تلفن VoIP" -> "آدرس IP تلفن VoIP (شعبه اصلی) | عدد آخر را وارد کنید:"
+                                        category == "چاپگر" -> "آدرس IP چاپگر شبکه (شعبه اصلی) | عدد آخر را وارد کنید:"
+                                        else -> "آدرس IP شعبه | عدد آخر را وارد کنید:"
+                                    }
                                     BranchIpLastOctetInput(
                                         subnetPrefix = activeBranch?.subnetPrefix ?: "172.31.",
                                         ipAddress = ipAddress,
                                         onIpAddressChange = { ipAddress = it },
-                                        titleLabel = if (showSecondaryIpField) "آدرس IP اول شعبه | عدد آخر را وارد کنید:" else "آدرس IP شعبه | عدد آخر را وارد کنید:"
+                                        titleLabel = primaryIpTitle
                                     )
+
+                                    if ((category == "تلفن VoIP" || category == "چاپگر") && branchSecondarySubnet.isNotBlank()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = StatusInfoContainer.copy(alpha = 0.6f),
+                                            border = BorderStroke(1.dp, StatusInfo.copy(alpha = 0.3f)),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = "برای تلفن‌های VoIP و چاپگرهای تحت شبکه فقط آدرس IP شعبه اصلی ذخیره می‌شود و نیازی به رنج شعبه ادغامی نیست.",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                            )
+                                        }
+                                    }
 
                                     if (showSecondaryIpField) {
                                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
@@ -948,18 +1051,26 @@ fun AssetEditDialog(
                     val isComputerFamily = category == "کامپیوتر" || category == "تبلت و لپ‌تاپ"
                     Button(
                         onClick = {
-                            val normalizedCode = CameraCodeParser.normalizeCode(
-                                assetCode,
-                                CameraScanTarget.ASSET_CODE,
-                                branchCodeDigits
-                            )
+                            val effectiveHasAssetTag = hasAssetTag && hasManualAssetCode
+                            val resolvedAssetCode = if (effectiveHasAssetTag) {
+                                CameraCodeParser.normalizeCode(
+                                    assetCode,
+                                    CameraScanTarget.ASSET_CODE,
+                                    branchCodeDigits
+                                )
+                            } else if (!isNew && initialAsset.assetCode.startsWith("NT-", ignoreCase = true)) {
+                                initialAsset.assetCode
+                            } else {
+                                ""
+                            }
                             // #14 & #18: Strictly sanitize category-specific specs before saving!
-                            val sanitizedBrand = if (isPcCase) "" else brand.trim().ifBlank { "Other" }
+                            val sanitizedBrand = if (isPcCase) "" else brand.trim()
                             val sanitizedModel = if (isPcCase) "" else model.trim()
                             viewModel.saveAsset(
                                 initialAsset.copy(
                                     branchId = activeBranch?.id ?: initialAsset.branchId,
-                                    assetCode = normalizedCode,
+                                    assetCode = resolvedAssetCode,
+                                    hasAssetTag = effectiveHasAssetTag,
                                     category = category,
                                     computerType = subType,
                                     brand = sanitizedBrand,
@@ -987,7 +1098,7 @@ fun AssetEditDialog(
                                 )
                             )
                         },
-                        enabled = isAssetCodeValid,
+                        enabled = true,
                         modifier = Modifier
                             .weight(1.4f)
                             .heightIn(min = 48.dp)
@@ -997,7 +1108,7 @@ fun AssetEditDialog(
                     ) {
                         Icon(Icons.Rounded.Check, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (isNew) "ثبت دارایی" else "ذخیره تغییرات", fontWeight = FontWeight.Bold)
+                        Text(if (isNew) "ثبت تجهیز" else "ذخیره تغییرات", fontWeight = FontWeight.Bold)
                     }
                 }
             }

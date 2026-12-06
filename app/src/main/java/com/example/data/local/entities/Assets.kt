@@ -28,6 +28,7 @@ data class Assets(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val branchId: Long = 0,
     val assetCode: String,
+    val hasAssetTag: Boolean = true,
     val category: String,                  // کامپیوتر، مانیتور، چاپگر، اسکنر، تلفن VoIP، UPS، تجهیزات شبکه، تبلت و لپ‌تاپ، پوز / نوبت‌دهی، سایر
     val computerType: String = "",         // کیس، مینی‌کیس، آل‌این‌وان، تین‌کلاینت، لیزری تک‌کاره، چندکاره، سوزنی...
     val brand: String,

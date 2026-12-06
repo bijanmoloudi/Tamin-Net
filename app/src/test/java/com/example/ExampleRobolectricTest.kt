@@ -859,7 +859,7 @@ class ExampleRobolectricTest {
             deviceName = "IT-Office-PC",
             platform = "windows"
         )
-        assertTrue(json.contains("\"schemaVersion\": 8") || json.contains("\"schemaVersion\":8"))
+        assertTrue(json.contains("\"schemaVersion\": 9") || json.contains("\"schemaVersion\":9"))
         val parsed = BranchBackupHelper.fromSyncPackageJson(json)
         assertEquals("windows", parsed.platform)
         assertEquals("IT-Office-PC", parsed.deviceName)
@@ -1257,7 +1257,7 @@ class ExampleRobolectricTest {
         // 4. Verify Schema v8 JSON backup round-trip preserves secondarySubnetPrefix and secondaryIpAddress
         val snapshot = repository.getBranchSnapshot(branchId)!!
         val json = BranchBackupHelper.toJsonString(snapshot)
-        assertTrue(json.contains("\"schemaVersion\": 8"))
+        assertTrue(json.contains("\"schemaVersion\": 9"))
         assertTrue(json.contains("172.31.14."))
         assertTrue(json.contains("172.31.14.88"))
 
@@ -1665,5 +1665,150 @@ class ExampleRobolectricTest {
         val detachedAsset = db.assetDao().getAssetById(assetId)!!
         assertNull(detachedAsset.currentEmployeeId)
         assertEquals("", detachedAsset.currentEmployeeName)
+    }
+
+    @Test
+    fun `v15 unlabeled equipment auto-generates sequential NT codes, assigns to staff or warehouse, syncs via schema v9, and exports to Excel`() = runBlocking {
+        val branchId = repository.createBranch(
+            BranchEntity(branchCode = "6810", branchName = "شعبه اردکان", subnetPrefix = "172.31.11."),
+            seedStandardLocations = true,
+            seedDefaultPatchPanels = true
+        )
+        val empId = repository.saveEmployee(
+            EmployeeEntity(branchId = branchId, fullName = "مهدی کریمی", personnelNumber = "4101", defaultLocation = "پذیرش")
+        )
+
+        // 1. Register first unlabeled item (in warehouse) with blank assetCode & hasAssetTag = false
+        val id1 = repository.saveAsset(
+            AssetEntity(
+                branchId = branchId,
+                assetCode = "",
+                hasAssetTag = false,
+                category = "اسکنر",
+                brand = "Canon",
+                model = "DR-C240",
+                status = "موجود در انبار",
+                currentLocationName = "انبار فناوری اطلاعات"
+            )
+        )
+        val saved1 = db.assetDao().getAssetById(id1)!!
+        assertFalse(saved1.hasAssetTag)
+        assertEquals("NT-6810-001", saved1.assetCode)
+
+        // 2. Register second unlabeled item (prefix-only assetCode "6810/" treated automatically as unlabeled) assigned to employee
+        val id2 = repository.saveAsset(
+            AssetEntity(
+                branchId = branchId,
+                assetCode = "6810/",
+                hasAssetTag = true,
+                category = "مانیتور",
+                brand = "LG",
+                model = "22MK400",
+                status = "فعال - تحویل",
+                currentEmployeeId = empId,
+                currentEmployeeName = "مهدی کریمی",
+                currentLocationName = "پذیرش"
+            )
+        )
+        val saved2 = db.assetDao().getAssetById(id2)!!
+        assertFalse(saved2.hasAssetTag)
+        assertEquals("NT-6810-002", saved2.assetCode)
+        assertEquals(empId, saved2.currentEmployeeId)
+
+        // 3. Round-trip through Schema v9 JSON backup & verify hasAssetTag preserved
+        val snapshot = repository.getBranchSnapshot(branchId)!!
+        val json = BranchBackupHelper.toJsonString(snapshot)
+        assertTrue(json.contains("\"schemaVersion\": 9"))
+        assertTrue(json.contains("\"hasAssetTag\": false"))
+        assertTrue(json.contains("NT-6810-001"))
+
+        val parsed = BranchBackupHelper.fromJsonString(json)
+        assertEquals(2, parsed.assets.count { !it.hasAssetTag })
+
+        val restoredBranchId = repository.importBranchSnapshot(parsed)
+        val restoredAssets = db.assetDao().getAssetsByBranchOnce(restoredBranchId)
+        assertEquals(2, restoredAssets.size)
+        assertTrue(restoredAssets.all { !it.hasAssetTag })
+
+        // 4. Verify Excel export & employee handover receipt succeed with unlabeled items
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val branch = db.branchDao().getBranchById(branchId)!!
+        val emp = db.employeeDao().getEmployeesByBranchOnce(branchId).first { it.id == empId }
+        val assetsXlsx = ExcelExportHelper.exportAssetsToExcel(context, branch, listOf(saved1, saved2))
+        val receiptXlsx = ExcelExportHelper.exportEmployeeAssetsToExcel(context, branch, emp, listOf(saved2))
+        assertNotNull(assetsXlsx)
+        assertNotNull(receiptXlsx)
+        assertTrue(assetsXlsx!!.length() > 1000L)
+        assertTrue(receiptXlsx!!.length() > 1000L)
+    }
+
+    @Test
+    fun `v15 VoIP phone and network printer store primary branch IP and strictly strip secondary merged-branch IP`() = runBlocking {
+        assertFalse(BranchPresets.supportsDualIp("تلفن VoIP", ""))
+        assertFalse(BranchPresets.supportsDualIp("چاپگر", "لیزری شبکه"))
+
+        val branchId = repository.createBranch(
+            BranchEntity(
+                branchCode = "6810",
+                branchName = "شعبه اردکان ادغامی",
+                subnetPrefix = "172.31.11.",
+                secondarySubnetPrefix = "172.31.14."
+            ),
+            seedDefaultPatchPanels = true
+        )
+
+        // 1. Save VoIP phone with extension, primary IP, node A08, AND an attempted secondary IP (must be stripped!)
+        val voipId = repository.saveAsset(
+            AssetEntity(
+                branchId = branchId,
+                assetCode = "6810/7701",
+                hasAssetTag = true,
+                category = "تلفن VoIP",
+                brand = "Cisco",
+                model = "7821",
+                voipExtension = "204",
+                isNetworkEnabled = true,
+                networkNode = "A08",
+                ipAddress = "172.31.11.61",
+                secondaryIpAddress = "172.31.14.61",
+                status = "فعال - تحویل",
+                currentEmployeeName = "رضا محمدی",
+                currentLocationName = "پذیرش"
+            )
+        )
+        val savedVoip = db.assetDao().getAssetById(voipId)!!
+        assertEquals("204", savedVoip.voipExtension)
+        assertEquals("172.31.11.61", savedVoip.ipAddress)
+        assertEquals("", savedVoip.secondaryIpAddress)
+        assertTrue(savedVoip.isNetworkEnabled)
+
+        val voipNode = db.networkNodeDao().getNodeByCode(branchId, "A08")!!
+        assertEquals("active", voipNode.status)
+        assertEquals("172.31.11.61", voipNode.ipAddress)
+        assertEquals("", voipNode.secondaryIpAddress)
+
+        // 2. Save network printer with attempted secondary IP -> strictly stripped
+        val printerId = repository.saveAsset(
+            AssetEntity(
+                branchId = branchId,
+                assetCode = "6810/7702",
+                category = "چاپگر",
+                computerType = "چندکاره شبکه",
+                brand = "HP",
+                model = "M428fdn",
+                isNetworkEnabled = true,
+                networkNode = "A09",
+                ipAddress = "172.31.11.72",
+                secondaryIpAddress = "172.31.14.72",
+                status = "فعال - تحویل",
+                currentLocationName = "درآمد"
+            )
+        )
+        val savedPrinter = db.assetDao().getAssetById(printerId)!!
+        assertEquals("172.31.11.72", savedPrinter.ipAddress)
+        assertEquals("", savedPrinter.secondaryIpAddress)
+        val printerNode = db.networkNodeDao().getNodeByCode(branchId, "A09")!!
+        assertEquals("172.31.11.72", printerNode.ipAddress)
+        assertEquals("", printerNode.secondaryIpAddress)
     }
 }

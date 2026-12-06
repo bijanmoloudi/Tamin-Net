@@ -753,7 +753,7 @@ fun SettingsScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = "دیتابیس ۹  |  پروتکل ۸",
+                                    text = "دیتابیس ۱۰  |  پروتکل ۹",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface
