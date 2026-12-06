@@ -69,7 +69,7 @@ fun EmployeeDialog(
                 .widthIn(max = 560.dp)
                 .fillMaxHeight(0.88f),
             shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White)
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 Row(
@@ -146,7 +146,7 @@ fun EmployeeDialog(
                             text = "سمت سازمانی:",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = BrandNavyPrimary
+                            color = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -174,7 +174,7 @@ fun EmployeeDialog(
                     }
 
                     item {
-                        Text("واحد محل خدمت:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = BrandNavyPrimary)
+                        Text("واحد محل خدمت:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.height(6.dp))
                         if (allLocations.isNotEmpty()) {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -226,7 +226,7 @@ fun EmployeeDialog(
                     }
                 }
 
-                HorizontalDivider(color = LightOutlineVariant)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

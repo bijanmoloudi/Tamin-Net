@@ -356,7 +356,7 @@ object ExcelExportHelper {
 
         val builder = XlsxWorkbookBuilder(
             sheetName = sheetName,
-            columnWidths = listOf(7.0, 22.0, 13.0, 18.0, 18.0, 12.0, 22.0, 15.0, 18.0, 16.0, 14.0, 22.0),
+            columnWidths = listOf(6.5, 20.0, 12.5, 17.0, 14.0, 15.0, 11.5, 20.0, 14.5, 17.0, 15.5, 22.0, 13.5, 20.0),
             landscape = true,
             repeatHeaderEndRow = 4,
             freezeTopRows = 4
@@ -372,9 +372,9 @@ object ExcelExportHelper {
 
         builder.addSimpleRow(
             values = listOf(
-                "ردیف", "نام کالا", "نوع کالا", "شماره سریال", "برند / مدل",
+                "ردیف", "نام کالا", "نوع کالا", "شماره سریال", "برند", "مدل",
                 "نوع اتصال", "چاپگرهای سازگار", "وضعیت فعلی",
-                "تحویل‌گیرنده فعلی", "واحد استقرار", "تاریخ آخرین تغییر", "توضیحات"
+                "تحویل‌گیرنده فعلی", "واحد استقرار", "تجهیز مرتبط", "تاریخ آخرین تغییر", "توضیحات"
             ),
             styleForCol = { XlsxWorkbookBuilder.STYLE_TABLE_HEADER },
             heightPt = 28.0
@@ -385,7 +385,6 @@ object ExcelExportHelper {
         } else {
             items.forEachIndexed { idx, item ->
                 val isOdd = idx % 2 == 1
-                val brandModel = listOf(item.brand, item.model).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "---" }
                 val lastIssue = issues
                     .filter {
                         (item.serialNumber.isNotBlank() && it.serialNumber.equals(item.serialNumber, ignoreCase = true)) ||
@@ -398,6 +397,10 @@ object ExcelExportHelper {
                 val locationDisplay = item.currentLocationName.ifBlank {
                     if (item.status == "موجود در انبار") "انبار فناوری اطلاعات" else lastIssue?.locationName.orEmpty().ifBlank { "---" }
                 }
+                val linkedAssetDisplay = listOf(item.currentAssetCode, item.currentAssetTitle)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" - ")
+                    .ifBlank { "---" }
                 val lastDate = DateUtils.formatShamsiDate(lastIssue?.issuedAt ?: item.updatedAt)
 
                 builder.addSimpleRow(
@@ -406,20 +409,22 @@ object ExcelExportHelper {
                         item.name,
                         item.category,
                         item.serialNumber.ifBlank { "---" },
-                        brandModel,
+                        item.brand.ifBlank { "---" },
+                        item.model.ifBlank { "---" },
                         item.connectionType.ifBlank { "---" },
                         item.compatibleModel.ifBlank { "---" },
                         item.status,
                         holderDisplay,
                         locationDisplay,
+                        linkedAssetDisplay,
                         lastDate,
                         item.notes.ifBlank { "---" }
                     ),
                     styleForCol = { col ->
                         when {
                             col == 3 -> if (isOdd) XlsxWorkbookBuilder.STYLE_CODE_ODD else XlsxWorkbookBuilder.STYLE_CODE_EVEN
-                            col == 7 && item.status == "موجود در انبار" -> XlsxWorkbookBuilder.STYLE_SUCCESS
-                            col == 7 && (item.status.contains("خراب") || item.status.contains("اسقاط")) -> XlsxWorkbookBuilder.STYLE_ALERT
+                            col == 8 && item.status == "موجود در انبار" -> XlsxWorkbookBuilder.STYLE_SUCCESS
+                            col == 8 && (item.status.contains("خراب") || item.status.contains("اسقاط")) -> XlsxWorkbookBuilder.STYLE_ALERT
                             else -> if (isOdd) XlsxWorkbookBuilder.STYLE_DATA_ODD else XlsxWorkbookBuilder.STYLE_DATA_EVEN
                         }
                     },
@@ -438,7 +443,7 @@ object ExcelExportHelper {
             builder.addSimpleRow(
                 values = listOf(
                     "ردیف", "تاریخ عملیات", "شماره سریال", "نام کالای مصرفی", "نوع کالا",
-                    "تعداد", "نوع عملیات", "مبدأ / تحویل‌دهنده", "تحویل‌گیرنده", "واحد سازمانی", "کد اموال دستگاه", "توضیحات"
+                    "تعداد", "نوع عملیات", "مبدأ / تحویل‌دهنده", "تحویل‌گیرنده", "واحد سازمانی", "کد اموال دستگاه", "دستگاه مرتبط", "توضیحات", ""
                 ),
                 styleForCol = { XlsxWorkbookBuilder.STYLE_TABLE_HEADER },
                 heightPt = 28.0
@@ -456,12 +461,14 @@ object ExcelExportHelper {
                             issue.consumableName,
                             issue.category.ifBlank { "---" },
                             "${DateUtils.formatNumber(issue.quantity)} ${issue.unit}".trim(),
-                            issue.actionType.ifBlank { "تحویل به همکار" },
+                            issue.actionType.ifBlank { "تحویل اولیه" },
                             issue.fromEmployeeName.ifBlank { "انبار فناوری اطلاعات" },
                             issue.employeeName.ifBlank { "---" },
                             issue.locationName.ifBlank { "---" },
                             issue.assetCode.ifBlank { "---" },
-                            issue.notes.ifBlank { "---" }
+                            issue.assetTitle.ifBlank { "---" },
+                            issue.notes.ifBlank { "---" },
+                            ""
                         ),
                         styleForCol = { col ->
                             when {
@@ -895,7 +902,7 @@ object ExcelExportHelper {
 
             val builder = XlsxWorkbookBuilder(
                 sheetName = "سوابق تحویل اقلام مصرفی",
-                columnWidths = listOf(7.0, 14.0, 18.0, 22.0, 13.0, 16.0, 18.0, 18.0, 16.0, 14.0, 22.0),
+                columnWidths = listOf(6.5, 13.5, 17.0, 21.0, 12.5, 16.0, 17.0, 17.0, 15.5, 14.0, 20.0, 22.0),
                 landscape = true,
                 repeatHeaderEndRow = 4,
                 freezeTopRows = 4
@@ -912,7 +919,7 @@ object ExcelExportHelper {
             builder.addSimpleRow(
                 values = listOf(
                     "ردیف", "تاریخ عملیات", "شماره سریال", "نام کالای مصرفی", "نوع کالا",
-                    "نوع عملیات", "مبدأ / تحویل‌دهنده", "تحویل‌گیرنده", "واحد سازمانی", "کد اموال دستگاه", "توضیحات"
+                    "نوع عملیات", "مبدأ / تحویل‌دهنده", "تحویل‌گیرنده", "واحد سازمانی", "کد اموال دستگاه", "دستگاه مرتبط", "توضیحات"
                 ),
                 styleForCol = { XlsxWorkbookBuilder.STYLE_TABLE_HEADER },
                 heightPt = 28.0
@@ -930,11 +937,12 @@ object ExcelExportHelper {
                             issue.serialNumber.ifBlank { "---" },
                             issue.consumableName,
                             issue.category.ifBlank { "---" },
-                            issue.actionType.ifBlank { "تحویل به همکار" },
+                            issue.actionType.ifBlank { "تحویل اولیه" },
                             issue.fromEmployeeName.ifBlank { "انبار فناوری اطلاعات" },
                             issue.employeeName.ifBlank { "---" },
                             issue.locationName.ifBlank { "---" },
                             issue.assetCode.ifBlank { "---" },
+                            issue.assetTitle.ifBlank { "---" },
                             issue.notes.ifBlank { "---" }
                         ),
                         styleForCol = { col ->
@@ -952,8 +960,8 @@ object ExcelExportHelper {
             builder.addRow(
                 heightPt = 58.0,
                 cells = listOf(
-                    XlsxWorkbookBuilder.CellSpec(0, "تهیه و تنظیم (فناوری اطلاعات)\n$itOfficer\nتاریخ: $todayShamsi", XlsxWorkbookBuilder.STYLE_SIGNATURE, mergeAcross = 4),
-                    XlsxWorkbookBuilder.CellSpec(5, "تأیید و امضای ریاست / معاونت شعبه\n$branchTitle\nمهر و امضاء", XlsxWorkbookBuilder.STYLE_SIGNATURE, mergeAcross = 5)
+                    XlsxWorkbookBuilder.CellSpec(0, "تهیه و تنظیم (فناوری اطلاعات)\n$itOfficer\nتاریخ: $todayShamsi", XlsxWorkbookBuilder.STYLE_SIGNATURE, mergeAcross = 5),
+                    XlsxWorkbookBuilder.CellSpec(6, "تأیید و امضای ریاست / معاونت شعبه\n$branchTitle\nمهر و امضاء", XlsxWorkbookBuilder.STYLE_SIGNATURE, mergeAcross = 5)
                 )
             )
 

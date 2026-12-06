@@ -503,9 +503,13 @@ fun EditNodeDialog(
                             }
                             val computedDeviceTitle = selectedAsset?.let { asset ->
                                 if (asset.category == "کامپیوتر" && asset.computerType == "کیس") {
-                                    "کیس ${asset.caseName.ifBlank { asset.cpuType }} (${asset.assetCode})".trim()
+                                    listOfNotNull(
+                                        "کیس",
+                                        asset.caseName.takeIf { it.isNotBlank() },
+                                        asset.cpuType.takeIf { it.isNotBlank() }
+                                    ).joinToString(" ")
                                 } else {
-                                    "${asset.category} ${asset.brand} ${asset.model} (${asset.assetCode})".trim()
+                                    "${asset.category} ${asset.brand} ${asset.model}".trim()
                                 }
                             }.orEmpty()
                             val computedUserLoc = listOfNotNull(

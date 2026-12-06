@@ -72,7 +72,6 @@ fun PresetsManagerScreen(
 
     var selectedSectionKey by remember { mutableStateOf(BranchPresets.OPT_BRAND) }
     var selectedAssetCat by remember { mutableStateOf(BranchPresets.assetCategories.first()) }
-    var selectedBrandForModels by remember { mutableStateOf("") }
     var selectedHardwareGroup by remember { mutableStateOf(BranchPresets.HW_CPU_TYPE) }
     var searchQuery by remember { mutableStateOf("") }
 
@@ -86,48 +85,109 @@ fun PresetsManagerScreen(
         presetSections.first { it.categoryKey == selectedSectionKey }
     }
 
-    // Available brands for selectedAssetCat when managing Models
-    val availableBrandsForCat = remember(allOptions, selectedAssetCat) {
-        val fromDb = allOptions
-            .filter { it.category == BranchPresets.OPT_BRAND && it.itemGroup == selectedAssetCat }
-            .map { it.optionValue }
-        (fromDb.ifEmpty { BranchPresets.brandsForCategory(selectedAssetCat) })
-            .filter { it != "Other" }
+    // Dynamic Brand groups: all standard categories + all real DB OPT_BRAND itemGroups (e.g. کامپیوتر | تین‌کلاینت، تجهیزات شبکه | سوئیچ، ماوس، کیبورد)
+    val availableBrandGroups = remember(allOptions) {
+        val dbGroups = allOptions
+            .filter { it.category == BranchPresets.OPT_BRAND && it.itemGroup.isNotBlank() }
+            .map { it.itemGroup }
+            .distinct()
+        val extras = listOf("ماوس", "کیبورد")
+        (listOf("همه زیرگروه‌ها") + BranchPresets.assetCategories + extras + dbGroups)
             .distinct()
     }
 
-    LaunchedEffect(selectedAssetCat, availableBrandsForCat) {
-        if (selectedBrandForModels.isBlank() || selectedBrandForModels !in availableBrandsForCat) {
-            selectedBrandForModels = availableBrandsForCat.firstOrNull().orEmpty()
+    // Dynamic Model groups: includes "کارتریج", network subtype groups ("سوئیچ | Cisco"), and standard category|brand groups
+    val availableModelCategories = remember(allOptions) {
+        val dbModelGroups = allOptions
+            .filter { it.category == BranchPresets.OPT_MODEL && it.itemGroup.isNotBlank() }
+            .map { it.itemGroup.substringBefore("|").trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+        (listOf("همه زیرگروه‌ها") + BranchPresets.assetCategories + listOf("کارتریج") + dbModelGroups)
+            .distinct()
+    }
+
+    var selectedModelGroupKey by remember { mutableStateOf("همه زیرگروه‌ها") }
+
+    // Available brands or direct groups for selectedAssetCat when managing Models
+    val availableModelSubGroups = remember(allOptions, selectedAssetCat) {
+        if (selectedAssetCat == "همه زیرگروه‌ها") {
+            listOf("همه زیرگروه‌ها")
+        } else {
+            val matchingDbGroups = allOptions
+                .filter { opt ->
+                    opt.category == BranchPresets.OPT_MODEL &&
+                        opt.itemGroup.substringBefore("|").trim().equals(selectedAssetCat, ignoreCase = true)
+                }
+                .map { it.itemGroup.trim() }
+                .distinct()
+            val brandsFromDb = allOptions
+                .filter { it.category == BranchPresets.OPT_BRAND && it.itemGroup == selectedAssetCat }
+                .map { it.optionValue }
+                .ifEmpty { BranchPresets.brandsForCategory(selectedAssetCat) }
+                .filter { !it.equals("Other", ignoreCase = true) }
+                .map { "$selectedAssetCat | $it" }
+            val combined = if (selectedAssetCat == "کارتریج") {
+                (listOf("کارتریج") + matchingDbGroups).distinct()
+            } else {
+                (listOf("همه زیرگروه‌ها") + matchingDbGroups + brandsFromDb).distinctBy {
+                    it.replace(" | ", "|").lowercase()
+                }
+            }
+            combined
         }
     }
 
-    val activeItemGroup = remember(selectedSectionKey, selectedAssetCat, selectedBrandForModels, selectedHardwareGroup) {
+    LaunchedEffect(selectedSectionKey, availableBrandGroups, availableModelCategories) {
+        if (selectedSectionKey == BranchPresets.OPT_BRAND && selectedAssetCat !in availableBrandGroups) {
+            selectedAssetCat = availableBrandGroups.firstOrNull() ?: BranchPresets.assetCategories.first()
+        } else if (selectedSectionKey == BranchPresets.OPT_MODEL && selectedAssetCat !in availableModelCategories) {
+            selectedAssetCat = availableModelCategories.firstOrNull() ?: BranchPresets.assetCategories.first()
+        }
+    }
+
+    LaunchedEffect(selectedAssetCat, availableModelSubGroups) {
+        if (selectedModelGroupKey !in availableModelSubGroups) {
+            selectedModelGroupKey = availableModelSubGroups.firstOrNull().orEmpty()
+        }
+    }
+
+    val activeItemGroup = remember(selectedSectionKey, selectedAssetCat, selectedModelGroupKey, selectedHardwareGroup) {
         when (selectedSectionKey) {
-            BranchPresets.OPT_BRAND -> selectedAssetCat
-            BranchPresets.OPT_MODEL -> "$selectedAssetCat | $selectedBrandForModels"
+            BranchPresets.OPT_BRAND -> if (selectedAssetCat == "همه زیرگروه‌ها") BranchPresets.assetCategories.first() else selectedAssetCat
+            BranchPresets.OPT_MODEL -> when {
+                selectedModelGroupKey.isNotBlank() && selectedModelGroupKey != "همه زیرگروه‌ها" -> selectedModelGroupKey
+                selectedAssetCat == "کارتریج" -> "کارتریج"
+                selectedAssetCat != "همه زیرگروه‌ها" -> "$selectedAssetCat | ${BranchPresets.brandsForCategory(selectedAssetCat).firstOrNull() ?: "HP"}"
+                else -> "کامپیوتر | HP"
+            }
             BranchPresets.OPT_HARDWARE -> selectedHardwareGroup
             else -> "ALL"
         }
     }
 
-    val displayedOptions = remember(allOptions, selectedSectionKey, activeItemGroup, selectedAssetCat, selectedBrandForModels, searchQuery) {
+    val displayedOptions = remember(allOptions, selectedSectionKey, selectedAssetCat, selectedModelGroupKey, selectedHardwareGroup, searchQuery) {
         val q = searchQuery.trim()
-        val legacyModelGroup = "$selectedAssetCat|$selectedBrandForModels"
         allOptions.filter { opt ->
             val groupMatch = when (selectedSectionKey) {
-                BranchPresets.OPT_MODEL ->
-                    opt.itemGroup.equals(activeItemGroup, ignoreCase = true) ||
-                        opt.itemGroup.equals(legacyModelGroup, ignoreCase = true)
-                BranchPresets.OPT_BRAND, BranchPresets.OPT_HARDWARE ->
-                    opt.itemGroup == activeItemGroup
+                BranchPresets.OPT_BRAND ->
+                    selectedAssetCat == "همه زیرگروه‌ها" || opt.itemGroup == selectedAssetCat
+                BranchPresets.OPT_MODEL -> when {
+                    selectedAssetCat == "همه زیرگروه‌ها" -> true
+                    selectedModelGroupKey == "همه زیرگروه‌ها" ->
+                        opt.itemGroup.substringBefore("|").trim().equals(selectedAssetCat, ignoreCase = true)
+                    else ->
+                        opt.itemGroup.replace(" | ", "|").equals(selectedModelGroupKey.replace(" | ", "|"), ignoreCase = true)
+                }
+                BranchPresets.OPT_HARDWARE ->
+                    opt.itemGroup == selectedHardwareGroup
                 else ->
                     opt.itemGroup == "ALL" || opt.itemGroup == "GENERAL" || opt.itemGroup == "عمومی" || opt.itemGroup.isBlank()
             }
             opt.category == selectedSectionKey &&
                 groupMatch &&
-                (q.isEmpty() || opt.optionValue.contains(q, ignoreCase = true))
-        }.distinctBy { it.optionValue.trim().lowercase() }
+                (q.isEmpty() || opt.optionValue.contains(q, ignoreCase = true) || opt.itemGroup.contains(q, ignoreCase = true))
+        }.distinctBy { "${it.itemGroup.lowercase()}|${it.optionValue.trim().lowercase()}" }
     }
 
     Scaffold(
@@ -219,13 +279,13 @@ fun PresetsManagerScreen(
                     // Sub-selectors depending on section
                     when (selectedSectionKey) {
                         BranchPresets.OPT_BRAND -> {
-                            Text("انتخاب نوع تجهیز:", style = MaterialTheme.typography.labelSmall, color = LightOnSurfaceVariant)
+                            Text("گروه / زیرگروه برند:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(BranchPresets.assetCategories) { cat ->
+                                items(availableBrandGroups) { grp ->
                                     FilterChip(
-                                        selected = selectedAssetCat == cat,
-                                        onClick = { selectedAssetCat = cat },
-                                        label = { Text(cat, style = MaterialTheme.typography.labelSmall) },
+                                        selected = selectedAssetCat == grp,
+                                        onClick = { selectedAssetCat = grp },
+                                        label = { Text(grp, style = MaterialTheme.typography.labelSmall) },
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = BrandTealSecondary,
                                             selectedLabelColor = Color.White
@@ -236,9 +296,9 @@ fun PresetsManagerScreen(
                         }
 
                         BranchPresets.OPT_MODEL -> {
-                            Text("۱. نوع تجهیز:", style = MaterialTheme.typography.labelSmall, color = LightOnSurfaceVariant)
+                            Text("۱. دسته / نوع تجهیز (از جمله کارتریج و زیرگروه‌های شبکه):", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(BranchPresets.assetCategories) { cat ->
+                                items(availableModelCategories) { cat ->
                                     FilterChip(
                                         selected = selectedAssetCat == cat,
                                         onClick = { selectedAssetCat = cat },
@@ -250,24 +310,27 @@ fun PresetsManagerScreen(
                                     )
                                 }
                             }
-                            Text("۲. برند:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(availableBrandsForCat) { brand ->
-                                    FilterChip(
-                                        selected = selectedBrandForModels == brand,
-                                        onClick = { selectedBrandForModels = brand },
-                                        label = { Text(brand, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = BrandNavyPrimary,
-                                            selectedLabelColor = Color.White
+                            if (availableModelSubGroups.size > 1) {
+                                Text("۲. زیرگروه / برند:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(availableModelSubGroups) { subGrp ->
+                                        val displayLabel = if (subGrp.contains("|")) subGrp.substringAfter("|").trim() else subGrp
+                                        FilterChip(
+                                            selected = selectedModelGroupKey == subGrp,
+                                            onClick = { selectedModelGroupKey = subGrp },
+                                            label = { Text(displayLabel, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = BrandNavyPrimary,
+                                                selectedLabelColor = Color.White
+                                            )
                                         )
-                                    )
+                                    }
                                 }
                             }
                         }
 
                         BranchPresets.OPT_HARDWARE -> {
-                            Text("گروه سخت‌افزاری:", style = MaterialTheme.typography.labelSmall, color = LightOnSurfaceVariant)
+                            Text("گروه سخت‌افزاری:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 items(hardwareGroupLabels) { (key, label) ->
                                     FilterChip(
@@ -336,7 +399,7 @@ fun PresetsManagerScreen(
                         Icon(
                             imageVector = Icons.Rounded.Tune,
                             contentDescription = null,
-                            tint = LightOutline,
+                            tint = MaterialTheme.colorScheme.outline,
                             modifier = Modifier.size(52.dp)
                         )
                         Text(
@@ -347,7 +410,7 @@ fun PresetsManagerScreen(
                         Text(
                             text = "با دکمه «افزودن گزینه» می‌توانید مقادیر دلخواه را اضافه کنید یا با دکمه «دیفالت» مقادیر استاندارد را بازیابی نمایید.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = LightOnSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
                     }
@@ -367,7 +430,7 @@ fun PresetsManagerScreen(
                         Text(
                             text = "${activeSection.title} | ${DateUtils.formatNumber(displayedOptions.size)} مورد ثبت‌شده",
                             style = MaterialTheme.typography.labelMedium,
-                            color = LightOnSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     items(displayedOptions, key = { it.id }) { opt ->
@@ -430,18 +493,14 @@ fun PresetsManagerScreen(
             initialValue = "",
             isEnglish = activeSection.isEnglishInput,
             helperHint = when (selectedSectionKey) {
-                BranchPresets.OPT_BRAND -> "نام برند را به انگلیسی وارد کنید"
-                BranchPresets.OPT_MODEL -> "نام مدل را به انگلیسی برای برند «$selectedBrandForModels» وارد کنید"
+                BranchPresets.OPT_BRAND -> "نام برند را به انگلیسی برای گروه «$activeItemGroup» وارد کنید"
+                BranchPresets.OPT_MODEL -> "نام مدل را به انگلیسی برای زیرگروه «$activeItemGroup» وارد کنید"
                 BranchPresets.OPT_HARDWARE -> "مقدار سخت‌افزاری را وارد کنید"
                 else -> "عنوان گزینه جدید را وارد نمایید"
             },
             onDismiss = { showAddDialog = false },
             onSave = { newVal ->
-                if (selectedSectionKey == BranchPresets.OPT_MODEL && selectedBrandForModels.isBlank()) {
-                    viewModel.showToast("ابتدا یک برند برای این دسته تعریف یا انتخاب کنید.")
-                } else {
-                    viewModel.addConfigOption(selectedSectionKey, activeItemGroup, newVal)
-                }
+                viewModel.addConfigOption(selectedSectionKey, activeItemGroup, newVal)
                 showAddDialog = false
             }
         )

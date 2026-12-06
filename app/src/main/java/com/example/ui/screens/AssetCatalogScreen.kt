@@ -403,7 +403,7 @@ fun AssetCatalogScreen(
                                     secondaryIpAddress = "",
                                     macAddress = "",
                                     voipExtension = "",
-                                    isNetworkEnabled = false,
+                                    isNetworkEnabled = asset.category in listOf("کامپیوتر", "چاپگر", "اسکنر", "تلفن VoIP", "تجهیزات شبکه", "تبلت و لپ‌تاپ"),
                                     status = "موجود در انبار",
                                     currentEmployeeId = null,
                                     currentEmployeeName = ""
@@ -442,7 +442,7 @@ fun AssetCatalogScreen(
                                     secondaryIpAddress = "",
                                     macAddress = "",
                                     voipExtension = "",
-                                    isNetworkEnabled = false,
+                                    isNetworkEnabled = asset.category in listOf("کامپیوتر", "چاپگر", "اسکنر", "تلفن VoIP", "تجهیزات شبکه", "تبلت و لپ‌تاپ"),
                                     status = "موجود در انبار",
                                     currentEmployeeId = null,
                                     currentEmployeeName = ""

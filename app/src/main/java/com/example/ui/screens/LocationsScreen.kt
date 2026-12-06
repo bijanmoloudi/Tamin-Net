@@ -99,7 +99,7 @@ fun LocationsScreen(
                 .padding(innerPadding)
                 .testTag("locations_screen")
         ) {
-            Surface(color = Color.White, shadowElevation = 2.dp) {
+            Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -120,7 +120,7 @@ fun LocationsScreen(
                                 },
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = BrandNavyPrimary,
+                                color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -131,7 +131,7 @@ fun LocationsScreen(
                                     "${DateUtils.formatNumber(jobRoles.size)} سمت سازمانی قابل انتخاب در فرم پرسنل"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = LightOnSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
 
@@ -151,7 +151,7 @@ fun LocationsScreen(
                                 onClick = { showResetRolesConfirm = true },
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = StatusWarningContainer,
+                                    containerColor = StatusWarning.copy(alpha = 0.16f),
                                     contentColor = StatusWarning
                                 ),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -169,7 +169,7 @@ fun LocationsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(LightSurfaceContainer)
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
                             .padding(4.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -181,7 +181,7 @@ fun LocationsScreen(
                             val selected = activeSubTab == idx
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (selected) BrandNavyPrimary else Color.Transparent,
+                                color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(10.dp))
@@ -196,7 +196,7 @@ fun LocationsScreen(
                                         text = label,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) Color.White else LightOnSurfaceVariant,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -222,7 +222,7 @@ fun LocationsScreen(
                             Icon(
                                 imageVector = Icons.Rounded.MeetingRoom,
                                 contentDescription = null,
-                                tint = LightOutline,
+                                tint = MaterialTheme.colorScheme.outline,
                                 modifier = Modifier.size(56.dp)
                             )
                             Text(
@@ -336,16 +336,16 @@ fun LocationsScreen(
                                     text = groupTitle,
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
-                                    color = BrandNavyPrimary
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = BrandTealContainer.copy(alpha = 0.35f)
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
                                 ) {
                                     Text(
                                         text = "${DateUtils.formatNumber(rolesInGroup.size)} سمت",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = BrandNavyPrimary,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                     )
                                 }
@@ -369,13 +369,13 @@ fun LocationsScreen(
                                         modifier = Modifier
                                             .size(40.dp)
                                             .clip(RoundedCornerShape(11.dp))
-                                            .background(BrandTealContainer.copy(alpha = 0.35f)),
+                                            .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Badge,
                                             contentDescription = null,
-                                            tint = BrandNavyPrimary,
+                                            tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
@@ -489,8 +489,8 @@ private fun LocationCard(
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onViewAssets),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = BorderStroke(1.dp, CardBorderStroke)
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
             modifier = Modifier
@@ -503,7 +503,7 @@ private fun LocationCard(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(if (location.isStorage) StatusInfoContainer else StatusSuccessContainer),
+                    .background(if (location.isStorage) StatusInfo.copy(alpha = 0.14f) else StatusSuccess.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -519,7 +519,7 @@ private fun LocationCard(
                     text = location.name,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = LightOnSurface,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -530,7 +530,7 @@ private fun LocationCard(
                         if (location.roomCode.isNotBlank()) add("اتاق ${DateUtils.toPersianDigits(location.roomCode)}")
                     }.joinToString(" | "),
                     style = MaterialTheme.typography.bodySmall,
-                    color = LightOnSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -538,19 +538,19 @@ private fun LocationCard(
 
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = LightSurfaceContainer
+                color = MaterialTheme.colorScheme.surfaceContainerLow
             ) {
                 Text(
                     text = "${DateUtils.formatNumber(assetCount)} تجهیز",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    color = BrandNavyPrimary,
+                    color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
 
             IconButton(onClick = onEdit, modifier = Modifier.size(38.dp)) {
-                Icon(Icons.Rounded.Edit, contentDescription = "ویرایش واحد", tint = BrandNavyPrimary, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Edit, contentDescription = "ویرایش واحد", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
             }
             IconButton(onClick = onDelete, modifier = Modifier.size(38.dp)) {
                 Icon(Icons.Rounded.DeleteOutline, contentDescription = "حذف واحد", tint = StatusError, modifier = Modifier.size(18.dp))

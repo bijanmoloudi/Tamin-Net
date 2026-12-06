@@ -45,7 +45,7 @@ fun LocationDialog(
                 .fillMaxWidth(0.95f)
                 .widthIn(max = 540.dp),
             shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White)
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
             Column {
                 Row(
@@ -146,7 +146,7 @@ fun LocationDialog(
                                 Text(
                                     "تجهیزات مستقر در انبار به عنوان موجودی آماده تحویل محاسبه می‌شوند.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = LightOnSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Switch(checked = isStorage, onCheckedChange = { isStorage = it })
@@ -154,7 +154,7 @@ fun LocationDialog(
                     }
                 }
 
-                HorizontalDivider(color = LightOutlineVariant)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

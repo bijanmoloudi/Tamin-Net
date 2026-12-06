@@ -48,7 +48,7 @@ fun SystemStatusDialog(
                 .heightIn(max = 640.dp)
                 .testTag("system_status_dialog"),
             shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White)
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -98,7 +98,7 @@ fun SystemStatusDialog(
                         item {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
-                                color = StatusSuccessContainer,
+                                color = StatusSuccess.copy(alpha = 0.14f),
                                 border = BorderStroke(1.dp, StatusSuccess.copy(alpha = 0.35f)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -118,7 +118,7 @@ fun SystemStatusDialog(
                                         Text(
                                             text = "هیچ تیکت باز، تداخل IP یا کمبود قطعه مصرفی در این شعبه گزارش نشده است.",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = LightOnSurfaceVariant
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
@@ -138,7 +138,7 @@ fun SystemStatusDialog(
                         items(ipConflicts) { conflict ->
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = StatusErrorContainer,
+                                color = StatusError.copy(alpha = 0.12f),
                                 border = BorderStroke(1.dp, StatusError.copy(alpha = 0.35f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -165,7 +165,7 @@ fun SystemStatusDialog(
                                         Text(
                                             text = "تجهیزات: ${conflict.assetCodes.joinToString(" ، ")}",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = LightOnSurface
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
                                     }
                                     Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = StatusError)
@@ -186,7 +186,7 @@ fun SystemStatusDialog(
                         items(openTickets.take(5), key = { it.id }) { tk ->
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = StatusWarningContainer.copy(alpha = 0.7f),
+                                color = StatusWarning.copy(alpha = 0.14f),
                                 border = BorderStroke(1.dp, StatusWarning.copy(alpha = 0.35f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -207,12 +207,12 @@ fun SystemStatusDialog(
                                             text = "${tk.assetTitle} (${tk.assetCode}) | ${tk.priority}",
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.Bold,
-                                            color = LightOnSurface
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
                                             text = "${tk.issueDescription} (${tk.status})",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = LightOnSurfaceVariant
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = StatusWarning)
@@ -233,7 +233,7 @@ fun SystemStatusDialog(
                         items(lowStockConsumables.take(5), key = { it.id }) { item ->
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = Color(0xFFF3E8FF),
+                                color = AccentPurple.copy(alpha = 0.14f),
                                 border = BorderStroke(1.dp, AccentPurple.copy(alpha = 0.3f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -254,12 +254,12 @@ fun SystemStatusDialog(
                                             text = item.name,
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.Bold,
-                                            color = LightOnSurface
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
                                             text = "موجودی فعلی: ${DateUtils.formatNumber(item.quantity)} ${item.unit} (حداقل مجاز: ${DateUtils.formatNumber(item.minThreshold)})",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = LightOnSurfaceVariant
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = AccentPurple)
@@ -271,8 +271,8 @@ fun SystemStatusDialog(
                     item {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = LightSurfaceContainerLow,
-                            border = BorderStroke(1.dp, LightOutlineVariant),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -283,18 +283,18 @@ fun SystemStatusDialog(
                                     text = "خلاصه وضعیت سامانه شعبه",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
-                                    color = BrandNavyPrimary
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
                                     text = "کل اموال ثبت‌شده: ${DateUtils.formatNumber(totalAssets)} | نود متصل: ${DateUtils.formatNumber(activeNodes)} | نود آزاد: ${DateUtils.formatNumber(idleNodes)}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = LightOnSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
                                     text = "نسخه برنامه تأمین نت: ${DateUtils.toPersianDigits(BuildConfig.VERSION_NAME)} (کد ساخت ${DateUtils.formatNumber(BuildConfig.VERSION_CODE)})",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = BrandNavyPrimary,
+                                    color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.testTag("system_status_version_text")
                                 )
                             }
@@ -302,7 +302,7 @@ fun SystemStatusDialog(
                     }
                 }
 
-                HorizontalDivider(color = LightOutlineVariant)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

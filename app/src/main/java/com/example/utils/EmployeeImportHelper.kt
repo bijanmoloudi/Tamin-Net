@@ -72,6 +72,24 @@ object EmployeeImportHelper {
         }
     }
 
+    fun generateEmployeeCsvTemplateFile(context: Context): File? {
+        return try {
+            val exportDir = File(context.cacheDir, "exports")
+            if (!exportDir.exists()) exportDir.mkdirs()
+            val file = File(exportDir, "TaminNet_Personnel_Template.csv")
+            val csvContent = buildString {
+                append("\uFEFF") // UTF-8 BOM so Microsoft Excel opens Persian characters cleanly
+                appendLine("نام و نام خانوادگی,شماره پرسنلی,کد ملی,شماره موبایل,واحد سازمانی,سمت سازمانی,داخلی تلفن")
+                appendLine("نمونه: علی رضایی,123456,0012345678,09120000000,وصول حق بیمه,کارشناس وصول حق بیمه,201")
+            }
+            file.writeText(csvContent, StandardCharsets.UTF_8)
+            file
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
     fun isXlsxZipBytes(rawBytes: ByteArray): Boolean {
         return rawBytes.size >= 4 &&
             rawBytes[0] == 0x50.toByte() &&

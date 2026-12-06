@@ -77,22 +77,17 @@ object BranchPresets {
         "رک شعبه ادغامی"
     )
 
-    // 20 Standard organizational job roles aligned with desktop (src/utils/jobRoles.ts)
+    // 20 Standard organizational job roles in 9 groups aligned 100% with desktop (src/utils/jobRoles.ts)
     val jobRoleGroups: List<Pair<String, List<String>>> = listOf(
         "ریاست و معاونت" to listOf("رئیس شعبه", "معاون شعبه"),
         "فناوری اطلاعات" to listOf("مسئول واحد فناوری اطلاعات", "کارشناس فناوری اطلاعات"),
-        "اداری و مالی" to listOf("مسئول واحد اداری", "کارشناس اداری", "مسئول واحد مالی", "کارشناس مالی"),
+        "اداری" to listOf("مسئول واحد اداری", "کارشناس اداری"),
+        "مالی" to listOf("مسئول واحد مالی", "کارشناس مالی"),
         "اجرائیات و مطالبات" to listOf("مسئول واحد اجرائیات", "کارشناس اجرائیات", "مسئول مطالبات"),
         "وصول حق بیمه" to listOf("مسئول واحد وصول حق بیمه", "کارشناس وصول حق بیمه"),
-        "فنی، نام‌نویسی و بازرسی" to listOf(
-            "مسئول واحد فنی بیمه‌شدگان",
-            "کارشناس فنی بیمه‌شدگان",
-            "مسئول تعهدات بیمه‌ای",
-            "مسئول واحد نام‌نویسی",
-            "کارشناس نام‌نویسی",
-            "مسئول واحد بازرسی",
-            "کارشناس بازرسی"
-        )
+        "فنی بیمه‌شدگان و تعهدات" to listOf("مسئول واحد فنی بیمه‌شدگان", "کارشناس فنی بیمه‌شدگان", "مسئول تعهدات بیمه‌ای"),
+        "نام‌نویسی" to listOf("مسئول واحد نام‌نویسی", "کارشناس نام‌نویسی"),
+        "بازرسی" to listOf("مسئول واحد بازرسی", "کارشناس بازرسی")
     )
 
     val commonJobRoles: List<String> = jobRoleGroups.flatMap { it.second }
@@ -129,8 +124,10 @@ object BranchPresets {
         "Genius", "HP", "Lenovo", "Microsoft", "Master Tech"
     )
     val defaultCartridgeModels = listOf(
-        "HP 05A", "HP 12A", "HP 26A", "HP 35A", "HP 53A", "HP 59A",
-        "HP 78A", "HP 80A", "HP 83A", "HP 85A", "HP 87A", "HP 151A",
+        "HP 05A", "HP 12A", "HP 26A", "HP 35A", "HP 37A", "HP 49A",
+        "HP 53A", "HP 58A", "HP 59A", "HP 78A", "HP 80A", "HP 83A",
+        "HP 85A", "HP 87A", "HP 151A",
+        "G&B 1402", "Gplus G123", "Gplus L2540",
         "Canon 719", "Canon 725", "Canon 728", "Canon 057",
         "Samsung MLT-D111S", "Samsung MLT-D101S", "Brother TN-2320"
     )
@@ -181,6 +178,7 @@ object BranchPresets {
             "HP" to listOf("ProDesk 400 G7", "ProDesk 600 G6", "EliteDesk 800 G6", "ProOne 440 G9", "t640 Thin Client"),
             "Lenovo" to listOf("ThinkCentre M70q", "ThinkCentre M720s", "IdeaCentre AIO 3", "V50a AIO"),
             "Dell" to listOf("OptiPlex 3080", "OptiPlex 5090", "OptiPlex 7010", "Wyse 3040", "Wyse 5070"),
+            "Dell Wyse" to listOf("Wyse 3040", "Wyse 5070"),
             "Asus" to listOf("ExpertCenter D500", "Vivo AIO V241", "PN64 Mini PC"),
             "MSI" to listOf("PRO AP241", "PRO AP242", "Cubi 5 12M"),
             "Master Tech" to listOf("MP500", "MP600", "MP700", "AIO 24G"),

@@ -822,7 +822,7 @@ private fun TicketMiniStat(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = LightOnSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1
             )
         }
@@ -836,15 +836,15 @@ private fun MaintenanceTicketCard(
     onAdvanceStatus: (String) -> Unit
 ) {
     val (statusColor, statusBg) = when (ticket.status) {
-        "تکمیل شده" -> StatusSuccess to StatusSuccessContainer
-        "در حال تعمیر" -> StatusInfo to StatusInfoContainer
-        else -> StatusWarning to StatusWarningContainer
+        "تکمیل شده" -> StatusSuccess to StatusSuccess.copy(alpha = 0.14f)
+        "در حال تعمیر" -> StatusInfo to StatusInfo.copy(alpha = 0.14f)
+        else -> StatusWarning to StatusWarning.copy(alpha = 0.14f)
     }
 
     val priorityColor = when (ticket.priority) {
         "حیاتی" -> StatusError
         "فوری" -> StatusWarning
-        else -> LightOnSurfaceVariant
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     Card(

@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.AppDatabase
 import com.example.data.local.entities.*
 import com.example.data.repository.AssetRepository
+import com.example.data.repository.DuplicateRecordException
 import android.os.Build
 import com.example.ui.theme.AppDarkMode
 import com.example.ui.theme.AppFontScale
@@ -256,6 +257,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     val storageAssetCount: StateFlow<Int> = activeBranch
         .flatMapLatest { b -> if (b == null) flowOf(0) else repository.getStorageAssetCount(b.id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val repairAssetCount: StateFlow<Int> = activeBranch
+        .flatMapLatest { b -> if (b == null) flowOf(0) else repository.getRepairAssetCount(b.id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val scrapAssetCount: StateFlow<Int> = activeBranch
+        .flatMapLatest { b -> if (b == null) flowOf(0) else repository.getScrapAssetCount(b.id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     val repairOrScrapCount: StateFlow<Int> = activeBranch
@@ -613,17 +622,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun saveConsumable(item: ConsumableEntity) {
         val branchId = activeBranch.value?.id ?: return
         viewModelScope.launch {
-            repository.saveConsumable(item.copy(branchId = branchId))
-            if (item.category.isNotBlank()) {
-                repository.insertOption(
-                    ConfigOptionEntity(
-                        category = BranchPresets.OPT_CONSUMABLE_CAT,
-                        itemGroup = "ALL",
-                        optionValue = item.category.trim()
+            try {
+                repository.saveConsumable(item.copy(branchId = branchId))
+                if (item.category.isNotBlank()) {
+                    repository.insertOption(
+                        ConfigOptionEntity(
+                            category = BranchPresets.OPT_CONSUMABLE_CAT,
+                            itemGroup = "ALL",
+                            optionValue = item.category.trim()
+                        )
                     )
-                )
+                }
+                showToast("کالای مصرفی «${item.name}» ثبت شد.")
+            } catch (e: DuplicateRecordException) {
+                showToast(e.message ?: "شماره سریال وارد شده تکراری است.")
             }
-            showToast("کالای مصرفی «${item.name}» ثبت شد.")
         }
     }
 
@@ -779,31 +792,35 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun saveAsset(asset: AssetEntity) {
         val branchId = activeBranch.value?.id ?: return
         viewModelScope.launch {
-            val isNew = asset.id == 0L
-            val savedId = repository.saveAsset(asset.copy(branchId = branchId))
-            val savedAsset = repository.getAssetById(savedId)
-            // Auto-learn newly typed or camera-scanned brand & model into quick-select presets (#13)
-            val isPcCase = asset.category == "کامپیوتر" && asset.computerType == "کیس"
-            if (!isPcCase) {
-                repository.ensureBrandAndModelSaved(asset.category, asset.brand, asset.model, subType = asset.computerType)
-            } else {
-                if (asset.motherboard.isNotBlank()) {
-                    repository.insertOption(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_MOTHERBOARD, optionValue = asset.motherboard))
+            try {
+                val isNew = asset.id == 0L
+                val savedId = repository.saveAsset(asset.copy(branchId = branchId))
+                val savedAsset = repository.getAssetById(savedId)
+                // Auto-learn newly typed or camera-scanned brand & model into quick-select presets (#13)
+                val isPcCase = asset.category == "کامپیوتر" && asset.computerType == "کیس"
+                if (!isPcCase) {
+                    repository.ensureBrandAndModelSaved(asset.category, asset.brand, asset.model, subType = asset.computerType)
+                } else {
+                    if (asset.motherboard.isNotBlank()) {
+                        repository.insertOption(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_MOTHERBOARD, optionValue = asset.motherboard))
+                    }
+                    if (asset.caseName.isNotBlank()) {
+                        repository.insertOption(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_CASE_NAME, optionValue = asset.caseName))
+                    }
                 }
-                if (asset.caseName.isNotBlank()) {
-                    repository.insertOption(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_CASE_NAME, optionValue = asset.caseName))
+                showAddEditAssetDialog.value = null
+                val displayCode = savedAsset?.assetCode ?: asset.assetCode
+                val isUnlabeled = savedAsset?.hasAssetTag == false || !asset.hasAssetTag
+                val toast = when {
+                    isNew && isUnlabeled -> "تجهیز فاقد برچسب با شناسه $displayCode ثبت شد."
+                    isNew -> "تجهیز $displayCode با موفقیت ثبت شد."
+                    isUnlabeled -> "تغییرات تجهیز فاقد برچسب ($displayCode) ذخیره شد."
+                    else -> "تغییرات تجهیز $displayCode ذخیره شد."
                 }
+                showToast(toast)
+            } catch (e: DuplicateRecordException) {
+                showToast(e.message ?: "کد اموال وارد شده تکراری است.")
             }
-            showAddEditAssetDialog.value = null
-            val displayCode = savedAsset?.assetCode ?: asset.assetCode
-            val isUnlabeled = savedAsset?.hasAssetTag == false || !asset.hasAssetTag
-            val toast = when {
-                isNew && isUnlabeled -> "تجهیز فاقد برچسب با شناسه $displayCode ثبت شد."
-                isNew -> "تجهیز $displayCode با موفقیت ثبت شد."
-                isUnlabeled -> "تغییرات تجهیز فاقد برچسب ($displayCode) ذخیره شد."
-                else -> "تغییرات تجهیز $displayCode ذخیره شد."
-            }
-            showToast(toast)
         }
     }
 
@@ -940,6 +957,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             ExcelExportHelper.shareExportedFile(getApplication(), file, "فایل نمونه ورود گروهی پرسنل تأمین نت")
         } else {
             showToast("خطا در ساخت فایل نمونه")
+        }
+    }
+
+    fun exportEmployeeCsvTemplate() {
+        val file = EmployeeImportHelper.generateEmployeeCsvTemplateFile(getApplication())
+        if (file != null) {
+            ExcelExportHelper.shareExportedFile(getApplication(), file, "فایل نمونه CSV ورود گروهی پرسنل تأمین نت")
+        } else {
+            showToast("خطا در ساخت فایل نمونه CSV")
         }
     }
 
@@ -1151,14 +1177,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             showToast("این تجهیز هنوز به همکاری تحویل داده نشده است.")
             return
         }
-        val empAssets = if (matchedEmp.id > 0L) {
-            allAssets.value.filter { it.currentEmployeeId == matchedEmp.id }.ifEmpty { listOf(asset) }
-        } else {
-            listOf(asset)
-        }
-        val file = ExcelExportHelper.exportEmployeeAssetsToExcel(getApplication(), branch, matchedEmp, empAssets)
+        val file = ExcelExportHelper.exportEmployeeAssetsToExcel(getApplication(), branch, matchedEmp, listOf(asset))
         if (file != null) {
-            ExcelExportHelper.shareExportedFile(getApplication(), file, "صورتجلسه تحویل ${matchedEmp.fullName}")
+            ExcelExportHelper.shareExportedFile(getApplication(), file, "صورتجلسه تحویل ${asset.assetCode} - ${matchedEmp.fullName}")
         } else {
             showToast("خطا در صدور صورتجلسه تحویل")
         }
@@ -1305,11 +1326,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         policy: UsbSyncConflictPolicy
     ): UsbSyncReport {
         val pkg = BranchBackupHelper.fromSyncPackageJson(jsonStr)
-        val preferIncoming = when (policy) {
-            UsbSyncConflictPolicy.PREFER_WINDOWS -> true
-            UsbSyncConflictPolicy.PREFER_ANDROID -> false
-            UsbSyncConflictPolicy.SMART_MERGE -> false
-        }
 
         var branchesAdded = 0
         var assetsAdded = 0
@@ -1329,7 +1345,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         pkg.branches.forEach { branchPayload ->
             val stats = repository.mergeBranchPayload(
                 incoming = branchPayload,
-                preferIncomingOnConflict = preferIncoming
+                policy = policy
             )
             if (firstTargetBranchId == null) firstTargetBranchId = stats.targetBranchId
             branchesAdded += stats.branchAdded
@@ -1397,7 +1413,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             },
             onExportPackage = { buildFullSyncPackageJson() },
             onMergePackage = { body, reqPolicy ->
-                val effectivePolicy = if (reqPolicy == UsbSyncConflictPolicy.SMART_MERGE) _usbSyncPolicy.value else reqPolicy
+                val effectivePolicy = reqPolicy ?: _usbSyncPolicy.value
                 val report = mergeIncomingSyncJson(body, effectivePolicy)
                 val mergedOut = buildFullSyncPackageJson()
                 report to mergedOut

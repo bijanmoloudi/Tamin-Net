@@ -103,7 +103,7 @@ class UsbSyncServer(
     private val port: Int = DEFAULT_PORT,
     private val onPingInfo: suspend () -> JSONObject,
     private val onExportPackage: suspend () -> String,
-    private val onMergePackage: suspend (jsonBody: String, policy: UsbSyncConflictPolicy) -> Pair<UsbSyncReport, String>,
+    private val onMergePackage: suspend (jsonBody: String, policy: UsbSyncConflictPolicy?) -> Pair<UsbSyncReport, String>,
     private val onStatusUpdate: (String) -> Unit
 ) {
     companion object {
@@ -220,7 +220,7 @@ class UsbSyncServer(
                         put("sourcePlatform", "ANDROID")
                         put("deviceName", deviceLabel)
                         put("sourceDevice", deviceLabel)
-                        put("schemaVersion", 8)
+                        put("schemaVersion", 9)
                         put("port", port)
                         put("pinRequired", true)
                     }
@@ -241,8 +241,13 @@ class UsbSyncServer(
                         return
                     }
                     onStatusUpdate("در حال دریافت و ادغام هوشمند با نسخه ویندوز...")
-                    val policy = UsbSyncConflictPolicy.fromKey(queryParams["policy"])
-                    val (report, mergedPackageJson) = onMergePackage(bodyString, policy)
+                    val rawPolicyParam = queryParams["policy"]?.trim()
+                    val explicitPolicy = if (!rawPolicyParam.isNullOrBlank()) {
+                        UsbSyncConflictPolicy.fromKey(rawPolicyParam)
+                    } else {
+                        null
+                    }
+                    val (report, mergedPackageJson) = onMergePackage(bodyString, explicitPolicy)
                     val mergedObj = JSONObject(mergedPackageJson)
                     val responseObj = JSONObject().apply {
                         put("status", "ok")

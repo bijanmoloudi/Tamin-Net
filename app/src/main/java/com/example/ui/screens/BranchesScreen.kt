@@ -114,14 +114,24 @@ fun BranchesScreen(
                             shape = RoundedCornerShape(14.dp)
                         )
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            val isCodeInvalid = branchCode.isNotEmpty() && branchCode.length != 4
                             OutlinedTextField(
                                 value = branchCode,
-                                onValueChange = { branchCode = DateUtils.toEnglishDigits(it).filter { c -> c.isDigit() }.take(6) },
+                                onValueChange = { branchCode = DateUtils.toEnglishDigits(it).filter { c -> c.isDigit() }.take(4) },
                                 label = {
                                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                        Text("کد شعبه")
+                                        RequiredFieldLabel("کد شعبه")
                                     }
                                 },
+                                placeholder = { Text("4120", fontFamily = JetBrainsMonoFontFamily) },
+                                isError = isCodeInvalid,
+                                supportingText = if (isCodeInvalid) {
+                                    {
+                                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                            Text("دقیقاً ۴ رقم")
+                                        }
+                                    }
+                                } else null,
                                 textStyle = TextStyle(
                                     fontFamily = JetBrainsMonoFontFamily,
                                     fontWeight = FontWeight.Bold,
@@ -129,20 +139,36 @@ fun BranchesScreen(
                                 ),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 singleLine = true,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("branches_code_input"),
                                 shape = RoundedCornerShape(14.dp)
                             )
                         }
                     }
 
-                    OutlinedTextField(
-                        value = city,
-                        onValueChange = { city = it },
-                        label = { Text("شهر") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = province,
+                            onValueChange = { province = it },
+                            label = { Text("استان") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("branches_province_input"),
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        OutlinedTextField(
+                            value = city,
+                            onValueChange = { city = it },
+                            label = { Text("شهر") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("branches_city_input"),
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                    }
 
                     OutlinedTextField(
                         value = orgTitle,
@@ -256,9 +282,10 @@ fun BranchesScreen(
                         }
                     }
 
+                    val isValidBranchForm = branchName.isNotBlank() && branchCode.length == 4
                     Button(
                         onClick = {
-                            if (branchName.isNotBlank()) {
+                            if (isValidBranchForm) {
                                 viewModel.updateActiveBranch(
                                     branchCode = branchCode,
                                     branchName = branchName,
@@ -269,9 +296,11 @@ fun BranchesScreen(
                                     subnetPrefix = subnetPrefix,
                                     secondarySubnetPrefix = if (hasSecondarySubnet) secondarySubnetPrefix else ""
                                 )
+                            } else if (branchCode.length != 4) {
+                                viewModel.showToast("کد شعبه باید دقیقاً ۴ رقم باشد.")
                             }
                         },
-                        enabled = branchName.isNotBlank(),
+                        enabled = isValidBranchForm,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)

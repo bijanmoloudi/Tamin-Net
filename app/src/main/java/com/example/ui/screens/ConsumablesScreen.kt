@@ -141,16 +141,20 @@ fun ConsumablesScreen(
                 val sortedDesc = issues.sortedByDescending { it.issuedAt }
                 val latest = sortedDesc.first()
                 val linkedItem = consumablesBySerial[serialKey]
+                val isReturned = latest.actionType.startsWith("عودت")
+                val derivedFallbackStatus = when {
+                    isReturned && (latest.actionType.contains("خراب") || latest.actionType.contains("اسقاط")) -> "خراب / اسقاط"
+                    isReturned -> "موجود در انبار"
+                    else -> "تحویل به همکار"
+                }
                 SerialMovementGroup(
                     serialNumber = serialKey,
                     itemName = linkedItem?.name?.ifBlank { latest.consumableName } ?: latest.consumableName,
                     category = linkedItem?.category?.ifBlank { latest.category } ?: latest.category,
-                    currentStatus = linkedItem?.status?.ifBlank {
-                        if (latest.actionType == "عودت به انبار") "موجود در انبار" else "تحویل به همکار"
-                    } ?: if (latest.actionType == "عودت به انبار") "موجود در انبار" else "تحویل به همکار",
+                    currentStatus = linkedItem?.status?.ifBlank { derivedFallbackStatus } ?: derivedFallbackStatus,
                     currentHolder = linkedItem?.currentEmployeeName?.ifBlank {
-                        if (latest.actionType == "عودت به انبار") "" else latest.employeeName
-                    } ?: if (latest.actionType == "عودت به انبار") "" else latest.employeeName,
+                        if (isReturned) "" else latest.employeeName
+                    } ?: if (isReturned) "" else latest.employeeName,
                     events = sortedDesc,
                     latestTimestamp = latest.issuedAt
                 )

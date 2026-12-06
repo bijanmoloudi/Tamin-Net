@@ -1146,10 +1146,10 @@ class ExampleRobolectricTest {
         // 4. Verify complete 3-step chronological timeline for serial CRG-05A-9901
         val timeline = db.consumableIssueDao().getIssuesBySerial(branchId, "CRG-05A-9901").first()
         assertEquals(3, timeline.size)
-        assertEquals("تحویل به همکار", timeline[0].actionType)
+        assertEquals("تحویل اولیه", timeline[0].actionType)
         assertEquals("انبار فناوری اطلاعات", timeline[0].fromEmployeeName)
         assertEquals("علی رضایی", timeline[0].employeeName)
-        assertEquals("جابجایی بین همکاران", timeline[1].actionType)
+        assertEquals("جابجایی همکار", timeline[1].actionType)
         assertEquals("علی رضایی", timeline[1].fromEmployeeName)
         assertEquals("مریم کریمی", timeline[1].employeeName)
         assertEquals("عودت به انبار", timeline[2].actionType)
@@ -1810,5 +1810,442 @@ class ExampleRobolectricTest {
         val printerNode = db.networkNodeDao().getNodeByCode(branchId, "A09")!!
         assertEquals("172.31.11.72", printerNode.ipAddress)
         assertEquals("", printerNode.secondaryIpAddress)
+    }
+
+    @Test
+    fun `audit P0 usb sync status returns schemaVersion 9 and forwards explicit MERGE_LATEST policy`() = runBlocking {
+        val port = 19475 + (System.currentTimeMillis() % 500).toInt()
+        var capturedPolicy: UsbSyncConflictPolicy? = UsbSyncConflictPolicy.PREFER_ANDROID
+        var mergeCalled = false
+
+        val server = UsbSyncServer(
+            port = port,
+            onPingInfo = { org.json.JSONObject().apply { put("branchCount", 1) } },
+            onExportPackage = { "{}" },
+            onMergePackage = { _, policy ->
+                mergeCalled = true
+                capturedPolicy = policy
+                com.example.utils.UsbSyncReport() to "{}"
+            },
+            onStatusUpdate = {}
+        )
+        assertTrue(server.start(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)))
+        try {
+            // 1. GET /api/v1/status must report schemaVersion = 9
+            val statusConn = java.net.URL("http://127.0.0.1:$port/api/v1/status").openConnection() as java.net.HttpURLConnection
+            statusConn.requestMethod = "GET"
+            statusConn.setRequestProperty("X-Sync-Token", server.sessionPin)
+            statusConn.connectTimeout = 2000
+            statusConn.readTimeout = 2000
+            assertEquals(200, statusConn.responseCode)
+            val statusJson = org.json.JSONObject(statusConn.inputStream.bufferedReader().readText())
+            assertEquals(9, statusJson.getInt("schemaVersion"))
+            statusConn.disconnect()
+
+            // 2. POST /api/v1/sync?policy=MERGE_LATEST must pass explicit SMART_MERGE (non-null)
+            val syncConn = java.net.URL("http://127.0.0.1:$port/api/v1/sync?policy=MERGE_LATEST").openConnection() as java.net.HttpURLConnection
+            syncConn.requestMethod = "POST"
+            syncConn.doOutput = true
+            syncConn.setRequestProperty("X-Sync-Token", server.sessionPin)
+            syncConn.setRequestProperty("Content-Type", "application/json")
+            syncConn.outputStream.use { it.write("{}".toByteArray()) }
+            assertEquals(200, syncConn.responseCode)
+            syncConn.disconnect()
+            assertTrue(mergeCalled)
+            assertEquals(UsbSyncConflictPolicy.SMART_MERGE, capturedPolicy)
+
+            // 3. POST /api/v1/sync without policy query param passes null so ViewModel falls back to local preference
+            mergeCalled = false
+            capturedPolicy = UsbSyncConflictPolicy.PREFER_WINDOWS
+            val fallbackConn = java.net.URL("http://127.0.0.1:$port/api/v1/sync").openConnection() as java.net.HttpURLConnection
+            fallbackConn.requestMethod = "POST"
+            fallbackConn.doOutput = true
+            fallbackConn.setRequestProperty("X-Sync-Token", server.sessionPin)
+            fallbackConn.setRequestProperty("Content-Type", "application/json")
+            fallbackConn.outputStream.use { it.write("{}".toByteArray()) }
+            assertEquals(200, fallbackConn.responseCode)
+            fallbackConn.disconnect()
+            assertTrue(mergeCalled)
+            assertNull(capturedPolicy)
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `audit P0 3-way policy PREFER_ANDROID preserves local records even when incoming is newer`() = runBlocking {
+        val branchId = repository.createBranch(
+            BranchEntity(branchCode = "6860", branchName = "شعبه اشکذر", subnetPrefix = "172.31.16."),
+            seedDefaultPatchPanels = true
+        )
+        val empId = repository.saveEmployee(
+            EmployeeEntity(branchId = branchId, fullName = "امین جلالی", personnelNumber = "5001", defaultLocation = "درآمد")
+        )
+        val assetId = repository.saveAsset(
+            AssetEntity(
+                branchId = branchId,
+                assetCode = "6860/1001",
+                category = "کامپیوتر",
+                brand = "HP",
+                model = "ProDesk 600",
+                status = "فعال - تحویل",
+                currentEmployeeId = empId,
+                currentEmployeeName = "امین جلالی",
+                currentLocationName = "درآمد",
+                assignedDate = 1000L
+            )
+        )
+        val consId = repository.saveConsumable(
+            ConsumableEntity(
+                branchId = branchId,
+                name = "کارتریج HP 05A",
+                category = "کارتریج",
+                serialNumber = "CRG-6860-1",
+                status = "موجود در انبار",
+                quantity = 1,
+                unit = "کارتریج",
+                updatedAt = 1000L
+            )
+        )
+
+        val incomingJson = """
+            {
+              "schemaVersion": 9,
+              "exportedAt": 9999999999,
+              "branch": {
+                "branchCode": "6860",
+                "branchName": "شعبه اشکذر ویندوز",
+                "subnetPrefix": "172.31.99.",
+                "createdAt": 1000
+              },
+              "locations": [],
+              "employees": [{"fullName": "امین جلالی", "personnelNumber": "5001", "roleTitle": "سمت جدید ویندوز", "defaultLocation": "درآمد"}],
+              "assets": [{
+                "assetCode": "6860/1001",
+                "category": "کامپیوتر",
+                "brand": "Lenovo",
+                "model": "ThinkCentre M90",
+                "status": "موجود در انبار",
+                "currentEmployeeName": "",
+                "currentLocationName": "انبار فناوری اطلاعات",
+                "assignedDate": 9999999999
+              }],
+              "nodes": [{
+                "nodeCode": "A02",
+                "patchPanel": "A",
+                "portNumber": 2,
+                "status": "active",
+                "ipAddress": "172.31.16.55"
+              }],
+              "consumables": [{
+                "name": "کارتریج HP 05A",
+                "category": "کارتریج",
+                "serialNumber": "CRG-6860-1",
+                "status": "تحویل به همکار",
+                "currentEmployeeName": "امین جلالی",
+                "quantity": 0,
+                "unit": "کارتریج",
+                "updatedAt": 9999999999
+              }]
+            }
+        """.trimIndent()
+
+        val parsed = BranchBackupHelper.fromJsonString(incomingJson)
+        val summary = repository.mergeBranchPayload(parsed, policy = UsbSyncConflictPolicy.PREFER_ANDROID)
+
+        // Under PREFER_ANDROID, local Android records must NOT be overwritten
+        assertEquals(0, summary.assetsUpdated)
+        assertEquals(0, summary.nodesUpdated)
+        assertEquals(0, summary.consumablesUpdated)
+        val localAsset = db.assetDao().getAssetById(assetId)!!
+        assertEquals("HP", localAsset.brand)
+        assertEquals("فعال - تحویل", localAsset.status)
+        assertEquals("امین جلالی", localAsset.currentEmployeeName)
+        val localNode = db.networkNodeDao().getNodeByCode(branchId, "A02")!!
+        assertEquals("idle", localNode.status)
+        val localCons = db.consumableDao().getConsumableById(consId)!!
+        assertEquals("موجود در انبار", localCons.status)
+    }
+
+    @Test
+    fun `audit P0 merge clears stale foreign keys on return to storage, idle node, skips orphan transfers, and matches non-serial consumables by name and category`() = runBlocking {
+        val branchId = repository.createBranch(
+            BranchEntity(branchCode = "6870", branchName = "شعبه خاتم", subnetPrefix = "172.31.17."),
+            seedDefaultPatchPanels = true
+        )
+        val empId = repository.saveEmployee(
+            EmployeeEntity(branchId = branchId, fullName = "فرهاد رضایی", personnelNumber = "6001", defaultLocation = "پذیرش")
+        )
+        val assetId = repository.saveAsset(
+            AssetEntity(
+                branchId = branchId,
+                assetCode = "6870/2001",
+                category = "کامپیوتر",
+                brand = "HP",
+                model = "EliteDesk",
+                status = "فعال - تحویل",
+                currentEmployeeId = empId,
+                currentEmployeeName = "فرهاد رضایی",
+                currentLocationName = "پذیرش",
+                isNetworkEnabled = true,
+                networkNode = "A03",
+                ipAddress = "172.31.17.30",
+                assignedDate = 1000L
+            )
+        )
+        val consId = repository.saveConsumable(
+            ConsumableEntity(
+                branchId = branchId,
+                name = "کارتریج HP 12A",
+                category = "کارتریج",
+                serialNumber = "CRG-6870-1",
+                status = "تحویل به همکار",
+                currentEmployeeId = empId,
+                currentEmployeeName = "فرهاد رضایی",
+                quantity = 0,
+                unit = "کارتریج",
+                updatedAt = 1000L
+            )
+        )
+        val bulkConsId = repository.saveConsumable(
+            ConsumableEntity(
+                branchId = branchId,
+                name = "پچ‌کورد CAT6 2m",
+                category = "کابل شبکه",
+                compatibleModel = "مدل قدیم",
+                serialNumber = "",
+                status = "موجود در انبار",
+                quantity = 5,
+                unit = "عدد",
+                updatedAt = 1000L
+            )
+        )
+
+        val incomingJson = """
+            {
+              "schemaVersion": 9,
+              "exportedAt": 5000,
+              "branch": {
+                "branchCode": "6870",
+                "branchName": "شعبه خاتم",
+                "subnetPrefix": "172.31.17."
+              },
+              "locations": [],
+              "employees": [],
+              "assets": [{
+                "assetCode": "6870/2001",
+                "category": "کامپیوتر",
+                "brand": "HP",
+                "model": "EliteDesk",
+                "status": "موجود در انبار",
+                "currentEmployeeName": "",
+                "currentLocationName": "انبار فناوری اطلاعات",
+                "assignedDate": 5000
+              }],
+              "nodes": [{
+                "nodeCode": "A03",
+                "patchPanel": "A",
+                "portNumber": 3,
+                "status": "idle",
+                "ipAddress": "",
+                "connectedDeviceTitle": "",
+                "locationOrUser": ""
+              }],
+              "transfers": [{
+                "assetCode": "NON-EXISTENT-9999",
+                "fromEmployeeName": "فرهاد رضایی",
+                "toEmployeeName": "انبار",
+                "transferDate": 5000
+              }],
+              "consumables": [
+                {
+                  "name": "کارتریج HP 12A",
+                  "category": "کارتریج",
+                  "serialNumber": "CRG-6870-1",
+                  "status": "موجود در انبار",
+                  "currentEmployeeName": "",
+                  "quantity": 1,
+                  "unit": "کارتریج",
+                  "updatedAt": 5000
+                },
+                {
+                  "name": "پچ‌کورد CAT6 2m",
+                  "category": "کابل شبکه",
+                  "compatibleModel": "مدل جدید",
+                  "serialNumber": "",
+                  "status": "موجود در انبار",
+                  "quantity": 12,
+                  "unit": "عدد",
+                  "updatedAt": 5000
+                }
+              ]
+            }
+        """.trimIndent()
+
+        repository.mergeBranchPayload(
+            incoming = BranchBackupHelper.fromJsonString(incomingJson),
+            policy = UsbSyncConflictPolicy.PREFER_WINDOWS
+        )
+
+        val mergedAsset = db.assetDao().getAssetById(assetId)!!
+        assertNull("Stale currentEmployeeId must be cleared when asset returns to storage", mergedAsset.currentEmployeeId)
+        assertEquals("", mergedAsset.currentEmployeeName)
+
+        val mergedNode = db.networkNodeDao().getNodeByCode(branchId, "A03")!!
+        assertEquals("idle", mergedNode.status)
+        assertNull("Stale connectedAssetId must be cleared when node becomes idle", mergedNode.connectedAssetId)
+
+        val mergedCons = db.consumableDao().getConsumableById(consId)!!
+        assertEquals("موجود در انبار", mergedCons.status)
+        assertNull("Stale currentEmployeeId must be cleared when consumable returns to storage", mergedCons.currentEmployeeId)
+        assertEquals("", mergedCons.currentEmployeeName)
+
+        // Non-serial consumable must merge by name||category rather than duplicating when compatibleModel differs
+        val allCons = db.consumableDao().getConsumablesByBranchOnce(branchId)
+        assertEquals(2, allCons.size)
+        assertEquals(12, db.consumableDao().getConsumableById(bulkConsId)!!.quantity)
+
+        // Orphan transfer referencing missing asset must NOT be inserted
+        val allTransfers = db.transferDao().getTransferLogsByBranchOnce(branchId)
+        assertTrue(allTransfers.none { it.assetCode == "NON-EXISTENT-9999" || it.assetId == 0L })
+    }
+
+    @Test
+    fun `audit P0 duplicate assetCode and duplicate consumable serialNumber throw DuplicateRecordException`() = runBlocking {
+        val branchId = repository.createBranch(
+            BranchEntity(branchCode = "6880", branchName = "شعبه بهاباد")
+        )
+        repository.saveAsset(
+            AssetEntity(
+                branchId = branchId,
+                assetCode = "6880/3001",
+                category = "مانیتور",
+                brand = "LG",
+                model = "22MK400",
+                status = "موجود در انبار"
+            )
+        )
+        var duplicateAssetThrown = false
+        try {
+            repository.saveAsset(
+                AssetEntity(
+                    branchId = branchId,
+                    assetCode = " 6880/3001 ",
+                    category = "چاپگر",
+                    brand = "HP",
+                    model = "P2055",
+                    status = "موجود در انبار"
+                )
+            )
+        } catch (_: com.example.data.repository.DuplicateRecordException) {
+            duplicateAssetThrown = true
+        }
+        assertTrue("Expected DuplicateRecordException for duplicate assetCode", duplicateAssetThrown)
+
+        repository.saveConsumable(
+            ConsumableEntity(
+                branchId = branchId,
+                name = "ماوس A4Tech",
+                category = "ماوس",
+                serialNumber = "SN-ABC-01",
+                quantity = 1,
+                unit = "عدد"
+            )
+        )
+        var duplicateSerialThrown = false
+        try {
+            repository.saveConsumable(
+                ConsumableEntity(
+                    branchId = branchId,
+                    name = "ماوس دوم",
+                    category = "ماوس",
+                    serialNumber = "sn-abc-01",
+                    quantity = 1,
+                    unit = "عدد"
+                )
+            )
+        } catch (_: com.example.data.repository.DuplicateRecordException) {
+            duplicateSerialThrown = true
+        }
+        assertTrue("Expected DuplicateRecordException for duplicate consumable serialNumber", duplicateSerialThrown)
+    }
+
+    @Test
+    fun `audit P0 and P1 ticket completion, repair vs scrap KPIs, presets parity, and CSV template`() = runBlocking {
+        val branchId = repository.createBranch(
+            BranchEntity(branchCode = "6890", branchName = "شعبه ابرکوه")
+        )
+        val assetId = repository.saveAsset(
+            AssetEntity(
+                branchId = branchId,
+                assetCode = "6890/4001",
+                category = "کامپیوتر",
+                brand = "Dell Wyse",
+                model = "Wyse 5070",
+                status = "فعال - تحویل",
+                currentEmployeeId = null,
+                currentEmployeeName = "محمد صادقی",
+                currentLocationName = "مستمری‌ها"
+            )
+        )
+
+        // 1. Assigned asset count must count status LIKE 'فعال%' even if currentEmployeeId is null
+        assertEquals(1, repository.getAssignedAssetCount(branchId).first())
+
+        // 2. Inserting an already-completed ticket must NOT set asset status to repair
+        repository.insertTicket(
+            MaintenanceTicketEntity(
+                branchId = branchId,
+                ticketNumber = "TKT-6890-001",
+                assetId = assetId,
+                assetCode = "6890/4001",
+                assetTitle = "Dell Wyse Wyse 5070",
+                employeeName = "محمد صادقی",
+                locationName = "مستمری‌ها",
+                issueDescription = "سرویس دوره‌ای",
+                repairType = "سخت‌افزار",
+                repairLocation = "داخل شعبه",
+                status = "تکمیل شده",
+                sentDate = 2000L
+            )
+        )
+        val afterCompletedInsert = db.assetDao().getAssetById(assetId)!!
+        assertEquals("فعال - تحویل", afterCompletedInsert.status)
+        assertNotNull(afterCompletedInsert.lastMaintenanceDate)
+
+        // 3. Opening a repair ticket sets repair status, and completing it restores "فعال - تحویل" using employeeName even when employeeId == null
+        val openTkId = repository.insertTicket(
+            MaintenanceTicketEntity(
+                branchId = branchId,
+                ticketNumber = "TKT-6890-002",
+                assetId = assetId,
+                assetCode = "6890/4001",
+                assetTitle = "Dell Wyse Wyse 5070",
+                employeeName = "محمد صادقی",
+                locationName = "مستمری‌ها",
+                issueDescription = "تعویض آداپتور",
+                repairType = "سخت‌افزار",
+                repairLocation = "برون‌سپاری",
+                status = "در حال تعمیر",
+                sentDate = 3000L
+            )
+        )
+        assertEquals(1, repository.getRepairAssetCount(branchId).first())
+        assertEquals(0, repository.getScrapAssetCount(branchId).first())
+
+        val openTk = db.maintenanceDao().getTicketsByBranchOnce(branchId).first { it.id == openTkId }
+        repository.updateTicket(openTk.copy(status = "تکمیل شده", solutionNotes = "آداپتور نو نصب شد"))
+        val restoredAsset = db.assetDao().getAssetById(assetId)!!
+        assertEquals("فعال - تحویل", restoredAsset.status)
+        assertEquals(0, repository.getRepairAssetCount(branchId).first())
+
+        // 4. Presets parity: 9 jobRoleGroups, 25 cartridge models, Dell Wyse computer models, CSV template
+        assertEquals(9, BranchPresets.jobRoleGroups.size)
+        assertEquals(25, BranchPresets.defaultCartridgeModels.size)
+        assertTrue(BranchPresets.modelsForBrand("کامپیوتر", "Dell Wyse").containsAll(listOf("Wyse 3040", "Wyse 5070")))
+        val csvTemplate = EmployeeImportHelper.generateEmployeeCsvTemplateFile(context)
+        assertNotNull(csvTemplate)
+        assertTrue(csvTemplate!!.name.endsWith(".csv"))
+        assertTrue(csvTemplate.readText(Charsets.UTF_8).contains("نام و نام خانوادگی"))
     }
 }

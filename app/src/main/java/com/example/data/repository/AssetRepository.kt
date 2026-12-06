@@ -4,8 +4,11 @@ import com.example.data.local.AppDatabase
 import com.example.data.local.entities.*
 import com.example.utils.BranchPresets
 import com.example.utils.DateUtils
+import com.example.utils.UsbSyncConflictPolicy
 import kotlinx.coroutines.flow.Flow
 import java.util.Locale
+
+class DuplicateRecordException(message: String) : IllegalArgumentException(message)
 
 class AssetRepository(private val db: AppDatabase) {
 
@@ -57,6 +60,8 @@ class AssetRepository(private val db: AppDatabase) {
     fun getTotalAssetCount(branchId: Long): Flow<Int> = db.assetDao().getTotalAssetCount(branchId)
     fun getAssignedAssetCount(branchId: Long): Flow<Int> = db.assetDao().getAssignedAssetCount(branchId)
     fun getStorageAssetCount(branchId: Long): Flow<Int> = db.assetDao().getStorageAssetCount(branchId)
+    fun getRepairAssetCount(branchId: Long): Flow<Int> = db.assetDao().getRepairAssetCount(branchId)
+    fun getScrapAssetCount(branchId: Long): Flow<Int> = db.assetDao().getScrapAssetCount(branchId)
     fun getRepairOrScrapCount(branchId: Long): Flow<Int> = db.assetDao().getRepairOrScrapAssetCount(branchId)
 
     fun getAssetsByEmployee(branchId: Long, employeeId: Long): Flow<List<AssetEntity>> =
@@ -108,6 +113,14 @@ class AssetRepository(private val db: AppDatabase) {
             !isNew && previousAsset != null && previousAsset.assetCode.startsWith("NT-", ignoreCase = true) ->
                 previousAsset.assetCode.uppercase(Locale.US)
             else -> generateNextUnlabeledAssetCode(asset.branchId)
+        }
+
+        // Prevent duplicate assetCode within the same branch (matching desktop server.ts)
+        val duplicateAsset = db.assetDao().getAssetsByBranchOnce(asset.branchId).firstOrNull {
+            it.id != asset.id && it.assetCode.trim().equals(resolvedCode, ignoreCase = true)
+        }
+        if (duplicateAsset != null) {
+            throw DuplicateRecordException("کد اموال «$resolvedCode» قبلاً در این شعبه ثبت شده است.")
         }
 
         val resolvedSecondaryIp = if (BranchPresets.supportsDualIp(asset.category, asset.computerType)) {
@@ -398,26 +411,42 @@ class AssetRepository(private val db: AppDatabase) {
         db.maintenanceDao().getTicketsForAsset(branchId, assetId)
 
     suspend fun insertTicket(ticket: MaintenanceTicketEntity): Long {
-        val id = db.maintenanceDao().insertTicket(ticket)
+        val finalTicket = if (ticket.status == "تکمیل شده" && ticket.returnDate == null) {
+            ticket.copy(returnDate = System.currentTimeMillis())
+        } else {
+            ticket
+        }
+        val id = db.maintenanceDao().insertTicket(finalTicket)
         db.maintenanceLogDao().insertMaintenanceLog(
             MaintenanceLogs(
-                branchId = ticket.branchId,
-                assetId = ticket.assetId,
-                assetCode = ticket.assetCode,
+                branchId = finalTicket.branchId,
+                assetId = finalTicket.assetId,
+                assetCode = finalTicket.assetCode,
                 ticketId = id,
-                ticketNumber = ticket.ticketNumber,
-                actionTitle = "ثبت خرابی / درخواست سرویس (${ticket.repairType})",
-                statusSnapshot = ticket.status,
-                technicianName = ticket.vendorOrServiceCenter.ifBlank { "واحد فناوری اطلاعات" },
-                costAmount = ticket.costAmount,
-                notes = ticket.issueDescription
+                ticketNumber = finalTicket.ticketNumber,
+                actionTitle = "ثبت خرابی / درخواست سرویس (${finalTicket.repairType})",
+                statusSnapshot = finalTicket.status,
+                technicianName = finalTicket.vendorOrServiceCenter.ifBlank { "واحد فناوری اطلاعات" },
+                costAmount = finalTicket.costAmount,
+                notes = finalTicket.issueDescription
             )
         )
-        if (ticket.assetId > 0L) {
-            val asset = db.assetDao().getAssetById(ticket.assetId)
+        if (finalTicket.assetId > 0L) {
+            val asset = db.assetDao().getAssetById(finalTicket.assetId)
             if (asset != null) {
-                val targetStatus = if (ticket.status == "در حال تعمیر") "در حال تعمیر" else "در انتظار تعمیر"
-                db.assetDao().updateAsset(asset.copy(status = targetStatus))
+                if (finalTicket.status == "تکمیل شده") {
+                    db.assetDao().updateAsset(
+                        asset.copy(lastMaintenanceDate = finalTicket.returnDate ?: finalTicket.sentDate)
+                    )
+                } else {
+                    val targetStatus = if (finalTicket.status == "در حال تعمیر") "در حال تعمیر" else "در انتظار تعمیر"
+                    db.assetDao().updateAsset(
+                        asset.copy(
+                            status = targetStatus,
+                            lastMaintenanceDate = finalTicket.sentDate
+                        )
+                    )
+                }
             }
         }
         return id
@@ -451,14 +480,17 @@ class AssetRepository(private val db: AppDatabase) {
             if (asset != null) {
                 when (finalTicket.status) {
                     "تکمیل شده" -> {
-                        if (asset.status.contains("تعمیر")) {
-                            db.assetDao().updateAsset(
-                                asset.copy(
-                                    status = if (asset.currentEmployeeId != null) "فعال - تحویل" else "موجود در انبار",
-                                    lastMaintenanceDate = System.currentTimeMillis()
-                                )
-                            )
+                        val restoredStatus = if (asset.currentEmployeeId != null || asset.currentEmployeeName.isNotBlank()) {
+                            "فعال - تحویل"
+                        } else {
+                            "موجود در انبار"
                         }
+                        db.assetDao().updateAsset(
+                            asset.copy(
+                                status = restoredStatus,
+                                lastMaintenanceDate = finalTicket.returnDate ?: System.currentTimeMillis()
+                            )
+                        )
                     }
                     "در حال تعمیر" -> {
                         db.assetDao().updateAsset(asset.copy(status = "در حال تعمیر"))
@@ -625,8 +657,23 @@ class AssetRepository(private val db: AppDatabase) {
     fun getLowStockConsumables(branchId: Long): Flow<List<ConsumableEntity>> =
         db.consumableDao().getLowStockConsumables(branchId)
 
-    suspend fun saveConsumable(item: ConsumableEntity): Long =
-        db.consumableDao().insertConsumable(item.copy(updatedAt = System.currentTimeMillis()))
+    suspend fun saveConsumable(item: ConsumableEntity): Long {
+        val cleanSerial = item.serialNumber.trim()
+        if (cleanSerial.isNotBlank()) {
+            val duplicate = db.consumableDao().getConsumablesByBranchOnce(item.branchId).firstOrNull {
+                it.id != item.id && it.serialNumber.trim().equals(cleanSerial, ignoreCase = true)
+            }
+            if (duplicate != null) {
+                throw DuplicateRecordException("شماره سریال «$cleanSerial» قبلاً در انبار قطعات مصرفی این شعبه ثبت شده است.")
+            }
+        }
+        return db.consumableDao().insertConsumable(
+            item.copy(
+                serialNumber = cleanSerial,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
 
     suspend fun adjustConsumableQuantity(item: ConsumableEntity, delta: Int) {
         val nextQty = (item.quantity + delta).coerceAtLeast(0)
@@ -659,9 +706,9 @@ class AssetRepository(private val db: AppDatabase) {
         val previousHolder = freshItem.currentEmployeeName.ifBlank { "انبار فناوری اطلاعات" }
         val derivedActionType = when {
             isSerialTracked && freshItem.currentEmployeeName.isNotBlank() &&
-                (issue.actionType.isBlank() || issue.actionType == "تحویل به همکار") -> "جابجایی بین همکاران"
-            issue.actionType.isNotBlank() -> issue.actionType
-            else -> "تحویل به همکار"
+                (issue.actionType.isBlank() || issue.actionType == "تحویل به همکار" || issue.actionType == "تحویل اولیه") -> "جابجایی همکار"
+            issue.actionType.isBlank() || issue.actionType == "تحویل به همکار" -> "تحویل اولیه"
+            else -> issue.actionType
         }
 
         val issueId = db.consumableIssueDao().insertIssue(
@@ -920,14 +967,28 @@ class AssetRepository(private val db: AppDatabase) {
     }
 
     /**
-     * Two-way smart merge of a branch payload (used by USB Sync with Windows Desktop).
-     * Matches records by deterministic business keys (assetCode, personnelNumber/fullName, nodeCode,
-     * location name, ticketNumber, consumable name) so both devices converge without duplicates!
+     * Backward-compatible overload mapping Boolean to 3-way UsbSyncConflictPolicy.
      */
     suspend fun mergeBranchPayload(
         incoming: BranchBackupPayload,
         preferIncomingOnConflict: Boolean
+    ): BranchMergeStats = mergeBranchPayload(
+        incoming = incoming,
+        policy = if (preferIncomingOnConflict) UsbSyncConflictPolicy.PREFER_WINDOWS else UsbSyncConflictPolicy.SMART_MERGE
+    )
+
+    /**
+     * Two-way smart merge of a branch payload (used by USB Sync with Windows Desktop).
+     * Strictly honors 3-way conflict policy (SMART_MERGE / PREFER_WINDOWS / PREFER_ANDROID)
+     * and clears stale foreign keys when assets/nodes/consumables are returned or freed.
+     */
+    suspend fun mergeBranchPayload(
+        incoming: BranchBackupPayload,
+        policy: UsbSyncConflictPolicy = UsbSyncConflictPolicy.SMART_MERGE
     ): BranchMergeStats {
+        val incomingAlwaysWins = policy == UsbSyncConflictPolicy.PREFER_WINDOWS
+        val localAlwaysWins = policy == UsbSyncConflictPolicy.PREFER_ANDROID
+
         val existingBranches = db.branchDao().getAllBranchesOnce()
         val matchedBranch = existingBranches.firstOrNull {
             (incoming.branch.branchCode.isNotBlank() && it.branchCode.equals(incoming.branch.branchCode, ignoreCase = true)) ||
@@ -941,7 +1002,7 @@ class AssetRepository(private val db: AppDatabase) {
             branchAdded = 1
         } else {
             targetBranchId = matchedBranch.id
-            if (preferIncomingOnConflict) {
+            if (incomingAlwaysWins) {
                 db.branchDao().updateBranch(
                     matchedBranch.copy(
                         branchName = incoming.branch.branchName.ifBlank { matchedBranch.branchName },
@@ -954,10 +1015,19 @@ class AssetRepository(private val db: AppDatabase) {
                         secondarySubnetPrefix = incoming.branch.secondarySubnetPrefix
                     )
                 )
-            } else if (matchedBranch.secondarySubnetPrefix.isBlank() && incoming.branch.secondarySubnetPrefix.isNotBlank()) {
-                db.branchDao().updateBranch(
-                    matchedBranch.copy(secondarySubnetPrefix = incoming.branch.secondarySubnetPrefix)
+            } else if (!localAlwaysWins) {
+                val mergedBranch = matchedBranch.copy(
+                    branchCode = matchedBranch.branchCode.ifBlank { incoming.branch.branchCode },
+                    province = matchedBranch.province.ifBlank { incoming.branch.province },
+                    city = matchedBranch.city.ifBlank { incoming.branch.city },
+                    orgTitle = matchedBranch.orgTitle.ifBlank { incoming.branch.orgTitle },
+                    itOfficerName = matchedBranch.itOfficerName.ifBlank { incoming.branch.itOfficerName },
+                    subnetPrefix = matchedBranch.subnetPrefix.ifBlank { incoming.branch.subnetPrefix },
+                    secondarySubnetPrefix = matchedBranch.secondarySubnetPrefix.ifBlank { incoming.branch.secondarySubnetPrefix }
                 )
+                if (mergedBranch != matchedBranch) {
+                    db.branchDao().updateBranch(mergedBranch)
+                }
             }
         }
 
@@ -974,7 +1044,7 @@ class AssetRepository(private val db: AppDatabase) {
                 val newId = db.locationDao().insertLocation(loc.copy(id = 0L, branchId = targetBranchId))
                 existingLocs[key] = loc.copy(id = newId, branchId = targetBranchId)
                 locationsAdded++
-            } else if (preferIncomingOnConflict) {
+            } else if (incomingAlwaysWins) {
                 db.locationDao().updateLocation(
                     existing.copy(
                         floor = loc.floor.ifBlank { existing.floor },
@@ -983,6 +1053,15 @@ class AssetRepository(private val db: AppDatabase) {
                         isStorage = loc.isStorage
                     )
                 )
+            } else if (!localAlwaysWins) {
+                val mergedLoc = existing.copy(
+                    floor = existing.floor.ifBlank { loc.floor },
+                    building = existing.building.ifBlank { loc.building },
+                    roomCode = existing.roomCode.ifBlank { loc.roomCode }
+                )
+                if (mergedLoc != existing) {
+                    db.locationDao().updateLocation(mergedLoc)
+                }
             }
         }
 
@@ -1005,28 +1084,38 @@ class AssetRepository(private val db: AppDatabase) {
                 employeesAdded++
             } else {
                 if (incEmp.id > 0L) empIdMap[incEmp.id] = match.id
-                val merged = if (preferIncomingOnConflict) {
-                    match.copy(
-                        fullName = incEmp.fullName.ifBlank { match.fullName },
-                        personnelNumber = incEmp.personnelNumber.ifBlank { match.personnelNumber },
-                        nationalCode = incEmp.nationalCode.ifBlank { match.nationalCode },
-                        defaultLocation = incEmp.defaultLocation.ifBlank { match.defaultLocation },
-                        roleTitle = incEmp.roleTitle.ifBlank { match.roleTitle },
-                        phoneNumber = incEmp.phoneNumber.ifBlank { match.phoneNumber },
-                        extensionNumber = incEmp.extensionNumber.ifBlank { match.extensionNumber }
-                    )
-                } else {
-                    match.copy(
-                        personnelNumber = match.personnelNumber.ifBlank { incEmp.personnelNumber },
-                        nationalCode = match.nationalCode.ifBlank { incEmp.nationalCode },
-                        defaultLocation = match.defaultLocation.ifBlank { incEmp.defaultLocation },
-                        phoneNumber = match.phoneNumber.ifBlank { incEmp.phoneNumber },
-                        extensionNumber = match.extensionNumber.ifBlank { incEmp.extensionNumber }
-                    )
-                }
-                if (merged != match) {
-                    db.employeeDao().updateEmployee(merged)
-                    employeesUpdated++
+                if (!localAlwaysWins) {
+                    val merged = if (incomingAlwaysWins) {
+                        match.copy(
+                            fullName = incEmp.fullName.ifBlank { match.fullName },
+                            personnelNumber = incEmp.personnelNumber.ifBlank { match.personnelNumber },
+                            nationalCode = incEmp.nationalCode.ifBlank { match.nationalCode },
+                            defaultLocation = incEmp.defaultLocation.ifBlank { match.defaultLocation },
+                            roleTitle = incEmp.roleTitle.ifBlank { match.roleTitle },
+                            phoneNumber = incEmp.phoneNumber.ifBlank { match.phoneNumber },
+                            extensionNumber = incEmp.extensionNumber.ifBlank { match.extensionNumber }
+                        )
+                    } else {
+                        val mergedRole = if (match.roleTitle.isBlank() || match.roleTitle == "کارشناس اداری") {
+                            incEmp.roleTitle.ifBlank { match.roleTitle }
+                        } else {
+                            match.roleTitle
+                        }
+                        match.copy(
+                            personnelNumber = match.personnelNumber.ifBlank { incEmp.personnelNumber },
+                            nationalCode = match.nationalCode.ifBlank { incEmp.nationalCode },
+                            defaultLocation = match.defaultLocation.ifBlank { incEmp.defaultLocation },
+                            roleTitle = mergedRole,
+                            phoneNumber = match.phoneNumber.ifBlank { incEmp.phoneNumber },
+                            extensionNumber = match.extensionNumber.ifBlank { incEmp.extensionNumber }
+                        )
+                    }
+                    if (merged != match) {
+                        db.employeeDao().updateEmployee(merged)
+                        val idx = currentEmps.indexOfFirst { it.id == match.id }
+                        if (idx >= 0) currentEmps[idx] = merged
+                        employeesUpdated++
+                    }
                 }
             }
         }
@@ -1041,13 +1130,19 @@ class AssetRepository(private val db: AppDatabase) {
         incoming.assets.forEach { incAsset ->
             val key = incAsset.assetCode.trim().uppercase(Locale.US)
             if (key.isBlank()) return@forEach
-            val mappedEmpId = incAsset.currentEmployeeId?.let { empIdMap[it] }
-                ?: currentEmps.firstOrNull {
-                    incAsset.currentEmployeeName.isNotBlank() &&
+            val isIncomingInStorage = incAsset.currentEmployeeName.isBlank() || incAsset.status.contains("انبار")
+            val mappedEmpId = if (isIncomingInStorage) {
+                null
+            } else {
+                incAsset.currentEmployeeId?.let { empIdMap[it] }
+                    ?: currentEmps.firstOrNull {
                         it.fullName.equals(incAsset.currentEmployeeName.trim(), ignoreCase = true)
-                }?.id
+                    }?.id
+            }
 
             val sanitizedIncoming = incAsset.copy(
+                currentEmployeeId = mappedEmpId,
+                currentEmployeeName = if (isIncomingInStorage) "" else incAsset.currentEmployeeName.trim(),
                 secondaryIpAddress = if (BranchPresets.supportsDualIp(incAsset.category, incAsset.computerType)) {
                     incAsset.secondaryIpAddress.trim()
                 } else {
@@ -1059,11 +1154,10 @@ class AssetRepository(private val db: AppDatabase) {
                 val newId = db.assetDao().insertAsset(
                     sanitizedIncoming.copy(
                         id = 0L,
-                        branchId = targetBranchId,
-                        currentEmployeeId = mappedEmpId
+                        branchId = targetBranchId
                     )
                 )
-                currentAssets[key] = sanitizedIncoming.copy(id = newId, branchId = targetBranchId, currentEmployeeId = mappedEmpId)
+                currentAssets[key] = sanitizedIncoming.copy(id = newId, branchId = targetBranchId)
                 if (incAsset.id > 0L) assetIdMap[incAsset.id] = newId
                 assetsAdded++
             } else {
@@ -1071,12 +1165,11 @@ class AssetRepository(private val db: AppDatabase) {
                 val incomingRecency = maxOf(incAsset.assignedDate, incAsset.lastMaintenanceDate ?: 0L)
                 val localRecency = maxOf(match.assignedDate, match.lastMaintenanceDate ?: 0L)
                 val incomingIsNewer = incomingRecency > localRecency
-                val shouldTakeIncoming = preferIncomingOnConflict || incomingIsNewer
+                val shouldTakeIncoming = incomingAlwaysWins || (!localAlwaysWins && incomingIsNewer)
                 if (shouldTakeIncoming) {
                     val updated = sanitizedIncoming.copy(
                         id = match.id,
-                        branchId = targetBranchId,
-                        currentEmployeeId = mappedEmpId ?: match.currentEmployeeId
+                        branchId = targetBranchId
                     )
                     if (updated != match) {
                         db.assetDao().updateAsset(updated)
@@ -1104,10 +1197,16 @@ class AssetRepository(private val db: AppDatabase) {
         incoming.nodes.forEach { incNode ->
             val key = incNode.nodeCode.trim().uppercase(Locale.US)
             if (key.isBlank()) return@forEach
-            val mappedAssetId = incoming.nodeAssetCodes[key]
-                ?.let { code -> currentAssets[code.trim().uppercase(Locale.US)]?.id }
-                ?: incNode.connectedAssetId?.let { assetIdMap[it] }
-                ?: currentAssets.values.firstOrNull { it.networkNode.equals(key, ignoreCase = true) }?.id
+            val normalizedStatus = incNode.status.trim().lowercase(Locale.US)
+            val isNodeDetached = normalizedStatus == "idle" || normalizedStatus == "faulty"
+            val mappedAssetId = if (isNodeDetached) {
+                null
+            } else {
+                incoming.nodeAssetCodes[key]
+                    ?.let { code -> currentAssets[code.trim().uppercase(Locale.US)]?.id }
+                    ?: incNode.connectedAssetId?.let { assetIdMap[it] }
+                    ?: currentAssets.values.firstOrNull { it.networkNode.equals(key, ignoreCase = true) }?.id
+            }
             val match = existingNodes[key]
             if (match == null) {
                 newNodesToInsert.add(
@@ -1121,13 +1220,14 @@ class AssetRepository(private val db: AppDatabase) {
             } else {
                 val incRank = nodeStatusRank(incNode.status)
                 val localRank = nodeStatusRank(match.status)
-                val incomingHasData = incNode.status != "idle" || incNode.ipAddress.isNotBlank() || incNode.secondaryIpAddress.isNotBlank() || incNode.connectedDeviceTitle.isNotBlank()
+                val incomingHasData = normalizedStatus != "idle" || incNode.ipAddress.isNotBlank() || incNode.secondaryIpAddress.isNotBlank() || incNode.connectedDeviceTitle.isNotBlank()
                 val localIsIdle = match.status == "idle" && match.ipAddress.isBlank() && match.secondaryIpAddress.isBlank() && match.connectedDeviceTitle.isBlank()
-                if (preferIncomingOnConflict || incRank > localRank || (incomingHasData && localIsIdle)) {
+                val shouldTakeIncoming = incomingAlwaysWins || (!localAlwaysWins && (incRank > localRank || (incomingHasData && localIsIdle)))
+                if (shouldTakeIncoming) {
                     val updated = incNode.copy(
                         id = match.id,
                         branchId = targetBranchId,
-                        connectedAssetId = mappedAssetId ?: match.connectedAssetId
+                        connectedAssetId = mappedAssetId
                     )
                     if (updated != match) {
                         db.networkNodeDao().updateNode(updated)
@@ -1140,13 +1240,45 @@ class AssetRepository(private val db: AppDatabase) {
             db.networkNodeDao().insertNodes(newNodesToInsert)
         }
 
-        // 5. Maintenance Tickets (keyed by ticketNumber)
+        // 5. Maintenance Tickets (keyed by ticketNumber, with legacy normalization & recency/rank check)
+        fun normalizeTicketStatus(status: String): String = when (status.trim()) {
+            "ارسال به بیرون" -> "در حال تعمیر"
+            else -> status.trim().ifBlank { "در انتظار تعمیر" }
+        }
+
+        fun normalizeRepairLocation(loc: String): String = when (loc.trim()) {
+            "در شعبه", "" -> "درون‌سازمانی"
+            "ارسال به بیرون" -> "برون‌سپاری"
+            else -> loc.trim()
+        }
+
+        fun ticketStatusRank(status: String): Int = when (normalizeTicketStatus(status)) {
+            "تکمیل شده" -> 3
+            "در حال تعمیر" -> 2
+            else -> 1
+        }
+
+        fun isIncomingTicketNewer(existing: MaintenanceTicketEntity, inc: MaintenanceTicketEntity): Boolean {
+            val incRank = ticketStatusRank(inc.status)
+            val localRank = ticketStatusRank(existing.status)
+            if (incRank > localRank) return true
+            if (incRank < localRank) return false
+            val incTime = maxOf(inc.returnDate ?: 0L, inc.sentDate)
+            val localTime = maxOf(existing.returnDate ?: 0L, existing.sentDate)
+            if (incTime > localTime) return true
+            return existing.solutionNotes.isBlank() && inc.solutionNotes.isNotBlank()
+        }
+
         var ticketsAdded = 0
         var ticketsUpdated = 0
         val existingTickets = db.maintenanceDao().getTicketsByBranchOnce(targetBranchId)
             .associateBy { it.ticketNumber.trim().uppercase(Locale.US) }
         val ticketIdMap = mutableMapOf<Long, Long>()
-        incoming.tickets.forEach { incTk ->
+        incoming.tickets.forEach { rawTk ->
+            val incTk = rawTk.copy(
+                status = normalizeTicketStatus(rawTk.status),
+                repairLocation = normalizeRepairLocation(rawTk.repairLocation)
+            )
             val key = incTk.ticketNumber.trim().uppercase(Locale.US)
             val mappedAssetId = assetIdMap[incTk.assetId]
                 ?: currentAssets[incTk.assetCode.trim().uppercase(Locale.US)]?.id
@@ -1160,7 +1292,8 @@ class AssetRepository(private val db: AppDatabase) {
                 ticketsAdded++
             } else {
                 if (incTk.id > 0L) ticketIdMap[incTk.id] = match.id
-                if (preferIncomingOnConflict || (incTk.status == "تکمیل شده" && match.status != "تکمیل شده")) {
+                val shouldTakeIncoming = incomingAlwaysWins || (!localAlwaysWins && isIncomingTicketNewer(match, incTk))
+                if (shouldTakeIncoming) {
                     val updated = incTk.copy(
                         id = match.id,
                         branchId = targetBranchId,
@@ -1174,7 +1307,7 @@ class AssetRepository(private val db: AppDatabase) {
             }
         }
 
-        // 6. Transfer Logs (deduplicated by assetCode + transferDate + toLocation)
+        // 6. Transfer Logs (deduplicated by assetCode + transferDate + toLocation; skip orphans when asset missing)
         val existingTransfers = db.transferDao().getTransferLogsByBranchOnce(targetBranchId)
             .map { "${it.assetCode}|${it.transferDate}|${it.toLocation}" }
             .toMutableSet()
@@ -1183,17 +1316,18 @@ class AssetRepository(private val db: AppDatabase) {
             if (sig !in existingTransfers) {
                 val mappedAssetId = assetIdMap[tr.assetId]
                     ?: currentAssets[tr.assetCode.trim().uppercase(Locale.US)]?.id
-                    ?: 0L
-                db.transferDao().insertTransferLog(
-                    tr.copy(
-                        id = 0L,
-                        branchId = targetBranchId,
-                        assetId = mappedAssetId,
-                        fromEmployeeId = tr.fromEmployeeId?.let { empIdMap[it] },
-                        toEmployeeId = tr.toEmployeeId?.let { empIdMap[it] }
+                if (mappedAssetId != null && mappedAssetId > 0L) {
+                    db.transferDao().insertTransferLog(
+                        tr.copy(
+                            id = 0L,
+                            branchId = targetBranchId,
+                            assetId = mappedAssetId,
+                            fromEmployeeId = tr.fromEmployeeId?.let { empIdMap[it] },
+                            toEmployeeId = tr.toEmployeeId?.let { empIdMap[it] }
+                        )
                     )
-                )
-                existingTransfers.add(sig)
+                    existingTransfers.add(sig)
+                }
             }
         }
 
@@ -1223,38 +1357,46 @@ class AssetRepository(private val db: AppDatabase) {
             db.maintenanceLogDao().insertMaintenanceLogs(logsToInsert)
         }
 
-        // 8. Consumables (keyed by serialNumber first if present, else name + compatibleModel)
+        // 8. Consumables (keyed by serialNumber first if present, else name||category matching desktop syncEngine.ts)
         var consumablesAdded = 0
         var consumablesUpdated = 0
         val existingConsList = db.consumableDao().getConsumablesByBranchOnce(targetBranchId)
         val existingConsByKey = existingConsList.associateBy { c ->
             if (c.serialNumber.isNotBlank()) "SN:${c.serialNumber.trim().uppercase(Locale.US)}"
-            else "${c.name.trim().lowercase(Locale.US)}|${c.compatibleModel.trim().lowercase(Locale.US)}"
+            else "${c.name.trim().lowercase(Locale.US)}||${c.category.trim().lowercase(Locale.US)}"
         }.toMutableMap()
         val consumableIdMap = mutableMapOf<Long, Long>()
         incoming.consumables.forEach { c ->
             val key = if (c.serialNumber.isNotBlank()) "SN:${c.serialNumber.trim().uppercase(Locale.US)}"
-            else "${c.name.trim().lowercase(Locale.US)}|${c.compatibleModel.trim().lowercase(Locale.US)}"
-            val mappedHolderId = c.currentEmployeeId?.let { empIdMap[it] }
-                ?: currentEmps.firstOrNull {
-                    c.currentEmployeeName.isNotBlank() &&
+            else "${c.name.trim().lowercase(Locale.US)}||${c.category.trim().lowercase(Locale.US)}"
+            val isUnassignedConsumable = c.status != "تحویل به همکار" || c.currentEmployeeName.isBlank()
+            val mappedHolderId = if (isUnassignedConsumable) {
+                null
+            } else {
+                c.currentEmployeeId?.let { empIdMap[it] }
+                    ?: currentEmps.firstOrNull {
                         it.fullName.equals(c.currentEmployeeName.trim(), ignoreCase = true)
-                }?.id
+                    }?.id
+            }
+            val sanitizedConsumable = c.copy(
+                currentEmployeeId = mappedHolderId,
+                currentEmployeeName = if (isUnassignedConsumable) "" else c.currentEmployeeName.trim()
+            )
             val match = existingConsByKey[key]
             if (match == null) {
                 val newId = db.consumableDao().insertConsumable(
-                    c.copy(id = 0L, branchId = targetBranchId, currentEmployeeId = mappedHolderId)
+                    sanitizedConsumable.copy(id = 0L, branchId = targetBranchId)
                 )
-                existingConsByKey[key] = c.copy(id = newId, branchId = targetBranchId, currentEmployeeId = mappedHolderId)
+                existingConsByKey[key] = sanitizedConsumable.copy(id = newId, branchId = targetBranchId)
                 if (c.id > 0L) consumableIdMap[c.id] = newId
                 consumablesAdded++
             } else {
                 if (c.id > 0L) consumableIdMap[c.id] = match.id
-                if (preferIncomingOnConflict || c.updatedAt > match.updatedAt) {
-                    val updated = c.copy(
+                val shouldTakeIncoming = incomingAlwaysWins || (!localAlwaysWins && c.updatedAt > match.updatedAt)
+                if (shouldTakeIncoming) {
+                    val updated = sanitizedConsumable.copy(
                         id = match.id,
-                        branchId = targetBranchId,
-                        currentEmployeeId = mappedHolderId ?: match.currentEmployeeId
+                        branchId = targetBranchId
                     )
                     if (updated != match) {
                         db.consumableDao().updateConsumable(updated)

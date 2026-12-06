@@ -80,6 +80,9 @@ fun NetworkAndNodesScreen(
     var nodeToReset by remember { mutableStateOf<NetworkNodeEntity?>(null) }
 
     val isGlobalFilterActive = searchQuery.isNotBlank() || rackFilter != "همه" || statusFilter != "همه"
+    val conflictingIps = remember(ipConflicts) {
+        ipConflicts.map { it.ipAddress.trim() }.filter { it.isNotBlank() }.toSet()
+    }
 
     val filteredGlobalNodes = remember(allBranchNodes, searchQuery, rackFilter, statusFilter) {
         val q = DateUtils.toEnglishDigits(searchQuery).trim()
@@ -126,7 +129,7 @@ fun NetworkAndNodesScreen(
         ) {
             // Top Branch Network Summary & Patch Panel Selector
             Surface(
-                color = Color.White,
+                color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 2.dp
             ) {
                 Column(
@@ -145,7 +148,7 @@ fun NetworkAndNodesScreen(
                                 text = "نقشه شبکه ${activeBranch?.branchName ?: ""}",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = BrandNavyPrimary,
+                                color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -158,7 +161,7 @@ fun NetworkAndNodesScreen(
                                 text = rangeLabel,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontFamily = JetBrainsMonoFontFamily,
-                                color = LightOnSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
 
@@ -179,7 +182,7 @@ fun NetworkAndNodesScreen(
                     // 4-State Legend Row
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         item { NetworkLegendDot("متصل (${DateUtils.formatNumber(activeNodeCount)})", StatusSuccess) }
-                        item { NetworkLegendDot("آزاد (${DateUtils.formatNumber(idleNodeCount)})", LightOutline) }
+                        item { NetworkLegendDot("آزاد (${DateUtils.formatNumber(idleNodeCount)})", MaterialTheme.colorScheme.outline) }
                         item { NetworkLegendDot("رزرو (${DateUtils.formatNumber(reservedNodeCount)})", StatusWarning) }
                         item { NetworkLegendDot("خراب (${DateUtils.formatNumber(faultyNodeCount)})", StatusError) }
                     }
@@ -188,7 +191,7 @@ fun NetworkAndNodesScreen(
                     if (ipConflicts.isNotEmpty()) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = StatusErrorContainer,
+                            color = StatusError.copy(alpha = 0.12f),
                             border = BorderStroke(1.dp, StatusError.copy(alpha = 0.4f)),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -363,7 +366,7 @@ fun NetworkAndNodesScreen(
                         Icon(
                             imageVector = Icons.Rounded.Lan,
                             contentDescription = null,
-                            tint = LightOutline,
+                            tint = MaterialTheme.colorScheme.outline,
                             modifier = Modifier.size(60.dp)
                         )
                         Text(
@@ -374,7 +377,7 @@ fun NetworkAndNodesScreen(
                         Text(
                             text = "با یک لمس پچ‌پنل ۲۴ یا ۴۸ پورت رک شعبه را بسازید و پورت‌ها را به تجهیزات و پرسنل متصل کنید.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = LightOnSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
                         Button(
@@ -410,6 +413,7 @@ fun NetworkAndNodesScreen(
                                     panelName = "",
                                     nodes = filteredGlobalNodes,
                                     selectedNode = selectedNode,
+                                    conflictingIps = conflictingIps,
                                     columns = 6,
                                     onNodeClick = { viewModel.selectNode(it) },
                                     onClearFilters = {
@@ -423,6 +427,7 @@ fun NetworkAndNodesScreen(
                                     panelName = selectedPanel ?: "",
                                     nodes = panelNodes,
                                     selectedNode = selectedNode,
+                                    conflictingIps = conflictingIps,
                                     columns = 6,
                                     onNodeClick = { viewModel.selectNode(it) }
                                 )
@@ -436,6 +441,7 @@ fun NetworkAndNodesScreen(
                         item {
                             NodeInspectorCard(
                                 node = selectedNode,
+                                conflictingIps = conflictingIps,
                                 onEdit = { viewModel.showEditNodeDialog.value = it },
                                 onToggleStatus = { viewModel.togglePortStatus(it) },
                                 onResetIdle = { nodeToReset = it }
@@ -456,6 +462,7 @@ fun NetworkAndNodesScreen(
                                 panelName = "",
                                 nodes = filteredGlobalNodes,
                                 selectedNode = selectedNode,
+                                conflictingIps = conflictingIps,
                                 columns = 4,
                                 onNodeClick = { viewModel.selectNode(it) },
                                 onClearFilters = {
@@ -469,6 +476,7 @@ fun NetworkAndNodesScreen(
                                 panelName = selectedPanel ?: "",
                                 nodes = panelNodes,
                                 selectedNode = selectedNode,
+                                conflictingIps = conflictingIps,
                                 columns = 4,
                                 onNodeClick = { viewModel.selectNode(it) }
                             )
@@ -477,6 +485,7 @@ fun NetworkAndNodesScreen(
                     item {
                         NodeInspectorCard(
                             node = selectedNode,
+                            conflictingIps = conflictingIps,
                             onEdit = { viewModel.showEditNodeDialog.value = it },
                             onToggleStatus = { viewModel.togglePortStatus(it) },
                             onResetIdle = { nodeToReset = it }
@@ -555,7 +564,7 @@ private fun NetworkLegendDot(label: String, color: Color) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = LightOnSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
@@ -565,6 +574,7 @@ private fun PatchPanelMatrixCard(
     panelName: String,
     nodes: List<NetworkNodeEntity>,
     selectedNode: NetworkNodeEntity?,
+    conflictingIps: Set<String> = emptySet(),
     columns: Int,
     onNodeClick: (NetworkNodeEntity) -> Unit,
     titleOverride: String? = null,
@@ -632,10 +642,13 @@ private fun PatchPanelMatrixCard(
                         ) {
                             rowNodes.forEach { node ->
                                 val isSelected = selectedNode?.id == node.id
-                                val (bg, borderCol, textCol) = when (node.status) {
-                                    "active" -> Triple(StatusSuccess.copy(alpha = 0.14f), StatusSuccess, StatusSuccess)
-                                    "reserved" -> Triple(StatusWarning.copy(alpha = 0.14f), StatusWarning, StatusWarning)
-                                    "faulty" -> Triple(StatusError.copy(alpha = 0.14f), StatusError, StatusError)
+                                val hasIpConflict = (node.ipAddress.isNotBlank() && node.ipAddress.trim() in conflictingIps) ||
+                                    (node.secondaryIpAddress.isNotBlank() && node.secondaryIpAddress.trim() in conflictingIps)
+                                val (bg, borderCol, textCol) = when {
+                                    hasIpConflict -> Triple(StatusError.copy(alpha = 0.16f), StatusError, StatusError)
+                                    node.status == "active" -> Triple(StatusSuccess.copy(alpha = 0.14f), StatusSuccess, StatusSuccess)
+                                    node.status == "reserved" -> Triple(StatusWarning.copy(alpha = 0.14f), StatusWarning, StatusWarning)
+                                    node.status == "faulty" -> Triple(StatusError.copy(alpha = 0.14f), StatusError, StatusError)
                                     else -> Triple(
                                         MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                                         MaterialTheme.colorScheme.outlineVariant,
@@ -648,12 +661,16 @@ private fun PatchPanelMatrixCard(
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(if (isSelected) MaterialTheme.colorScheme.primary else bg)
                                         .border(
-                                            width = if (isSelected) 2.dp else 1.dp,
-                                            color = if (isSelected) MaterialTheme.colorScheme.secondary else borderCol,
+                                            width = if (isSelected || hasIpConflict) 2.dp else 1.dp,
+                                            color = when {
+                                                hasIpConflict -> StatusError
+                                                isSelected -> MaterialTheme.colorScheme.secondary
+                                                else -> borderCol
+                                            },
                                             shape = RoundedCornerShape(12.dp)
                                         )
                                         .clickable { onNodeClick(node) }
-                                        .padding(vertical = 10.dp, horizontal = 4.dp)
+                                        .padding(vertical = 8.dp, horizontal = 4.dp)
                                         .testTag("port_cell_${node.nodeCode}"),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -665,28 +682,46 @@ private fun PatchPanelMatrixCard(
                                         fontWeight = FontWeight.Bold,
                                         color = if (isSelected) MaterialTheme.colorScheme.onPrimary else textCol
                                     )
-                                    Text(
-                                        text = when (node.status) {
-                                            "active" -> {
-                                                val oct1 = node.ipAddress.substringAfterLast(".").trim()
-                                                val oct2 = node.secondaryIpAddress.substringAfterLast(".").trim()
-                                                when {
-                                                    oct1.isNotBlank() && oct2.isNotBlank() -> "$oct1/$oct2"
-                                                    oct1.isNotBlank() -> oct1
-                                                    oct2.isNotBlank() -> oct2
-                                                    else -> "متصل"
+                                    if (hasIpConflict) {
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = StatusError,
+                                            modifier = Modifier.testTag("port_conflict_badge_${node.nodeCode}")
+                                        ) {
+                                            Text(
+                                                text = "تداخل IP",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    } else {
+                                        Text(
+                                            text = when (node.status) {
+                                                "active" -> {
+                                                    val oct1 = node.ipAddress.substringAfterLast(".").trim()
+                                                    val oct2 = node.secondaryIpAddress.substringAfterLast(".").trim()
+                                                    when {
+                                                        oct1.isNotBlank() && oct2.isNotBlank() -> "$oct1/$oct2"
+                                                        oct1.isNotBlank() -> oct1
+                                                        oct2.isNotBlank() -> oct2
+                                                        else -> "متصل"
+                                                    }
                                                 }
-                                            }
-                                            "reserved" -> "رزرو"
-                                            "faulty" -> "خراب"
-                                            else -> "آزاد"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontSize = 10.sp,
-                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                                "reserved" -> "رزرو"
+                                                "faulty" -> "خراب"
+                                                else -> "آزاد"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontSize = 10.sp,
+                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                             repeat(columns - rowNodes.size) {
@@ -703,6 +738,7 @@ private fun PatchPanelMatrixCard(
 @Composable
 private fun NodeInspectorCard(
     node: NetworkNodeEntity?,
+    conflictingIps: Set<String> = emptySet(),
     onEdit: (NetworkNodeEntity) -> Unit,
     onToggleStatus: (NetworkNodeEntity) -> Unit,
     onResetIdle: (NetworkNodeEntity) -> Unit
@@ -788,7 +824,7 @@ private fun NodeInspectorCard(
                         color = when (node.status) {
                             "active" -> StatusSuccess.copy(alpha = 0.14f)
                             "reserved" -> StatusWarning.copy(alpha = 0.14f)
-                            "faulty" -> StatusErrorContainer
+                            "faulty" -> StatusError.copy(alpha = 0.14f)
                             else -> MaterialTheme.colorScheme.surfaceVariant
                         }
                     ) {
@@ -804,6 +840,31 @@ private fun NodeInspectorCard(
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                         )
+                    }
+                }
+
+                val inspectorHasConflict = (node.ipAddress.isNotBlank() && node.ipAddress.trim() in conflictingIps) ||
+                    (node.secondaryIpAddress.isNotBlank() && node.secondaryIpAddress.trim() in conflictingIps)
+                if (inspectorHasConflict) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = StatusError.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, StatusError.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.Warning, contentDescription = null, tint = StatusError, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = "تداخل IP روی این پورت شناسایی شده است؛ لطفاً آدرس IP را بررسی کنید.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = StatusError,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
 

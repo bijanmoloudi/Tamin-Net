@@ -117,11 +117,17 @@ interface AssetDao {
     @Query("SELECT COUNT(*) FROM assets WHERE branchId = :branchId")
     fun getTotalAssetCount(branchId: Long): Flow<Int>
 
-    @Query("SELECT COUNT(*) FROM assets WHERE branchId = :branchId AND currentEmployeeId IS NOT NULL AND status LIKE 'فعال%'")
+    @Query("SELECT COUNT(*) FROM assets WHERE branchId = :branchId AND status LIKE 'فعال%'")
     fun getAssignedAssetCount(branchId: Long): Flow<Int>
 
     @Query("SELECT COUNT(*) FROM assets WHERE branchId = :branchId AND status LIKE '%انبار%'")
     fun getStorageAssetCount(branchId: Long): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM assets WHERE branchId = :branchId AND status LIKE '%تعمیر%'")
+    fun getRepairAssetCount(branchId: Long): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM assets WHERE branchId = :branchId AND status LIKE '%اسقاط%'")
+    fun getScrapAssetCount(branchId: Long): Flow<Int>
 
     @Query("SELECT COUNT(*) FROM assets WHERE branchId = :branchId AND (status LIKE '%تعمیر%' OR status LIKE '%اسقاط%')")
     fun getRepairOrScrapAssetCount(branchId: Long): Flow<Int>

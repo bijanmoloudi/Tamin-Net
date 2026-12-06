@@ -40,11 +40,13 @@ fun DashboardScreen(
     val totalAssets by viewModel.totalAssetCount.collectAsState()
     val assignedAssets by viewModel.assignedAssetCount.collectAsState()
     val storageAssets by viewModel.storageAssetCount.collectAsState()
-    val repairAssets by viewModel.repairOrScrapCount.collectAsState()
+    val repairAssets by viewModel.repairAssetCount.collectAsState()
+    val scrapAssets by viewModel.scrapAssetCount.collectAsState()
     val openTicketCount by viewModel.openTicketCount.collectAsState()
     val activeNodes by viewModel.activeNodeCount.collectAsState()
     val idleNodes by viewModel.idleNodeCount.collectAsState()
     val reservedNodes by viewModel.reservedNodeCount.collectAsState()
+    val faultyNodes by viewModel.faultyNodeCount.collectAsState()
     val lowStockConsumables by viewModel.lowStockConsumables.collectAsState()
     val ipConflicts by viewModel.ipConflicts.collectAsState()
     val allAssets by viewModel.allAssets.collectAsState()
@@ -52,7 +54,7 @@ fun DashboardScreen(
     val allLocations by viewModel.allLocations.collectAsState()
     val recentTransfers by viewModel.recentTransferLogs.collectAsState()
 
-    val totalNodes = activeNodes + idleNodes + reservedNodes
+    val totalNodes = activeNodes + idleNodes + reservedNodes + faultyNodes
     val categoryBreakdown = remember(allAssets) {
         allAssets.groupingBy { it.category }.eachCount().entries.sortedByDescending { it.value }
     }
@@ -218,17 +220,18 @@ fun DashboardScreen(
                                 text = "هشدارهای فعال این شعبه",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = LightOnSurface
+                                color = StatusWarning
                             )
                             val alerts = buildList {
                                 if (openTicketCount > 0) add("${DateUtils.formatNumber(openTicketCount)} تیکت باز")
                                 if (ipConflicts.isNotEmpty()) add("${DateUtils.formatNumber(ipConflicts.size)} تداخل IP")
                                 if (lowStockConsumables.isNotEmpty()) add("${DateUtils.formatNumber(lowStockConsumables.size)} کمبود قطعه مصرفی")
+                                if (scrapAssets > 0) add("${DateUtils.formatNumber(scrapAssets)} تجهیز اسقاطی")
                             }
                             Text(
                                 text = alerts.joinToString("  |  "),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = LightOnSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
                         Icon(
