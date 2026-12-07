@@ -54,5 +54,6 @@ data class Assets(
     val currentLocationName: String = "",
     val assignedDate: Long = System.currentTimeMillis(),
     val lastMaintenanceDate: Long? = null,
+    val updatedAt: Long = System.currentTimeMillis(),
     val notes: String = ""
 )

@@ -57,7 +57,7 @@ fun AssetDetailAndTimelineDialog(
                 .widthIn(max = 600.dp)
                 .fillMaxHeight(0.91f),
             shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             elevation = CardDefaults.cardElevation(defaultElevation = 10.dp)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -104,8 +104,8 @@ fun AssetDetailAndTimelineDialog(
                     item {
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = LightSurfaceContainerLow,
-                            border = BorderStroke(1.dp, LightOutlineVariant)
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Column(
                                 modifier = Modifier.padding(14.dp),
@@ -115,7 +115,7 @@ fun AssetDetailAndTimelineDialog(
                                     text = "شناسنامه فنی و استقرار",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = BrandNavyPrimary
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                                 DetailPair(
                                     "وضعیت برچسب اموال",
@@ -228,7 +228,7 @@ fun AssetDetailAndTimelineDialog(
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.filledTonalButtonColors(
                                 containerColor = BrandTealSecondary.copy(alpha = 0.14f),
-                                contentColor = BrandNavyPrimary
+                                contentColor = MaterialTheme.colorScheme.primary
                             )
                         ) {
                             Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp), tint = BrandTealSecondary)
@@ -243,7 +243,7 @@ fun AssetDetailAndTimelineDialog(
                             text = "تایم‌لاین تعمیرات و خرابی (${DateUtils.formatNumber(tickets.size)})",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = BrandNavyPrimary
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                     if (tickets.isEmpty()) {
@@ -251,7 +251,7 @@ fun AssetDetailAndTimelineDialog(
                             Text(
                                 text = "هیچ تیکت خرابی برای این تجهیز ثبت نشده است.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = LightOnSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     } else {
@@ -282,7 +282,7 @@ fun AssetDetailAndTimelineDialog(
                                 text = "تایم‌لاین سرویس و نگهداری (${DateUtils.formatNumber(maintenanceLogs.size)})",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = BrandNavyPrimary
+                                color = MaterialTheme.colorScheme.primary
                             )
                             TextButton(
                                 onClick = { showQuickLogField = !showQuickLogField },
@@ -335,7 +335,7 @@ fun AssetDetailAndTimelineDialog(
                             Text(
                                 text = "هنوز لاگ سرویس یا تعمیراتی ثبت نشده است.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = LightOnSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     } else {
@@ -364,7 +364,7 @@ fun AssetDetailAndTimelineDialog(
                             text = "تایم‌لاین نقل‌وانتقال و تحویل (${DateUtils.formatNumber(logs.size)})",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = BrandNavyPrimary
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                     if (logs.isEmpty()) {
@@ -372,7 +372,7 @@ fun AssetDetailAndTimelineDialog(
                             Text(
                                 text = "سابقه‌ای برای انتقال ثبت نشده است.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = LightOnSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     } else {
@@ -391,7 +391,7 @@ fun AssetDetailAndTimelineDialog(
                     }
                 }
 
-                HorizontalDivider(color = LightOutlineVariant)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -437,7 +437,7 @@ private fun DetailPair(label: String, value: String, mono: Boolean = false) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(text = label, style = MaterialTheme.typography.bodySmall, color = LightOnSurfaceVariant)
+        Text(text = label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (mono) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Text(
@@ -445,7 +445,7 @@ private fun DetailPair(label: String, value: String, mono: Boolean = false) {
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = JetBrainsMonoFontFamily,
-                    color = LightOnSurface
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
         } else {
@@ -454,7 +454,7 @@ private fun DetailPair(label: String, value: String, mono: Boolean = false) {
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = IranSansFontFamily,
-                color = LightOnSurface
+                color = MaterialTheme.colorScheme.onSurface
             )
         }
     }

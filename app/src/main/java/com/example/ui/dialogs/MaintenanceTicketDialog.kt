@@ -170,7 +170,7 @@ fun MaintenanceTicketDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("۱. انتخاب تجهیز معیوب", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = BrandNavyPrimary)
+                                Text("۱. انتخاب تجهیز معیوب", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                                 FilterChip(
                                     selected = isGeneralInfraTicket,
                                     onClick = {
@@ -216,7 +216,7 @@ fun MaintenanceTicketDialog(
                                     Text(
                                         text = "تجهیزی در شعبه یافت نشد. گزینه «خرابی عمومی شعبه» را انتخاب کنید.",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = LightOnSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 } else {
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -224,8 +224,8 @@ fun MaintenanceTicketDialog(
                                             val isSel = selectedAsset?.id == a.id
                                             Surface(
                                                 shape = RoundedCornerShape(12.dp),
-                                                color = if (isSel) BrandNavyPrimary else LightSurfaceContainerLow,
-                                                border = BorderStroke(1.dp, if (isSel) BrandNavyPrimary else LightOutlineVariant),
+                                                color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow,
+                                                border = BorderStroke(1.dp, if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
                                                 modifier = Modifier
                                                     .clip(RoundedCornerShape(12.dp))
                                                     .clickable { selectedAsset = a }
@@ -236,12 +236,12 @@ fun MaintenanceTicketDialog(
                                                         style = MaterialTheme.typography.labelMedium,
                                                         fontFamily = JetBrainsMonoFontFamily,
                                                         fontWeight = FontWeight.Bold,
-                                                        color = if (isSel) Color.White else BrandNavyPrimary
+                                                        color = if (isSel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary
                                                     )
                                                     Text(
                                                         text = formatAssetTitle(a),
                                                         style = MaterialTheme.typography.labelSmall,
-                                                        color = if (isSel) BrandTealContainer else LightOnSurfaceVariant
+                                                        color = if (isSel) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
                                                 }
                                             }
@@ -256,7 +256,7 @@ fun MaintenanceTicketDialog(
                                 ?: "${existingTicket?.assetTitle} (${existingTicket?.assetCode})"
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = StatusInfoContainer,
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -265,7 +265,7 @@ fun MaintenanceTicketDialog(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Icon(Icons.Rounded.Devices, contentDescription = null, tint = StatusInfo)
-                                    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = BrandNavyPrimary)
+                                    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                                 }
                             }
                         }
@@ -298,7 +298,7 @@ fun MaintenanceTicketDialog(
 
                     // 3. Priority & Dynamic Repair Type
                     item {
-                        Text("اولویت و نوع سرویس:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = BrandNavyPrimary)
+                        Text("اولویت و نوع سرویس:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             BranchPresets.repairPriorities.forEach { p ->
@@ -363,7 +363,7 @@ fun MaintenanceTicketDialog(
 
                     // 5. Status, Solution & Cost
                     item {
-                        Text("وضعیت فعلی تیکت:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = BrandNavyPrimary)
+                        Text("وضعیت فعلی تیکت:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.height(6.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(BranchPresets.maintenanceTicketStatuses) { st ->
@@ -439,8 +439,8 @@ fun MaintenanceTicketDialog(
                         onClick = {
                             val assetRef = selectedAsset
                             val branchId = activeBranch?.id ?: existingTicket?.branchId ?: 0L
-                            val ticketNumber = existingTicket?.ticketNumber
-                                ?: "TK-${(System.currentTimeMillis() % 100000).toString().padStart(5, '0')}"
+                            // Leave blank on create so AssetRepository generates sequential TK-<branchCode>-0001
+                            val ticketNumber = existingTicket?.ticketNumber.orEmpty()
 
                             val payload = MaintenanceTicketEntity(
                                 id = existingTicket?.id ?: 0L,

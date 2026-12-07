@@ -527,6 +527,8 @@ fun CameraCodeScannerDialog(
                                 onClick = {
                                     scanMode = mode
                                     isReviewingSmartScan = false
+                                    isAnalyzingFrame = false
+                                    captureRequested.set(false)
                                 },
                                 label = {
                                     Text(
@@ -934,6 +936,11 @@ fun CameraCodeScannerDialog(
                                                                             isReviewingSmartScan = true
                                                                         }
                                                                     }
+                                                                }
+                                                            }
+                                                            .addOnFailureListener {
+                                                                ContextCompat.getMainExecutor(ctx).execute {
+                                                                    isAnalyzingFrame = false
                                                                 }
                                                             }
                                                             .addOnCompleteListener { imageProxy.close() }

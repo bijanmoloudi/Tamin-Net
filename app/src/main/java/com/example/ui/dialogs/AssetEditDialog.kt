@@ -142,7 +142,10 @@ fun AssetEditDialog(
     val suggestedBrands = remember(allOptions, category, subType, isServer) {
         if (isServer) {
             val dbServerBrands = allOptions
-                .filter { it.category == BranchPresets.OPT_BRAND && it.itemGroup == "کامپیوتر | سرور" }
+                .filter {
+                    it.category == BranchPresets.OPT_BRAND &&
+                        (it.itemGroup == "کامپیوتر | سرور" || it.itemGroup == "تجهیزات شبکه | سرور")
+                }
                 .map { it.optionValue }
                 .filter { !it.equals("Other", ignoreCase = true) }
                 .distinctBy { it.trim().lowercase() }
@@ -293,6 +296,8 @@ fun AssetEditDialog(
         val cleaned = DateUtils.toEnglishDigits(assetCode).trim()
         cleaned.isNotBlank() && cleaned != defaultCodePrefix && !cleaned.endsWith("/")
     }
+
+    var validationError by remember { mutableStateOf<String?>(null) }
 
     val themeExtras = LocalThemeExtras.current
 
@@ -487,13 +492,13 @@ fun AssetEditDialog(
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 17.sp,
                                             textAlign = TextAlign.Left,
-                                            color = BrandNavyPrimary
+                                            color = MaterialTheme.colorScheme.onSurface
                                         ),
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                                         singleLine = true,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(56.dp)
+                                            .heightIn(min = 56.dp)
                                             .testTag("asset_code_input"),
                                         shape = RoundedCornerShape(12.dp)
                                     )
@@ -519,16 +524,16 @@ fun AssetEditDialog(
                             } else {
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
-                                    color = StatusInfoContainer.copy(alpha = 0.65f),
-                                    border = BorderStroke(1.dp, StatusInfo.copy(alpha = 0.35f)),
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(56.dp)
+                                        .heightIn(min = 56.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(horizontal = 12.dp),
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
@@ -546,8 +551,7 @@ fun AssetEditDialog(
                                             },
                                             style = MaterialTheme.typography.bodySmall,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
                                     }
                                 }
@@ -650,7 +654,7 @@ fun AssetEditDialog(
                                     Text(
                                         text = "مدل‌های پیشنهادی برند $brand:",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = LightOnSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -704,7 +708,7 @@ fun AssetEditDialog(
                             FilledTonalButton(
                                 onClick = { activeCameraScanTarget = CameraScanTarget.SERIAL_NUMBER },
                                 modifier = Modifier
-                                    .height(56.dp)
+                                    .heightIn(min = 56.dp)
                                     .testTag("scan_serial_camera_btn"),
                                 shape = RoundedCornerShape(12.dp),
                                 contentPadding = PaddingValues(horizontal = 12.dp)
@@ -1027,7 +1031,7 @@ fun AssetEditDialog(
 
                     if (allLocations.isNotEmpty()) {
                         item {
-                            Text("واحد استقرار:", style = MaterialTheme.typography.labelMedium, color = LightOnSurfaceVariant)
+                            Text("واحد استقرار:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(modifier = Modifier.height(4.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 items(allLocations) { loc ->
@@ -1063,8 +1067,35 @@ fun AssetEditDialog(
                     }
                 }
 
+                // Inline Validation Banner
+                validationError?.let { errText ->
+                    Surface(
+                        color = StatusError.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, StatusError.copy(alpha = 0.45f)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                            .testTag("asset_validation_error_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = StatusError, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = errText,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = StatusError
+                            )
+                        }
+                    }
+                }
+
                 // Footer Buttons
-                HorizontalDivider(color = LightOutlineVariant)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1083,7 +1114,39 @@ fun AssetEditDialog(
                     val isComputerFamily = category == "کامپیوتر" || category == "تبلت و لپ‌تاپ" || isServer
                     Button(
                         onClick = {
-                            val effectiveHasAssetTag = hasAssetTag && hasManualAssetCode
+                            if (hasAssetTag && !hasManualAssetCode) {
+                                val msg = "کد اموال را کامل وارد کنید یا تیک فاقد برچسب اموال را بزنید."
+                                validationError = msg
+                                viewModel.showToast(msg)
+                                return@Button
+                            }
+                            if (!isPcCase && brand.isBlank()) {
+                                val msg = "لطفاً برند تجهیز را انتخاب یا وارد کنید."
+                                validationError = msg
+                                viewModel.showToast(msg)
+                                return@Button
+                            }
+                            if (isPcCase && caseName.isBlank()) {
+                                val msg = "لطفاً نام کیس را انتخاب یا وارد کنید."
+                                validationError = msg
+                                viewModel.showToast(msg)
+                                return@Button
+                            }
+                            if (selectedLocation.isBlank()) {
+                                val msg = "لطفاً نام واحد / اتاق استقرار را وارد کنید."
+                                validationError = msg
+                                viewModel.showToast(msg)
+                                return@Button
+                            }
+                            if (status == "فعال - تحویل" && selectedEmployeeId == null && selectedEmployeeName.isBlank()) {
+                                val msg = "برای وضعیت «فعال - تحویل»، انتخاب تحویل‌گیرنده الزامی است."
+                                validationError = msg
+                                viewModel.showToast(msg)
+                                return@Button
+                            }
+                            validationError = null
+
+                            val effectiveHasAssetTag = hasAssetTag
                             val resolvedAssetCode = if (effectiveHasAssetTag) {
                                 CameraCodeParser.normalizeCode(
                                     assetCode,
@@ -1168,10 +1231,6 @@ fun AssetEditDialog(
             onSmartLabelScanned = if (target == CameraScanTarget.SMART_LABEL) {
                 { result ->
                     if (result.serialNumber.isNotBlank()) serialNumber = result.serialNumber
-                    if (result.macAddress.isNotBlank()) {
-                        macAddress = result.macAddress
-                        isNetworkEnabled = true
-                    }
                     if (!isPcCase) {
                         if (result.brand.isNotBlank()) brand = result.brand
                         if (result.model.isNotBlank()) model = result.model
@@ -1180,10 +1239,9 @@ fun AssetEditDialog(
                         }
                     }
                     val summary = listOfNotNull(
-                        result.brand.takeIf { it.isNotBlank() }?.let { "برند $it" },
-                        result.model.takeIf { it.isNotBlank() }?.let { "مدل $it" },
-                        result.serialNumber.takeIf { it.isNotBlank() }?.let { "سریال $it" },
-                        result.macAddress.takeIf { it.isNotBlank() }?.let { "MAC $it" }
+                        result.brand.takeIf { !isPcCase && it.isNotBlank() }?.let { "برند $it" },
+                        result.model.takeIf { !isPcCase && it.isNotBlank() }?.let { "مدل $it" },
+                        result.serialNumber.takeIf { it.isNotBlank() }?.let { "سریال $it" }
                     ).joinToString(" | ")
                     if (summary.isNotBlank()) {
                         viewModel.showToast("اطلاعات ثبت شد: $summary")

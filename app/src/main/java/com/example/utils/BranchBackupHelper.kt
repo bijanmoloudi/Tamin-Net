@@ -10,6 +10,20 @@ import org.json.JSONObject
  */
 object BranchBackupHelper {
 
+    private fun JSONObject.optFlexBoolean(key: String, default: Boolean = false): Boolean {
+        if (!has(key) || isNull(key)) return default
+        return when (val v = opt(key)) {
+            is Boolean -> v
+            is Number -> v.toInt() != 0
+            is String -> when (v.trim().lowercase()) {
+                "true", "1", "yes" -> true
+                "false", "0", "no" -> false
+                else -> default
+            }
+            else -> default
+        }
+    }
+
     fun toJsonString(payload: BranchBackupPayload): String {
         val root = toBranchJsonObject(payload)
         return root.toString(2)
@@ -94,6 +108,7 @@ object BranchBackupHelper {
                     put("assignedDate", a.assignedDate)
                     put("notes", a.notes)
                     put("lastMaintenanceDate", a.lastMaintenanceDate ?: JSONObject.NULL)
+                    put("updatedAt", a.updatedAt)
                 })
             }
         })
@@ -267,8 +282,8 @@ object BranchBackupHelper {
                     floor = o.optString("floor", "همکف"),
                     building = o.optString("building", "ساختمان مرکزی"),
                     roomCode = o.optString("roomCode", ""),
-                    isStorage = o.optBoolean("isStorage", false),
-                    isDefault = o.optBoolean("isDefault", false)
+                    isStorage = o.optFlexBoolean("isStorage", false),
+                    isDefault = o.optFlexBoolean("isDefault", false)
                 )
             )
         }
@@ -305,7 +320,7 @@ object BranchBackupHelper {
             val parsedCategory = o.optString("category", "کامپیوتر")
             val parsedSubType = o.optString("computerType", "")
             val parsedHasTag = if (o.has("hasAssetTag") && !o.isNull("hasAssetTag")) {
-                o.optBoolean("hasAssetTag", true)
+                o.optFlexBoolean("hasAssetTag", true)
             } else {
                 !parsedCode.trim().startsWith("NT-", ignoreCase = true)
             }
@@ -313,6 +328,14 @@ object BranchBackupHelper {
                 o.optString("secondaryIpAddress", "")
             } else {
                 ""
+            }
+            val parsedAssignedDate = if (o.isNull("assignedDate")) 0L else o.optLong("assignedDate", 0L)
+            val parsedLastMaint = if (o.isNull("lastMaintenanceDate")) null else o.optLong("lastMaintenanceDate")
+            val fallbackUpdatedAt = maxOf(parsedAssignedDate, parsedLastMaint ?: 0L)
+            val parsedUpdatedAt = if (o.has("updatedAt") && !o.isNull("updatedAt")) {
+                o.optLong("updatedAt", fallbackUpdatedAt)
+            } else {
+                fallbackUpdatedAt
             }
             assets.add(
                 AssetEntity(
@@ -338,14 +361,15 @@ object BranchBackupHelper {
                     secondaryIpAddress = parsedSecondaryIp,
                     macAddress = o.optString("macAddress", ""),
                     voipExtension = o.optString("voipExtension", ""),
-                    isNetworkEnabled = o.optBoolean("isNetworkEnabled", false),
+                    isNetworkEnabled = o.optFlexBoolean("isNetworkEnabled", false),
                     status = o.optString("status", "موجود در انبار"),
                     currentEmployeeId = if (o.isNull("currentEmployeeId")) null else o.optLong("currentEmployeeId"),
                     currentEmployeeName = o.optString("currentEmployeeName", ""),
                     currentLocationName = o.optString("currentLocationName", ""),
-                    assignedDate = if (o.isNull("assignedDate")) 0L else o.optLong("assignedDate", 0L),
+                    assignedDate = parsedAssignedDate,
                     notes = o.optString("notes", ""),
-                    lastMaintenanceDate = if (o.isNull("lastMaintenanceDate")) null else o.optLong("lastMaintenanceDate")
+                    lastMaintenanceDate = parsedLastMaint,
+                    updatedAt = parsedUpdatedAt
                 )
             )
         }

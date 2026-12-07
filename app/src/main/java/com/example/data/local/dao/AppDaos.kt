@@ -60,6 +60,9 @@ interface EmployeeDao {
     @Query("UPDATE employees SET roleTitle = :newTitle WHERE roleTitle = :oldTitle")
     suspend fun updateRoleTitleForAll(oldTitle: String, newTitle: String)
 
+    @Query("UPDATE employees SET defaultLocation = :newName WHERE branchId = :branchId AND defaultLocation = :oldName")
+    suspend fun updateLocationNameForEmployees(branchId: Long, oldName: String, newName: String)
+
     @Query("DELETE FROM employees WHERE branchId = :branchId")
     suspend fun deleteEmployeesByBranch(branchId: Long)
 }
@@ -71,6 +74,9 @@ interface LocationDao {
 
     @Query("SELECT * FROM locations WHERE branchId = :branchId ORDER BY name ASC")
     suspend fun getLocationsByBranchOnce(branchId: Long): List<LocationEntity>
+
+    @Query("SELECT * FROM locations WHERE id = :id LIMIT 1")
+    suspend fun getLocationById(id: Long): LocationEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLocation(location: LocationEntity): Long
@@ -132,11 +138,14 @@ interface AssetDao {
     @Query("SELECT COUNT(*) FROM assets WHERE branchId = :branchId AND (status LIKE '%تعمیر%' OR status LIKE '%اسقاط%')")
     fun getRepairOrScrapAssetCount(branchId: Long): Flow<Int>
 
-    @Query("UPDATE assets SET currentEmployeeId = NULL, currentEmployeeName = '', status = 'موجود در انبار' WHERE branchId = :branchId AND currentEmployeeId = :employeeId")
-    suspend fun detachEmployeeFromAssets(branchId: Long, employeeId: Long)
+    @Query("UPDATE assets SET currentEmployeeId = NULL, currentEmployeeName = '', status = 'موجود در انبار', updatedAt = :now WHERE branchId = :branchId AND currentEmployeeId = :employeeId")
+    suspend fun detachEmployeeFromAssets(branchId: Long, employeeId: Long, now: Long = System.currentTimeMillis())
 
-    @Query("UPDATE assets SET currentEmployeeName = :newName WHERE branchId = :branchId AND currentEmployeeId = :employeeId")
-    suspend fun updateEmployeeNameForAssets(branchId: Long, employeeId: Long, newName: String)
+    @Query("UPDATE assets SET currentEmployeeName = :newName, updatedAt = :now WHERE branchId = :branchId AND currentEmployeeId = :employeeId")
+    suspend fun updateEmployeeNameForAssets(branchId: Long, employeeId: Long, newName: String, now: Long = System.currentTimeMillis())
+
+    @Query("UPDATE assets SET currentLocationName = :newName, updatedAt = :now WHERE branchId = :branchId AND currentLocationName = :oldName")
+    suspend fun updateLocationNameForAssets(branchId: Long, oldName: String, newName: String, now: Long = System.currentTimeMillis())
 
     @Query("DELETE FROM assets WHERE branchId = :branchId")
     suspend fun deleteAssetsByBranch(branchId: Long)
@@ -306,11 +315,14 @@ interface ConsumableDao {
     @Delete
     suspend fun deleteConsumable(item: ConsumableEntity)
 
-    @Query("UPDATE consumables SET currentEmployeeId = NULL WHERE branchId = :branchId AND currentEmployeeId = :employeeId")
-    suspend fun detachEmployeeFromConsumables(branchId: Long, employeeId: Long)
+    @Query("UPDATE consumables SET currentEmployeeId = NULL, currentEmployeeName = '', currentLocationName = '', currentAssetCode = '', currentAssetTitle = '', status = 'موجود در انبار', quantity = CASE WHEN serialNumber != '' THEN 1 ELSE quantity END, updatedAt = :now WHERE branchId = :branchId AND currentEmployeeId = :employeeId")
+    suspend fun detachEmployeeFromConsumables(branchId: Long, employeeId: Long, now: Long = System.currentTimeMillis())
 
-    @Query("UPDATE consumables SET currentEmployeeName = :newName WHERE branchId = :branchId AND currentEmployeeId = :employeeId")
-    suspend fun updateEmployeeNameForConsumables(branchId: Long, employeeId: Long, newName: String)
+    @Query("UPDATE consumables SET currentEmployeeName = :newName, updatedAt = :now WHERE branchId = :branchId AND currentEmployeeId = :employeeId")
+    suspend fun updateEmployeeNameForConsumables(branchId: Long, employeeId: Long, newName: String, now: Long = System.currentTimeMillis())
+
+    @Query("UPDATE consumables SET currentLocationName = :newName, updatedAt = :now WHERE branchId = :branchId AND currentLocationName = :oldName")
+    suspend fun updateLocationNameForConsumables(branchId: Long, oldName: String, newName: String, now: Long = System.currentTimeMillis())
 
     @Query("DELETE FROM consumables WHERE branchId = :branchId")
     suspend fun deleteConsumablesByBranch(branchId: Long)

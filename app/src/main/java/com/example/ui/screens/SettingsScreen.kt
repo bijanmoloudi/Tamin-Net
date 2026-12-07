@@ -61,6 +61,14 @@ fun SettingsScreen(
     var showResetPresetsConfirm by remember { mutableStateOf(false) }
     var showFullResetConfirm by remember { mutableStateOf(false) }
 
+    val exportFullBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportFullAppBackupToUri(uri)
+        }
+    }
+
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -314,7 +322,7 @@ fun SettingsScreen(
                     }
 
                     Text(
-                        text = "از تمام اموال، پرسنل، واحدها، نقشه شبکه، تعمیرات و قطعات مصرفی ${BranchPresets.formatBranchTitle(activeBranch?.branchName)} فایل پشتیبان تهیه کنید یا پشتیبان قبلی را بازیابی نمایید.",
+                        text = "از همه شعبات (فایل کامل سازگار با نسخه ویندوز) یا فقط ${BranchPresets.formatBranchTitle(activeBranch?.branchName)} پشتیبان تهیه کنید، یا فایل پشتیبان تک‌شعبه‌ای و چندشعبه‌ای را با ادغام هوشمند بازیابی نمایید.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -325,6 +333,22 @@ fun SettingsScreen(
                     ) {
                         Button(
                             onClick = {
+                                exportFullBackupLauncher.launch("TaminNet-Backup-All.json")
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_full_backup_export_btn"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                        ) {
+                            Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("پشتیبان کامل (همه شعبات)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+
+                        FilledTonalButton(
+                            onClick = {
                                 val code = activeBranch?.branchCode?.ifBlank { "branch" } ?: "branch"
                                 exportBackupLauncher.launch("TaminNet_Backup_${code}.json")
                             },
@@ -332,26 +356,25 @@ fun SettingsScreen(
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
                                 .testTag("settings_backup_export_btn"),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                            shape = RoundedCornerShape(12.dp)
                         ) {
                             Icon(Icons.Rounded.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("تهیه پشتیبان", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("پشتیبان شعبه فعال", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                    }
 
-                        OutlinedButton(
-                            onClick = { importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("settings_backup_restore_btn"),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("بازیابی پشتیبان", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
+                    OutlinedButton(
+                        onClick = { importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_backup_restore_btn"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("بازیابی و ادغام هوشمند فایل پشتیبان (تک یا چندشعبه‌ای)", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -560,7 +583,7 @@ fun SettingsScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = "دیتابیس ۱۰  |  پروتکل ۹",
+                                    text = "دیتابیس ۱۱  |  پروتکل ۹",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface

@@ -299,7 +299,7 @@ fun BranchIpLastOctetInput(
                         border = BorderStroke(1.5.dp, badgeBorderColor),
                         modifier = Modifier
                             .weight(1.35f)
-                            .height(58.dp)
+                            .heightIn(min = 58.dp)
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
@@ -347,7 +347,7 @@ fun BranchIpLastOctetInput(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .width(116.dp)
-                            .height(58.dp)
+                            .heightIn(min = 58.dp)
                             .testTag(inputTestTag)
                     )
                 }
@@ -419,10 +419,10 @@ fun SearchableEmployeePicker(
 
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = if (selectedEmployeeId != null) BrandTealContainer.copy(alpha = 0.25f) else LightSurfaceContainerLow,
+        color = if (selectedEmployeeId != null) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(
             width = if (selectedEmployeeId != null) 1.5.dp else 1.dp,
-            color = if (selectedEmployeeId != null) BrandTealSecondary else LightOutlineVariant
+            color = if (selectedEmployeeId != null) BrandTealSecondary else MaterialTheme.colorScheme.outlineVariant
         ),
         modifier = modifier
             .fillMaxWidth()
@@ -446,13 +446,13 @@ fun SearchableEmployeePicker(
                     modifier = Modifier
                         .size(38.dp)
                         .clip(CircleShape)
-                        .background(if (selectedEmployeeId != null) BrandNavyPrimary else Color(0xFFE2E8F0)),
+                        .background(if (selectedEmployeeId != null) BrandNavyPrimary else MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = if (selectedEmployeeId != null) Icons.Rounded.Person else Icons.Rounded.Warehouse,
                         contentDescription = null,
-                        tint = if (selectedEmployeeId != null) Color.White else LightOnSurfaceVariant,
+                        tint = if (selectedEmployeeId != null) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -462,7 +462,7 @@ fun SearchableEmployeePicker(
                             ?: selectedEmployeeName.ifBlank { storageOptionLabel },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = BrandNavyPrimary,
+                        color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -476,7 +476,7 @@ fun SearchableEmployeePicker(
                             "برای جستجو و انتخاب از ${DateUtils.formatNumber(employees.size)} همکار لمس کنید"
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = LightOnSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -545,7 +545,7 @@ fun SearchableEmployeePicker(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
                         placeholder = { Text("جستجو نام، کد پرسنلی، کد ملی، واحد...") },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = BrandNavyPrimary) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         trailingIcon = {
                             if (searchQuery.isNotEmpty()) {
                                 IconButton(onClick = { searchQuery = "" }) {
@@ -573,10 +573,10 @@ fun SearchableEmployeePicker(
                                 val isStorageSelected = selectedEmployeeId == null
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
-                                    color = if (isStorageSelected) StatusInfoContainer else LightSurfaceContainerLow,
+                                    color = if (isStorageSelected) StatusInfo.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerLow,
                                     border = BorderStroke(
                                         if (isStorageSelected) 1.5.dp else 1.dp,
-                                        if (isStorageSelected) StatusInfo else LightOutlineVariant
+                                        if (isStorageSelected) StatusInfo else MaterialTheme.colorScheme.outlineVariant
                                     ),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -596,7 +596,7 @@ fun SearchableEmployeePicker(
                                             text = storageOptionLabel,
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = BrandNavyPrimary,
+                                            color = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.weight(1f)
                                         )
                                         if (isStorageSelected) {
@@ -612,7 +612,7 @@ fun SearchableEmployeePicker(
                                 Text(
                                     text = "همکاری با این مشخصات یافت نشد.",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = LightOnSurfaceVariant,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -765,7 +765,7 @@ fun GraphicalTimelineItem(
         // Graphical Event Card
         Surface(
             shape = RoundedCornerShape(16.dp),
-            color = Color.White,
+            color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, accentColor.copy(alpha = 0.25f)),
             shadowElevation = 1.dp,
             modifier = Modifier
@@ -785,7 +785,7 @@ fun GraphicalTimelineItem(
                         text = title,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = BrandNavyPrimary,
+                        color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f)
                     )
                     Surface(
@@ -805,14 +805,14 @@ fun GraphicalTimelineItem(
                 if (!badgeText.isNullOrBlank()) {
                     Surface(
                         shape = RoundedCornerShape(6.dp),
-                        color = LightSurfaceContainerLow,
-                        border = BorderStroke(1.dp, LightOutlineVariant)
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Text(
                             text = badgeText,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = LightOnSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                     }
@@ -822,16 +822,16 @@ fun GraphicalTimelineItem(
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = LightOnSurface
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
 
                 if (!footerText.isNullOrBlank()) {
-                    HorizontalDivider(color = LightOutlineVariant.copy(alpha = 0.6f))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                     Text(
                         text = footerText,
                         style = MaterialTheme.typography.labelSmall,
-                        color = LightOnSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

@@ -130,13 +130,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
-            AppDatabase.ensureUnifiedPresetCategoriesSeeded(db)
-            repository.applyPresetsV16MigrationIfNeeded(
-                isPresetsApplied = { prefs.getBoolean("presets_v1_6_applied", false) },
-                markPresetsApplied = { prefs.edit().putBoolean("presets_v1_6_applied", true).apply() },
-                isHwApplied = { prefs.getBoolean("presets_v1_6_hw_applied", false) },
-                markHwApplied = { prefs.edit().putBoolean("presets_v1_6_hw_applied", true).apply() }
-            )
+            AppDatabase.runWithSeedLock(db) {
+                repository.applyPresetsV16MigrationIfNeeded(
+                    isPresetsApplied = { prefs.getBoolean("presets_v1_6_applied", false) },
+                    markPresetsApplied = { prefs.edit().putBoolean("presets_v1_6_applied", true).apply() },
+                    isHwApplied = { prefs.getBoolean("presets_v1_6_hw_applied", false) },
+                    markHwApplied = { prefs.edit().putBoolean("presets_v1_6_hw_applied", true).apply() }
+                )
+                repository.applyPresetsV16ParityPatchIfNeeded(
+                    isApplied = { prefs.getBoolean("presets_v1_6_parity_patch_applied", false) },
+                    markApplied = { prefs.edit().putBoolean("presets_v1_6_parity_patch_applied", true).apply() }
+                )
+            }
         }
         viewModelScope.launch {
             repository.allBranches.collect { branches ->
@@ -155,10 +160,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _activeBranchId.value = id
         prefs.edit().putLong("active_branch_id", id ?: -1L).apply()
         _selectedNode.value = null
+        _selectedPatchPanel.value = null
         _searchQuery.value = ""
         _selectedCategoryFilter.value = "همه"
         _selectedStatusFilter.value = "همه"
         _selectedLocationFilter.value = "همه"
+        _selectedTagFilter.value = "همه"
+        _sortOption.value = AssetSortOption.NEWEST
     }
 
     fun switchBranch(branch: BranchEntity) {
@@ -337,6 +345,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 "در انبار" -> asset.status.contains("انبار")
                 "در تعمیر" -> asset.status.contains("تعمیر")
                 "اسقاط" -> asset.status.contains("اسقاط")
+                "تعمیر و اسقاط" -> asset.status.contains("تعمیر") || asset.status.contains("اسقاط")
                 else -> asset.status == status
             }
 
@@ -535,7 +544,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 "reserved" -> "faulty"
                 else -> "active"
             }
-            val updated = node.copy(status = nextStatus)
+            val updated = if (nextStatus == "idle") {
+                node.copy(
+                    status = "idle",
+                    connectedAssetId = null,
+                    connectedDeviceTitle = "",
+                    ipAddress = "",
+                    secondaryIpAddress = "",
+                    locationOrUser = ""
+                )
+            } else {
+                node.copy(status = nextStatus)
+            }
             repository.updateNode(updated)
             _selectedNode.value = updated
             showToast("وضعیت نود ${node.nodeCode} به‌روزرسانی شد.")
@@ -737,9 +757,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val totalAlertCount: StateFlow<Int> = combine(
         openTicketCount,
         lowStockConsumables,
-        ipConflicts
-    ) { openTk, lowStock, conflicts ->
-        openTk + lowStock.size + conflicts.size
+        ipConflicts,
+        scrapAssetCount
+    ) { openTk, lowStock, conflicts, scrapCount ->
+        openTk + lowStock.size + conflicts.size + scrapCount
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     // ==================== CONFIG OPTIONS ====================
@@ -873,12 +894,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ==================== TICKET CRUD ====================
     fun saveTicket(ticket: MaintenanceTicketEntity) {
-        val branchId = activeBranch.value?.id ?: return
+        val branch = activeBranch.value ?: return
         viewModelScope.launch {
-            val scoped = ticket.copy(branchId = branchId)
+            val scoped = ticket.copy(branchId = branch.id)
             if (scoped.id == 0L) {
-                repository.insertTicket(scoped)
-                showToast("تیکت تعمیراتی ${scoped.ticketNumber} ثبت شد.")
+                val resolvedNumber = scoped.ticketNumber.trim().ifBlank {
+                    repository.generateNextTicketNumber(branch.id, branch.branchCode)
+                }
+                repository.insertTicket(scoped.copy(ticketNumber = resolvedNumber))
+                showToast("تیکت تعمیراتی $resolvedNumber ثبت شد.")
             } else {
                 repository.updateTicket(scoped)
                 showToast("تیکت ${scoped.ticketNumber} به‌روزرسانی شد.")
@@ -963,20 +987,28 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun exportEmployeeImportTemplate() {
-        val file = EmployeeImportHelper.generateEmployeeTemplateFile(getApplication())
-        if (file != null) {
-            ExcelExportHelper.shareExportedFile(getApplication(), file, "فایل نمونه ورود گروهی پرسنل تأمین نت")
-        } else {
-            showToast("خطا در ساخت فایل نمونه")
+        viewModelScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                EmployeeImportHelper.generateEmployeeTemplateFile(getApplication())
+            }
+            if (file != null) {
+                ExcelExportHelper.shareExportedFile(getApplication(), file, "فایل نمونه ورود گروهی پرسنل تأمین نت")
+            } else {
+                showToast("خطا در ساخت فایل نمونه")
+            }
         }
     }
 
     fun exportEmployeeCsvTemplate() {
-        val file = EmployeeImportHelper.generateEmployeeCsvTemplateFile(getApplication())
-        if (file != null) {
-            ExcelExportHelper.shareExportedFile(getApplication(), file, "فایل نمونه CSV ورود گروهی پرسنل تأمین نت")
-        } else {
-            showToast("خطا در ساخت فایل نمونه CSV")
+        viewModelScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                EmployeeImportHelper.generateEmployeeCsvTemplateFile(getApplication())
+            }
+            if (file != null) {
+                ExcelExportHelper.shareExportedFile(getApplication(), file, "فایل نمونه CSV ورود گروهی پرسنل تأمین نت")
+            } else {
+                showToast("خطا در ساخت فایل نمونه CSV")
+            }
         }
     }
 
@@ -1051,13 +1083,28 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun resetPresetsToDefault(categoryFilter: String? = null) {
+    fun resetPresetsToDefault(
+        categoryFilter: String? = null,
+        itemGroupFilter: String? = null,
+        itemGroupPrefix: String? = null
+    ) {
         viewModelScope.launch {
-            repository.resetPresetsToDefault(categoryFilter)
+            repository.resetPresetsToDefault(categoryFilter, itemGroupFilter, itemGroupPrefix)
             showToast(
                 if (categoryFilter == null) "تمامی تعاریف و انتخاب‌های سریع به حالت استاندارد بازگردانده شد."
                 else "لیست انتخاب‌شده به مقادیر استاندارد بازگردانده شد."
             )
+        }
+    }
+
+    fun resetDeviceTypePresetsToDefault(
+        brandGroups: List<String>,
+        modelExactGroups: List<String> = emptyList(),
+        modelGroupPrefixes: List<String> = emptyList()
+    ) {
+        viewModelScope.launch {
+            repository.resetDeviceTypePresetsToDefault(brandGroups, modelExactGroups, modelGroupPrefixes)
+            showToast("برندها و مدل‌های این نوع تجهیز به مقادیر استاندارد بازگردانده شد.")
         }
     }
 
@@ -1121,55 +1168,78 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // ==================== EXPORTS & BACKUP ====================
     fun exportFullBranchWorkbook() {
         val branch = activeBranch.value
-        val file = ExcelExportHelper.exportFullBranchWorkbook(
-            context = getApplication(),
-            branch = branch,
-            assets = allAssets.value,
-            employees = allEmployees.value,
-            tickets = allTickets.value,
-            nodes = allBranchNodes.value,
-            consumables = allConsumables.value,
-            issues = allConsumableIssues.value
-        )
-        if (file != null) {
-            ExcelExportHelper.shareExportedFile(
-                getApplication(),
-                file,
-                "گزارش جامع ۵ شیت ${BranchPresets.formatBranchTitle(branch?.branchName)}"
-            )
-        } else {
-            showToast("خطا در ایجاد فایل اکسل جامع شعبه")
+        val assets = allAssets.value
+        val employees = allEmployees.value
+        val tickets = allTickets.value
+        val nodes = allBranchNodes.value
+        val consumables = allConsumables.value
+        val issues = allConsumableIssues.value
+        viewModelScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                ExcelExportHelper.exportFullBranchWorkbook(
+                    context = getApplication(),
+                    branch = branch,
+                    assets = assets,
+                    employees = employees,
+                    tickets = tickets,
+                    nodes = nodes,
+                    consumables = consumables,
+                    issues = issues
+                )
+            }
+            if (file != null) {
+                ExcelExportHelper.shareExportedFile(
+                    getApplication(),
+                    file,
+                    "گزارش جامع ۶ شیت ${BranchPresets.formatBranchTitle(branch?.branchName)}"
+                )
+            } else {
+                showToast("خطا در ایجاد فایل اکسل جامع شعبه")
+            }
         }
     }
 
     fun exportAllAssetsToExcel() {
         val branch = activeBranch.value
-        val file = ExcelExportHelper.exportAssetsToExcel(getApplication(), branch, allAssets.value)
-        if (file != null) {
-            ExcelExportHelper.shareExportedFile(getApplication(), file, "فهرست اموال ${BranchPresets.formatBranchTitle(branch?.branchName)}")
-        } else {
-            showToast("خطا در ایجاد فایل اکسل")
+        val assets = allAssets.value
+        viewModelScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                ExcelExportHelper.exportAssetsToExcel(getApplication(), branch, assets)
+            }
+            if (file != null) {
+                ExcelExportHelper.shareExportedFile(getApplication(), file, "فهرست اموال ${BranchPresets.formatBranchTitle(branch?.branchName)}")
+            } else {
+                showToast("خطا در ایجاد فایل اکسل")
+            }
         }
     }
 
     fun exportAssetsSubsetToExcel(subset: List<AssetEntity>, title: String) {
         val branch = activeBranch.value
-        val file = ExcelExportHelper.exportAssetsToExcel(getApplication(), branch, subset, title)
-        if (file != null) {
-            ExcelExportHelper.shareExportedFile(getApplication(), file, "$title - ${BranchPresets.formatBranchTitle(branch?.branchName)}")
-        } else {
-            showToast("خطا در ایجاد فایل خروجی")
+        viewModelScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                ExcelExportHelper.exportAssetsToExcel(getApplication(), branch, subset, title)
+            }
+            if (file != null) {
+                ExcelExportHelper.shareExportedFile(getApplication(), file, "$title - ${BranchPresets.formatBranchTitle(branch?.branchName)}")
+            } else {
+                showToast("خطا در ایجاد فایل خروجی")
+            }
         }
     }
 
     fun exportEmployeeAssets(employee: EmployeeEntity) {
         val branch = activeBranch.value
         val assets = allAssets.value.filter { it.currentEmployeeId == employee.id }
-        val file = ExcelExportHelper.exportEmployeeAssetsToExcel(getApplication(), branch, employee, assets)
-        if (file != null) {
-            ExcelExportHelper.shareExportedFile(getApplication(), file, "صورتجلسه تحویل ${employee.fullName}")
-        } else {
-            showToast("خطا در صدور صورتجلسه")
+        viewModelScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                ExcelExportHelper.exportEmployeeAssetsToExcel(getApplication(), branch, employee, assets)
+            }
+            if (file != null) {
+                ExcelExportHelper.shareExportedFile(getApplication(), file, "صورتجلسه تحویل ${employee.fullName}")
+            } else {
+                showToast("خطا در صدور صورتجلسه")
+            }
         }
     }
 
@@ -1191,46 +1261,66 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             showToast("این تجهیز هنوز به همکاری تحویل داده نشده است.")
             return
         }
-        val file = ExcelExportHelper.exportEmployeeAssetsToExcel(getApplication(), branch, matchedEmp, listOf(asset))
-        if (file != null) {
-            ExcelExportHelper.shareExportedFile(getApplication(), file, "صورتجلسه تحویل ${asset.assetCode} - ${matchedEmp.fullName}")
-        } else {
-            showToast("خطا در صدور صورتجلسه تحویل")
+        viewModelScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                ExcelExportHelper.exportEmployeeAssetsToExcel(getApplication(), branch, matchedEmp, listOf(asset))
+            }
+            if (file != null) {
+                ExcelExportHelper.shareExportedFile(getApplication(), file, "صورتجلسه تحویل ${asset.assetCode} - ${matchedEmp.fullName}")
+            } else {
+                showToast("خطا در صدور صورتجلسه تحویل")
+            }
         }
     }
 
     fun exportMaintenanceLog() {
         val branch = activeBranch.value
-        val file = ExcelExportHelper.exportMaintenanceLogToExcel(getApplication(), branch, allTickets.value)
-        if (file != null) {
-            ExcelExportHelper.shareExportedFile(getApplication(), file, "گزارش تعمیرات ${branch?.branchName ?: ""}")
-        } else {
-            showToast("خطا در ایجاد گزارش تعمیرات")
+        val tickets = allTickets.value
+        viewModelScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                ExcelExportHelper.exportMaintenanceLogToExcel(getApplication(), branch, tickets)
+            }
+            if (file != null) {
+                ExcelExportHelper.shareExportedFile(getApplication(), file, "گزارش تعمیرات ${BranchPresets.formatBranchTitle(branch?.branchName)}")
+            } else {
+                showToast("خطا در ایجاد گزارش تعمیرات")
+            }
         }
     }
 
     fun exportNetworkMap() {
         val branch = activeBranch.value
-        val file = ExcelExportHelper.exportNetworkNodesToExcel(getApplication(), branch, allBranchNodes.value)
-        if (file != null) {
-            ExcelExportHelper.shareExportedFile(getApplication(), file, "نقشه شبکه ${branch?.branchName ?: ""}")
-        } else {
-            showToast("خطا در ایجاد نقشه شبکه")
+        val nodes = allBranchNodes.value
+        viewModelScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                ExcelExportHelper.exportNetworkNodesToExcel(getApplication(), branch, nodes)
+            }
+            if (file != null) {
+                ExcelExportHelper.shareExportedFile(getApplication(), file, "نقشه شبکه ${BranchPresets.formatBranchTitle(branch?.branchName)}")
+            } else {
+                showToast("خطا در ایجاد نقشه شبکه")
+            }
         }
     }
 
     fun exportConsumablesReport() {
         val branch = activeBranch.value
-        val file = ExcelExportHelper.exportConsumablesToExcel(
-            context = getApplication(),
-            branch = branch,
-            items = allConsumables.value,
-            issues = allConsumableIssues.value
-        )
-        if (file != null) {
-            ExcelExportHelper.shareExportedFile(getApplication(), file, "گزارش قطعات مصرفی ${branch?.branchName ?: ""}")
-        } else {
-            showToast("خطا در ایجاد گزارش قطعات مصرفی")
+        val items = allConsumables.value
+        val issues = allConsumableIssues.value
+        viewModelScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                ExcelExportHelper.exportConsumablesToExcel(
+                    context = getApplication(),
+                    branch = branch,
+                    items = items,
+                    issues = issues
+                )
+            }
+            if (file != null) {
+                ExcelExportHelper.shareExportedFile(getApplication(), file, "گزارش قطعات مصرفی ${BranchPresets.formatBranchTitle(branch?.branchName)}")
+            } else {
+                showToast("خطا در ایجاد گزارش قطعات مصرفی")
+            }
         }
     }
 
@@ -1239,16 +1329,36 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         reportTitle: String = "گزارش سوابق تحویل اقلام مصرفی به پرسنل"
     ) {
         val branch = activeBranch.value
-        val file = ExcelExportHelper.exportConsumableIssuesToExcel(
-            context = getApplication(),
-            branch = branch,
-            issues = subset,
-            reportTitle = reportTitle
-        )
-        if (file != null) {
-            ExcelExportHelper.shareExportedFile(getApplication(), file, "$reportTitle - ${branch?.branchName ?: ""}")
-        } else {
-            showToast("خطا در ایجاد گزارش تحویل اقلام مصرفی")
+        viewModelScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                ExcelExportHelper.exportConsumableIssuesToExcel(
+                    context = getApplication(),
+                    branch = branch,
+                    issues = subset,
+                    reportTitle = reportTitle
+                )
+            }
+            if (file != null) {
+                ExcelExportHelper.shareExportedFile(getApplication(), file, "$reportTitle - ${BranchPresets.formatBranchTitle(branch?.branchName)}")
+            } else {
+                showToast("خطا در ایجاد گزارش تحویل اقلام مصرفی")
+            }
+        }
+    }
+
+    fun exportFullAppBackupToUri(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val json = withContext(Dispatchers.IO) { buildFullSyncPackageJson() }
+                withContext(Dispatchers.IO) {
+                    getApplication<Application>().contentResolver.openOutputStream(uri)?.use { os ->
+                        os.write(json.toByteArray(Charsets.UTF_8))
+                    }
+                }
+                showToast("پشتیبان کامل همه شعبات و تنظیمات با موفقیت ذخیره شد.")
+            } catch (e: Exception) {
+                showToast("خطا در ذخیره فایل پشتیبان کامل: ${e.localizedMessage}")
+            }
         }
     }
 
@@ -1257,13 +1367,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 val payload = repository.getBranchSnapshot(branchId) ?: return@launch
-                val json = BranchBackupHelper.toJsonString(payload)
+                val json = withContext(Dispatchers.IO) { BranchBackupHelper.toJsonString(payload) }
                 withContext(Dispatchers.IO) {
                     getApplication<Application>().contentResolver.openOutputStream(uri)?.use { os ->
                         os.write(json.toByteArray(Charsets.UTF_8))
                     }
                 }
-                showToast("فایل پشتیبان شعبه با موفقیت ذخیره شد.")
+                showToast("فایل پشتیبان شعبه فعال با موفقیت ذخیره شد.")
             } catch (e: Exception) {
                 showToast("خطا در ذخیره فایل پشتیبان: ${e.localizedMessage}")
             }
@@ -1282,10 +1392,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     showToast("فایل انتخاب‌شده خالی است.")
                     return@launch
                 }
-                val payload = BranchBackupHelper.fromJsonString(json)
-                val newId = repository.importBranchSnapshot(payload)
-                setActiveBranchId(newId)
-                showToast("${BranchPresets.formatBranchTitle(payload.branch.branchName)} با موفقیت بازیابی شد.")
+                val report = withContext(Dispatchers.IO) {
+                    mergeIncomingSyncJson(json, UsbSyncConflictPolicy.SMART_MERGE)
+                }
+                if (report.branchesProcessed == 0) {
+                    showToast("هیچ شعبه‌ای در فایل پشتیبان یافت نشد.")
+                    return@launch
+                }
+                showToast(
+                    "بازیابی هوشمند انجام شد | شعبات: ${report.branchesProcessed} (${report.branchesCreated} جدید، ${report.branchesMatched} ادغام) | تجهیزات جدید: ${report.assetsAdded} | بروزرسانی: ${report.assetsUpdated}"
+                )
             } catch (e: Exception) {
                 showToast("فایل پشتیبان نامعتبر است.")
             }
@@ -1342,6 +1458,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val pkg = BranchBackupHelper.fromSyncPackageJson(jsonStr)
 
         var branchesAdded = 0
+        var branchesMatched = 0
         var assetsAdded = 0
         var assetsUpdated = 0
         var employeesAdded = 0
@@ -1351,6 +1468,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         var nodesUpdated = 0
         var ticketsAdded = 0
         var ticketsUpdated = 0
+        var transfersAdded = 0
+        var maintenanceLogsAdded = 0
         var consumablesAdded = 0
         var consumablesUpdated = 0
         var consumableIssuesAdded = 0
@@ -1363,6 +1482,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             )
             if (firstTargetBranchId == null) firstTargetBranchId = stats.targetBranchId
             branchesAdded += stats.branchAdded
+            branchesMatched += stats.branchMatched
             assetsAdded += stats.assetsAdded
             assetsUpdated += stats.assetsUpdated
             employeesAdded += stats.employeesAdded
@@ -1372,6 +1492,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             nodesUpdated += stats.nodesUpdated
             ticketsAdded += stats.ticketsAdded
             ticketsUpdated += stats.ticketsUpdated
+            transfersAdded += stats.transfersAdded
+            maintenanceLogsAdded += stats.maintenanceLogsAdded
             consumablesAdded += stats.consumablesAdded
             consumablesUpdated += stats.consumablesUpdated
             consumableIssuesAdded += stats.consumableIssuesAdded
@@ -1392,6 +1514,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             sourceDevice = pkg.deviceName.ifBlank { "نسخه ویندوز" },
             branchesProcessed = pkg.branches.size,
             branchesAdded = branchesAdded,
+            branchesCreated = branchesAdded,
+            branchesMatched = branchesMatched,
             assetsAdded = assetsAdded,
             assetsUpdated = assetsUpdated,
             employeesAdded = employeesAdded,
@@ -1401,6 +1525,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             nodesUpdated = nodesUpdated,
             ticketsAdded = ticketsAdded,
             ticketsUpdated = ticketsUpdated,
+            transfersAdded = transfersAdded,
+            maintenanceLogsAdded = maintenanceLogsAdded,
             consumablesAdded = consumablesAdded,
             consumablesUpdated = consumablesUpdated,
             consumableIssuesAdded = consumableIssuesAdded,

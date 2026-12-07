@@ -57,6 +57,13 @@ object BranchPresets {
         return clean.ifBlank { "---" }
     }
 
+    /**
+     * Returns cleaned subnet prefix without trailing dot, or empty string when unset.
+     */
+    fun formatIpPrefixOrEmpty(prefix: String?): String {
+        return (prefix ?: "").trim().trimEnd('.')
+    }
+
     // Yazd Province standardized IP range presets (172.31.11. through 172.31.20. + base 172.31.)
     val commonSubnets = listOf(
         "172.31.11.",
@@ -126,8 +133,8 @@ object BranchPresets {
         "مالی و حسابداری",
         "اداری و پشتیبانی",
         "امور فنی بیمه‌شدگان",
-        "امور فنی مستمری‌ها",
-        "درآمد و حق بیمه",
+        "مستمری ها",
+        "وصول حق بیمه",
         "بازرسی کارگاهی",
         "نام‌نویسی و حساب‌های انفرادی",
         "اجرائیات",
@@ -143,7 +150,7 @@ object BranchPresets {
         "اداری و پشتیبانی" to listOf("مسئول واحد اداری", "کارشناس اداری"),
         "مالی و حسابداری" to listOf("مسئول واحد مالی", "کارشناس مالی"),
         "اجرائیات" to listOf("مسئول واحد اجرائیات", "کارشناس اجرائیات", "مسئول مطالبات"),
-        "درآمد و حق بیمه" to listOf("مسئول واحد وصول حق بیمه", "کارشناس وصول حق بیمه"),
+        "وصول حق بیمه" to listOf("مسئول واحد وصول حق بیمه", "کارشناس وصول حق بیمه"),
         "امور فنی بیمه‌شدگان" to listOf("مسئول واحد فنی بیمه‌شدگان", "کارشناس فنی بیمه‌شدگان", "مسئول تعهدات بیمه‌ای"),
         "نام‌نویسی و حساب‌های انفرادی" to listOf("مسئول واحد نام‌نویسی", "کارشناس نام‌نویسی"),
         "بازرسی کارگاهی" to listOf("مسئول واحد بازرسی", "کارشناس بازرسی")
@@ -162,7 +169,11 @@ object BranchPresets {
             !cleanGroup.equals("GENERAL", ignoreCase = true) &&
             cleanGroup != "عمومی"
         ) {
-            return cleanGroup
+            return when (cleanGroup) {
+                "امور فنی مستمری‌ها", "مستمری‌ها" -> "مستمری ها"
+                "درآمد و حق بیمه" -> "وصول حق بیمه"
+                else -> cleanGroup
+            }
         }
         return inferJobRoleCategoryFromTitle(roleTitle)
     }
@@ -173,9 +184,9 @@ object BranchPresets {
             t.contains("رئیس") || t.contains("معاون") || t.contains("سرپرست") || t.contains("مدیریت") || t.contains("مدیر") -> "مدیریت و سرپرستی"
             t.contains("فناوری") || t.contains("رایانه") || t.contains("شبکه") || t.contains("IT", ignoreCase = true) -> "فناوری اطلاعات"
             t.contains("مالی") || t.contains("حسابدار") || t.contains("ذی‌حساب") || t.contains("خزانه") -> "مالی و حسابداری"
-            t.contains("مستمری") -> "امور فنی مستمری‌ها"
+            t.contains("مستمری") -> "مستمری ها"
             t.contains("بیمه‌شدگان") || t.contains("بیمه شدگان") || t.contains("فنی") || t.contains("تعهدات") -> "امور فنی بیمه‌شدگان"
-            t.contains("وصول") || t.contains("درآمد") || t.contains("حق بیمه") || t.contains("مطالبات") -> "درآمد و حق بیمه"
+            t.contains("وصول") || t.contains("درآمد") || t.contains("حق بیمه") || t.contains("مطالبات") -> "وصول حق بیمه"
             t.contains("بازرسی") || t.contains("بازرس") -> "بازرسی کارگاهی"
             t.contains("نام‌نویسی") || t.contains("نام نویسی") || t.contains("انفرادی") -> "نام‌نویسی و حساب‌های انفرادی"
             t.contains("اجرائیات") || t.contains("اجراییات") || t.contains("اجرا") -> "اجرائیات"
@@ -198,9 +209,9 @@ object BranchPresets {
             if (u.contains("ریاست") || u.contains("معاونت") || u.contains("مدیریت")) add("مدیریت و سرپرستی")
             if (u.contains("فناوری") || u.contains("سرور") || u.contains("شبکه") || u.contains("انبار فناوری") || u.contains("IT", ignoreCase = true)) add("فناوری اطلاعات")
             if (u.contains("مالی") || u.contains("حسابداری")) add("مالی و حسابداری")
-            if (u.contains("مستمری")) add("امور فنی مستمری‌ها")
+            if (u.contains("مستمری")) add("مستمری ها")
             if (u.contains("بیمه‌شدگان") || u.contains("بیمه شدگان") || u.contains("فنی")) add("امور فنی بیمه‌شدگان")
-            if (u.contains("وصول") || u.contains("درآمد") || u.contains("حق بیمه")) add("درآمد و حق بیمه")
+            if (u.contains("وصول") || u.contains("درآمد") || u.contains("حق بیمه")) add("وصول حق بیمه")
             if (u.contains("بازرسی")) add("بازرسی کارگاهی")
             if (u.contains("نام‌نویسی") || u.contains("نام نویسی") || u.contains("انفرادی")) add("نام‌نویسی و حساب‌های انفرادی")
             if (u.contains("اجرائیات") || u.contains("اجراییات") || u.contains("مطالبات")) add("اجرائیات")
@@ -261,7 +272,7 @@ object BranchPresets {
         "AMI Aptio CRB"
     )
     val caseNamePresets = listOf("Green Ava Plus", "Awest")
-    val monitorSizes = listOf("19\"", "20\"", "22\"", "24\"")
+    val monitorSizes = listOf("17\"", "19\"", "20\"", "22\"", "24\"")
     val upsRatings = listOf("650VA", "1000VA", "1500VA", "2000VA", "3000VA", "6KVA", "10KVA")
 
     // ==================== SERVER HARDWARE PRESETS (v1.6 — HP ProLiant G5 / G8) ====================
@@ -392,6 +403,9 @@ object BranchPresets {
             "Hatron" to listOf("Compact", "Spark"),
             "HST" to emptyList(),
             "Univo" to listOf("U3160", "UR1H610", "UR1K3500S")
+        ),
+        "کیس" to mapOf(
+            "Green" to listOf("Ava Plus")
         ),
         "مانیتور" to mapOf(
             "Samsung" to listOf("N1750", "E1945 NX Plus", "S20B315B Plus", "S20C325B Plus", "S20H315B Plus"),

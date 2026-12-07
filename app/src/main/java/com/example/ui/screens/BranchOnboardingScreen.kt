@@ -430,17 +430,18 @@ fun BranchOnboardingScreen(
                 }
             }
 
-            // Restore from backup option
+            // Restore from backup option (supports both single-branch and desktop multi-branch JSON)
             OutlinedButton(
-                onClick = { restoreLauncher.launch(arrayOf("application/json", "*/*")) },
+                onClick = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
+                    .heightIn(min = 50.dp)
+                    .testTag("onboarding_restore_backup_btn")
             ) {
                 Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("بازیابی اطلاعات شعبه از فایل پشتیبان", style = MaterialTheme.typography.labelLarge)
+                Text("بازیابی اطلاعات از فایل پشتیبان (تک یا چندشعبه‌ای)", style = MaterialTheme.typography.labelLarge)
             }
         }
     }

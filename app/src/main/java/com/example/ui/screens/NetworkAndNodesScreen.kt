@@ -153,7 +153,7 @@ fun NetworkAndNodesScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             val primaryIpRange = BranchPresets.formatIpPrefixDisplay(activeBranch?.subnetPrefix)
-                            val secondaryIpRange = BranchPresets.formatIpPrefixDisplay(activeBranch?.secondarySubnetPrefix)
+                            val secondaryIpRange = BranchPresets.formatIpPrefixOrEmpty(activeBranch?.secondarySubnetPrefix)
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)

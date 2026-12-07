@@ -88,7 +88,7 @@ fun AssetCatalogScreen(
         ) {
             // Search & Quick Controls Bar
             Surface(
-                color = Color.White,
+                color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 2.dp
             ) {
                 Column(
@@ -136,13 +136,13 @@ fun AssetCatalogScreen(
                                     .size(48.dp)
                                     .testTag("asset_location_filter_btn"),
                                 colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                    containerColor = if (selectedLocation != "همه") BrandTealContainer else LightSurfaceContainer
+                                    containerColor = if (selectedLocation != "همه") MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
                                 )
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.MeetingRoom,
                                     contentDescription = "فیلتر واحد استقرار",
-                                    tint = if (selectedLocation != "همه") BrandTealOnContainer else BrandNavyPrimary
+                                    tint = if (selectedLocation != "همه") MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.primary
                                 )
                             }
                             DropdownMenu(
@@ -176,13 +176,13 @@ fun AssetCatalogScreen(
                                     .size(48.dp)
                                     .testTag("asset_sort_btn"),
                                 colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                    containerColor = LightSurfaceContainer
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                                 )
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Sort,
                                     contentDescription = "مرتب‌سازی",
-                                    tint = BrandNavyPrimary
+                                    tint = MaterialTheme.colorScheme.primary
                                 )
                             }
                             DropdownMenu(
@@ -316,7 +316,7 @@ fun AssetCatalogScreen(
                                     append(" | مرتب‌سازی: ${sortOption.label}")
                                 },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = LightOnSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             if (selectedLocation != "همه" || selectedCategory != "همه" || selectedStatus != "همه" || selectedTag != "همه" || searchQuery.isNotEmpty()) {
                                 TextButton(
@@ -352,14 +352,14 @@ fun AssetCatalogScreen(
                         Icon(
                             imageVector = if (allAssets.isEmpty()) Icons.Rounded.Devices else Icons.Rounded.FilterAltOff,
                             contentDescription = null,
-                            tint = LightOutline,
+                            tint = MaterialTheme.colorScheme.outline,
                             modifier = Modifier.size(56.dp)
                         )
                         Text(
                             text = if (allAssets.isEmpty()) "هنوز تجهیزی در این شعبه ثبت نشده است" else "تجهیزی با این فیلتر یافت نشد",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = LightOnSurface
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = if (allAssets.isEmpty()) {
@@ -368,7 +368,7 @@ fun AssetCatalogScreen(
                                 "عبارت جستجو یا فیلترهای انتخابی را تغییر دهید."
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = LightOnSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -479,10 +479,10 @@ private fun AssetCatalogCard(
     onDelete: () -> Unit
 ) {
     val (statusColor, statusBg) = when {
-        asset.status.startsWith("فعال") -> StatusSuccess to StatusSuccessContainer
-        asset.status.contains("انبار") -> StatusInfo to StatusInfoContainer
-        asset.status.contains("تعمیر") -> StatusWarning to StatusWarningContainer
-        else -> StatusError to StatusErrorContainer
+        asset.status.startsWith("فعال") -> StatusSuccess to StatusSuccess.copy(alpha = 0.14f)
+        asset.status.contains("انبار") -> StatusInfo to StatusInfo.copy(alpha = 0.14f)
+        asset.status.contains("تعمیر") -> StatusWarning to StatusWarning.copy(alpha = 0.14f)
+        else -> StatusError to StatusError.copy(alpha = 0.14f)
     }
 
     val categoryIcon: ImageVector = when (asset.category) {
@@ -541,7 +541,7 @@ private fun AssetCatalogCard(
                         if (!asset.hasAssetTag) {
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
-                                color = StatusWarningContainer
+                                color = StatusWarning.copy(alpha = 0.14f)
                             ) {
                                 Text(
                                     text = "فاقد برچسب",
@@ -746,7 +746,7 @@ private fun AssetCatalogCard(
                         Icon(
                             Icons.Rounded.Edit,
                             contentDescription = "ویرایش تجهیز",
-                            tint = BrandNavyPrimary,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
                         )
                     }

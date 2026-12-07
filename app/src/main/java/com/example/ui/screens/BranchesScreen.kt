@@ -51,19 +51,19 @@ fun BranchesScreen(
     val activeBranch by viewModel.activeBranch.collectAsStateWithLifecycle()
     val allBranches by viewModel.allBranches.collectAsStateWithLifecycle()
 
-    var branchName by remember(activeBranch?.id) { mutableStateOf(activeBranch?.branchName.orEmpty()) }
-    var branchCode by remember(activeBranch?.id) { mutableStateOf(activeBranch?.branchCode.orEmpty()) }
-    var province by remember(activeBranch?.id) {
+    var branchName by remember(activeBranch) { mutableStateOf(activeBranch?.branchName.orEmpty()) }
+    var branchCode by remember(activeBranch) { mutableStateOf(activeBranch?.branchCode.orEmpty()) }
+    var province by remember(activeBranch) {
         mutableStateOf(activeBranch?.province?.ifBlank { BranchPresets.DEFAULT_PROVINCE } ?: BranchPresets.DEFAULT_PROVINCE)
     }
-    var city by remember(activeBranch?.id) { mutableStateOf(activeBranch?.city.orEmpty()) }
-    var orgTitle by remember(activeBranch?.id) { mutableStateOf(activeBranch?.orgTitle ?: "سازمان تأمین اجتماعی") }
-    var itOfficer by remember(activeBranch?.id) { mutableStateOf(activeBranch?.itOfficerName.orEmpty()) }
-    var subnetPrefix by remember(activeBranch?.id) { mutableStateOf(activeBranch?.subnetPrefix ?: "172.31.") }
-    var hasSecondarySubnet by remember(activeBranch?.id, activeBranch?.secondarySubnetPrefix) {
+    var city by remember(activeBranch) { mutableStateOf(activeBranch?.city.orEmpty()) }
+    var orgTitle by remember(activeBranch) { mutableStateOf(activeBranch?.orgTitle ?: "سازمان تأمین اجتماعی") }
+    var itOfficer by remember(activeBranch) { mutableStateOf(activeBranch?.itOfficerName.orEmpty()) }
+    var subnetPrefix by remember(activeBranch) { mutableStateOf(activeBranch?.subnetPrefix ?: "172.31.") }
+    var hasSecondarySubnet by remember(activeBranch) {
         mutableStateOf(!activeBranch?.secondarySubnetPrefix.isNullOrBlank())
     }
-    var secondarySubnetPrefix by remember(activeBranch?.id, activeBranch?.secondarySubnetPrefix) {
+    var secondarySubnetPrefix by remember(activeBranch) {
         mutableStateOf(activeBranch?.secondarySubnetPrefix.orEmpty())
     }
 

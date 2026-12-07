@@ -29,7 +29,7 @@ import kotlinx.coroutines.sync.withLock
         ConsumableIssueEntity::class,
         ConfigOptionEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -179,6 +179,13 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE assets ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE assets SET updatedAt = MAX(assignedDate, COALESCE(lastMaintenanceDate, 0))")
+            }
+        }
+
         private fun normalizeLegacyRecords(db: SupportSQLiteDatabase) {
             // 1. Normalize global config_options itemGroup -> 'ALL' without violating UNIQUE index
             db.execSQL(
@@ -235,7 +242,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "nettamin_commercial_v4.db"
                 )
-                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .addCallback(object : Callback() {
                         override fun onOpen(db: SupportSQLiteDatabase) {
@@ -270,8 +277,8 @@ abstract class AppDatabase : RoomDatabase() {
                     }
             }
 
-            // 1b. Subtype-specific brands (Server, Case, and all Network Equipment subtypes)
-            listOf("سرور", "کیس").forEach { sub ->
+            // 1b. Subtype-specific brands (Server, Case, Mini PC, All-in-One, and all Network Equipment subtypes)
+            listOf("سرور", "کیس", "مینی‌کیس", "آل‌این‌وان").forEach { sub ->
                 BranchPresets.brandsForCategory("کامپیوتر", sub)
                     .filter { !it.equals("Other", ignoreCase = true) }
                     .distinct()
@@ -398,43 +405,53 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
-         * Serialized via Mutex so concurrent open/create calls can NEVER produce duplicate presets.
-         * Also normalizes legacy keys and backfills any newly added preset groups after upgrades.
+         * Serialized via Mutex so concurrent open/create/migration calls can NEVER collide or produce duplicates.
          */
+        suspend fun runWithSeedLock(db: AppDatabase, afterSeed: suspend () -> Unit = {}) {
+            seedMutex.withLock {
+                ensureUnifiedPresetCategoriesSeededUnlocked(db)
+                afterSeed()
+            }
+        }
+
         suspend fun ensureUnifiedPresetCategoriesSeeded(db: AppDatabase) {
             seedMutex.withLock {
-                runCatching {
-                    normalizeLegacyRecords(db.openHelper.writableDatabase)
-                }
+                ensureUnifiedPresetCategoriesSeededUnlocked(db)
+            }
+        }
 
-                val existing = db.configOptionDao().getAllOptionsOnce()
-                val defaults = buildDefaultConfigOptions()
+        private suspend fun ensureUnifiedPresetCategoriesSeededUnlocked(db: AppDatabase) {
+            runCatching {
+                normalizeLegacyRecords(db.openHelper.writableDatabase)
+            }
 
-                if (existing.isEmpty()) {
-                    db.configOptionDao().insertOptions(defaults)
-                    return@withLock
-                }
+            val existing = db.configOptionDao().getAllOptionsOnce()
+            val defaults = buildDefaultConfigOptions()
 
-                val existingGroups = existing.map { it.category to it.itemGroup }.toSet()
-                val existingKeys = existing.map { "${it.category}|${it.itemGroup}|${it.optionValue.trim().lowercase()}" }.toSet()
-                val existingJobRoles = existing
-                    .filter { it.category == BranchPresets.OPT_JOB_ROLE }
-                    .map { it.optionValue.trim().lowercase() }
-                    .toSet()
+            if (existing.isEmpty()) {
+                db.configOptionDao().insertOptions(defaults)
+                return
+            }
 
-                val missing = defaults.filter { opt ->
-                    if (opt.category == BranchPresets.OPT_JOB_ROLE) {
-                        // Never duplicate an existing job role that was stored under "ALL"
-                        opt.optionValue.trim().lowercase() !in existingJobRoles
-                    } else {
-                        val groupMissing = (opt.category to opt.itemGroup) !in existingGroups
-                        val key = "${opt.category}|${opt.itemGroup}|${opt.optionValue.trim().lowercase()}"
-                        groupMissing && key !in existingKeys
-                    }
+            val existingGroups = existing.map { it.category to it.itemGroup }.toSet()
+            val existingKeys = existing.map { "${it.category}|${it.itemGroup}|${it.optionValue.trim().lowercase()}" }.toSet()
+            val existingJobRoles = existing
+                .filter { it.category == BranchPresets.OPT_JOB_ROLE }
+                .map { it.optionValue.trim().lowercase() }
+                .toSet()
+
+            val missing = defaults.filter { opt ->
+                if (opt.category == BranchPresets.OPT_JOB_ROLE) {
+                    // Never duplicate an existing job role that was stored under "ALL"
+                    opt.optionValue.trim().lowercase() !in existingJobRoles
+                } else {
+                    val groupMissing = (opt.category to opt.itemGroup) !in existingGroups
+                    val key = "${opt.category}|${opt.itemGroup}|${opt.optionValue.trim().lowercase()}"
+                    groupMissing && key !in existingKeys
                 }
-                if (missing.isNotEmpty()) {
-                    db.configOptionDao().insertOptions(missing)
-                }
+            }
+            if (missing.isNotEmpty()) {
+                db.configOptionDao().insertOptions(missing)
             }
         }
     }

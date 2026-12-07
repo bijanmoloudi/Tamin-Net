@@ -50,6 +50,8 @@ private data class DeviceTypeSpec(
 
 private val deviceTypeSpecs = listOf(
     DeviceTypeSpec("thin_client", "تین‌کلاینت", "کامپیوتر", "کامپیوتر"),
+    DeviceTypeSpec("mini_pc", "مینی‌کیس", "کامپیوتر | مینی‌کیس", "کامپیوتر"),
+    DeviceTypeSpec("aio", "آل‌این‌وان", "کامپیوتر | آل‌این‌وان", "کامپیوتر"),
     DeviceTypeSpec("server", "سرور", "کامپیوتر | سرور", "سرور"),
     DeviceTypeSpec("case", "کیس", "کامپیوتر | کیس", BranchPresets.HW_CASE_NAME, isCaseMode = true),
     DeviceTypeSpec("monitor", "مانیتور", "مانیتور", "مانیتور"),
@@ -62,6 +64,8 @@ private val deviceTypeSpecs = listOf(
     DeviceTypeSpec("network", "تجهیزات شبکه", "تجهیزات شبکه", "تجهیزات شبکه"),
     DeviceTypeSpec("other", "سایر", "سایر", "سایر")
 )
+
+private val networkPresetSubTypes = listOf("همه") + BranchPresets.subTypesForCategory("تجهیزات شبکه")
 
 private data class SubGroupSpec(
     val id: String,
@@ -118,6 +122,7 @@ fun PresetsManagerScreen(
 
     var selectedTab by remember { mutableStateOf(PresetsMainTab.BRANDS_AND_MODELS) }
     var selectedDeviceId by remember { mutableStateOf(deviceTypeSpecs.first().id) }
+    var selectedNetworkSubType by remember { mutableStateOf("همه") }
     var selectedBrandName by remember { mutableStateOf("") }
     var selectedConsumableSubId by remember { mutableStateOf(consumableSubGroups.first().id) }
     var selectedHardwareSubId by remember { mutableStateOf(hardwareAndRackSubGroups.first().id) }
@@ -134,20 +139,43 @@ fun PresetsManagerScreen(
         deviceTypeSpecs.first { it.id == selectedDeviceId }
     }
 
-    // Tab 1: Brands & Models for activeDevice
-    val deviceBrandOptions = remember(allOptions, activeDevice, searchQuery) {
+    val isNetworkWithSubType = activeDevice.id == "network" && selectedNetworkSubType != "همه"
+    val effectiveBrandGroup = remember(activeDevice, selectedNetworkSubType) {
+        if (activeDevice.id == "network" && selectedNetworkSubType != "همه") {
+            "تجهیزات شبکه | $selectedNetworkSubType"
+        } else {
+            activeDevice.brandItemGroup
+        }
+    }
+    val effectiveModelPrefix = remember(activeDevice, selectedNetworkSubType) {
+        if (activeDevice.id == "network" && selectedNetworkSubType != "همه") {
+            selectedNetworkSubType
+        } else {
+            activeDevice.modelPrefix
+        }
+    }
+    val effectiveDeviceTitle = remember(activeDevice, selectedNetworkSubType) {
+        if (activeDevice.id == "network" && selectedNetworkSubType != "همه") {
+            "تجهیزات شبکه ($selectedNetworkSubType)"
+        } else {
+            activeDevice.label
+        }
+    }
+
+    // Tab 1: Brands & Models for activeDevice (and active network subtype)
+    val deviceBrandOptions = remember(allOptions, activeDevice, effectiveBrandGroup, searchQuery) {
         val q = searchQuery.trim()
         allOptions
             .filter { opt ->
                 opt.category == BranchPresets.OPT_BRAND &&
-                    opt.itemGroup.equals(activeDevice.brandItemGroup, ignoreCase = true) &&
+                    opt.itemGroup.equals(effectiveBrandGroup, ignoreCase = true) &&
                     !opt.optionValue.equals("Other", ignoreCase = true)
             }
             .distinctBy { it.optionValue.trim().lowercase() }
             .filter { q.isEmpty() || it.optionValue.contains(q, ignoreCase = true) }
     }
 
-    LaunchedEffect(activeDevice.id, deviceBrandOptions) {
+    LaunchedEffect(activeDevice.id, selectedNetworkSubType, deviceBrandOptions) {
         if (!activeDevice.isCaseMode) {
             if (selectedBrandName.isBlank() || deviceBrandOptions.none { it.optionValue.equals(selectedBrandName, ignoreCase = true) }) {
                 selectedBrandName = deviceBrandOptions.firstOrNull()?.optionValue.orEmpty()
@@ -155,7 +183,7 @@ fun PresetsManagerScreen(
         }
     }
 
-    val deviceModelOptions = remember(allOptions, activeDevice, selectedBrandName, searchQuery) {
+    val deviceModelOptions = remember(allOptions, activeDevice, effectiveModelPrefix, selectedBrandName, searchQuery) {
         val q = searchQuery.trim()
         if (activeDevice.isCaseMode) {
             allOptions
@@ -168,8 +196,8 @@ fun PresetsManagerScreen(
         } else if (selectedBrandName.isBlank()) {
             emptyList()
         } else {
-            val spaced = "${activeDevice.modelPrefix} | ${selectedBrandName.trim()}"
-            val legacy = "${activeDevice.modelPrefix}|${selectedBrandName.trim()}"
+            val spaced = "$effectiveModelPrefix | ${selectedBrandName.trim()}"
+            val legacy = "$effectiveModelPrefix|${selectedBrandName.trim()}"
             allOptions
                 .filter { opt ->
                     opt.category == BranchPresets.OPT_MODEL &&
@@ -206,11 +234,6 @@ fun PresetsManagerScreen(
                     (q.isEmpty() || opt.optionValue.contains(q, ignoreCase = true))
             }
             .distinctBy { it.optionValue.trim().lowercase() }
-    }
-
-    val currentResetCategoryKey: String? = when (selectedTab) {
-        PresetsMainTab.BRANDS_AND_MODELS -> BranchPresets.OPT_MODEL
-        else -> activeSimpleSubGroup?.categoryKey
     }
 
     Scaffold(
@@ -324,6 +347,9 @@ fun PresetsManagerScreen(
                                         onClick = {
                                             selectedDeviceId = spec.id
                                             selectedBrandName = ""
+                                            if (spec.id != "network") {
+                                                selectedNetworkSubType = "همه"
+                                            }
                                         },
                                         label = { Text(spec.label, style = MaterialTheme.typography.labelSmall) },
                                         colors = FilterChipDefaults.filterChipColors(
@@ -332,6 +358,30 @@ fun PresetsManagerScreen(
                                         ),
                                         modifier = Modifier.testTag("preset_device_${spec.id}")
                                     )
+                                }
+                            }
+                            if (activeDevice.id == "network") {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(networkPresetSubTypes) { netSub ->
+                                        FilterChip(
+                                            selected = selectedNetworkSubType == netSub,
+                                            onClick = {
+                                                selectedNetworkSubType = netSub
+                                                selectedBrandName = ""
+                                            },
+                                            label = {
+                                                Text(
+                                                    if (netSub == "همه") "همه زیرگروه‌های شبکه" else netSub,
+                                                    style = MaterialTheme.typography.labelSmall
+                                                )
+                                            },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = BrandNavyPrimary,
+                                                selectedLabelColor = Color.White
+                                            ),
+                                            modifier = Modifier.testTag("preset_net_subtype_$netSub")
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -440,65 +490,64 @@ fun PresetsManagerScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Section 1: Brands of selected device type
-                    item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    // Section 1: Brands of selected device type (Hidden/read-only notice for PC Case mode)
+                    if (!activeDevice.isCaseMode) {
+                        item {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(18.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "برندهای ${activeDevice.label} (${DateUtils.formatNumber(deviceBrandOptions.size)})",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                        if (!activeDevice.isCaseMode) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "برندهای $effectiveDeviceTitle (${DateUtils.formatNumber(deviceBrandOptions.size)})",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
                                             Text(
                                                 text = "یک برند را لمس کنید تا مدل‌های آن در پایین نمایش داده شوند",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
+                                        FilledTonalButton(
+                                            onClick = {
+                                                addTarget = AddOptionTarget(
+                                                    title = "افزودن برند برای $effectiveDeviceTitle",
+                                                    helperHint = "نام برند را به انگلیسی وارد کنید",
+                                                    categoryKey = BranchPresets.OPT_BRAND,
+                                                    itemGroup = effectiveBrandGroup,
+                                                    isEnglish = true
+                                                )
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                            modifier = Modifier.testTag("add_brand_preset_btn")
+                                        ) {
+                                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("افزودن برند", style = MaterialTheme.typography.labelMedium)
+                                        }
                                     }
-                                    FilledTonalButton(
-                                        onClick = {
-                                            addTarget = AddOptionTarget(
-                                                title = "افزودن برند برای ${activeDevice.label}",
-                                                helperHint = "نام برند را به انگلیسی وارد کنید",
-                                                categoryKey = BranchPresets.OPT_BRAND,
-                                                itemGroup = activeDevice.brandItemGroup,
-                                                isEnglish = true
-                                            )
-                                        },
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                        modifier = Modifier.testTag("add_brand_preset_btn")
-                                    ) {
-                                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("افزودن برند", style = MaterialTheme.typography.labelMedium)
-                                    }
-                                }
 
-                                if (deviceBrandOptions.isEmpty()) {
-                                    Text(
-                                        text = "برندی برای «${activeDevice.label}» ثبت نشده است.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                } else {
+                                    if (deviceBrandOptions.isEmpty()) {
+                                        Text(
+                                            text = "برندی برای «$effectiveDeviceTitle» ثبت نشده است.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    } else {
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         deviceBrandOptions.forEach { brandOpt ->
                                             val isSelectedBrand = !activeDevice.isCaseMode &&
@@ -581,6 +630,29 @@ fun PresetsManagerScreen(
                                 }
                             }
                         }
+                        }
+                    } else {
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Info, contentDescription = null, tint = StatusInfo, modifier = Modifier.size(18.dp))
+                                    Text(
+                                        text = "برای کیس‌های اسمبل‌شده، در فرم ثبت تجهیز به جای برند، «نام کیس» و «مادربورد» ثبت می‌شود. نام‌های کیس را در بخش زیر مدیریت کنید.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     // Section 2: Models of selected brand (or Case names when Case is active)
@@ -629,9 +701,9 @@ fun PresetsManagerScreen(
                                             } else if (selectedBrandName.isNotBlank()) {
                                                 addTarget = AddOptionTarget(
                                                     title = "افزودن مدل برای $selectedBrandName",
-                                                    helperHint = "نام مدل را به انگلیسی برای «${activeDevice.modelPrefix} | $selectedBrandName» وارد کنید",
+                                                    helperHint = "نام مدل را به انگلیسی برای «$effectiveModelPrefix | $selectedBrandName» وارد کنید",
                                                     categoryKey = BranchPresets.OPT_MODEL,
-                                                    itemGroup = "${activeDevice.modelPrefix} | $selectedBrandName",
+                                                    itemGroup = "$effectiveModelPrefix | $selectedBrandName",
                                                     isEnglish = true
                                                 )
                                             }
@@ -786,19 +858,47 @@ fun PresetsManagerScreen(
         )
     }
 
-    // Reset Current Category Confirmation
+    // Reset Current Section Confirmation (Strictly scoped to active sub-group or device type!)
     if (showResetSectionConfirm) {
+        val scopedSectionTitle = if (selectedTab == PresetsMainTab.BRANDS_AND_MODELS) {
+            effectiveDeviceTitle
+        } else {
+            activeSimpleSubGroup?.label ?: selectedTab.title
+        }
         ConfirmActionDialog(
-            title = "بازگردانی به حالت استاندارد",
-            message = "گزینه‌های بخش «${activeSimpleSubGroup?.label ?: selectedTab.title}» به مقادیر استاندارد سامانه بازگردانده خواهند شد. آیا ادامه می‌دهید؟",
-            confirmText = "بازگردانی به دیفالت",
+            title = "بازگردانی «$scopedSectionTitle» به پیش‌فرض",
+            message = "فقط گزینه‌های بخش «$scopedSectionTitle» به مقادیر استاندارد بازگردانده می‌شوند و سایر بخش‌ها دست‌نخورده باقی می‌مانند. ادامه می‌دهید؟",
+            confirmText = "بازگردانی این بخش",
             isDestructive = true,
             onConfirm = {
                 if (selectedTab == PresetsMainTab.BRANDS_AND_MODELS) {
-                    viewModel.resetPresetsToDefault(BranchPresets.OPT_BRAND)
-                    viewModel.resetPresetsToDefault(BranchPresets.OPT_MODEL)
+                    if (activeDevice.isCaseMode) {
+                        viewModel.resetPresetsToDefault(
+                            categoryFilter = BranchPresets.OPT_HARDWARE,
+                            itemGroupFilter = BranchPresets.HW_CASE_NAME
+                        )
+                    } else if (activeDevice.id == "network" && !isNetworkWithSubType) {
+                        val allNetBrandGroups = listOf("تجهیزات شبکه") +
+                            BranchPresets.subTypesForCategory("تجهیزات شبکه").map { "تجهیزات شبکه | $it" }
+                        val allNetModelPrefixes = listOf("تجهیزات شبکه") +
+                            BranchPresets.subTypesForCategory("تجهیزات شبکه")
+                        viewModel.resetDeviceTypePresetsToDefault(
+                            brandGroups = allNetBrandGroups,
+                            modelGroupPrefixes = allNetModelPrefixes
+                        )
+                    } else {
+                        viewModel.resetDeviceTypePresetsToDefault(
+                            brandGroups = listOf(effectiveBrandGroup),
+                            modelGroupPrefixes = listOf(effectiveModelPrefix)
+                        )
+                    }
                 } else {
-                    viewModel.resetPresetsToDefault(currentResetCategoryKey)
+                    activeSimpleSubGroup?.let { sub ->
+                        viewModel.resetPresetsToDefault(
+                            categoryFilter = sub.categoryKey,
+                            itemGroupFilter = sub.itemGroup
+                        )
+                    }
                 }
             },
             onDismiss = { showResetSectionConfirm = false }

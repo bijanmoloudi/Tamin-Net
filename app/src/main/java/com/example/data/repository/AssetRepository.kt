@@ -141,7 +141,8 @@ class AssetRepository(private val db: AppDatabase) {
             networkNode = resolvedNode,
             ipAddress = resolvedPrimaryIp,
             secondaryIpAddress = resolvedSecondaryIp,
-            isNetworkEnabled = resolvedNetworkEnabled
+            isNetworkEnabled = resolvedNetworkEnabled,
+            updatedAt = System.currentTimeMillis()
         )
 
         val savedId = if (isNew) {
@@ -208,6 +209,7 @@ class AssetRepository(private val db: AppDatabase) {
             newSecondaryIpAddress.trim()
         }
 
+        val now = System.currentTimeMillis()
         val updatedAsset = asset.copy(
             currentEmployeeId = newEmployeeId,
             currentEmployeeName = newEmployeeName,
@@ -217,7 +219,8 @@ class AssetRepository(private val db: AppDatabase) {
             secondaryIpAddress = targetSecondaryIp,
             isNetworkEnabled = targetNode.isNotBlank() || targetIp.isNotBlank() || targetSecondaryIp.isNotBlank(),
             status = if (newEmployeeId != null) "فعال - تحویل" else "موجود در انبار",
-            assignedDate = System.currentTimeMillis()
+            assignedDate = now,
+            updatedAt = now
         )
         db.assetDao().updateAsset(updatedAsset)
 
@@ -341,9 +344,29 @@ class AssetRepository(private val db: AppDatabase) {
         val newName = employee.fullName.trim()
         val oldName = previous?.fullName?.trim().orEmpty()
         if (previous != null && oldName.isNotBlank() && newName.isNotBlank() && oldName != newName) {
-            db.assetDao().updateEmployeeNameForAssets(employee.branchId, employee.id, newName)
-            db.consumableDao().updateEmployeeNameForConsumables(employee.branchId, employee.id, newName)
-            db.networkNodeDao().updateLocationOrUserForEmployee(employee.branchId, oldName, newName)
+            val now = System.currentTimeMillis()
+            db.assetDao().updateEmployeeNameForAssets(employee.branchId, employee.id, newName, now)
+            db.consumableDao().updateEmployeeNameForConsumables(employee.branchId, employee.id, newName, now)
+            // Exact segment match in Kotlin (avoiding SQL REPLACE corrupting similar substrings)
+            val branchNodes = db.networkNodeDao().getAllNodesByBranchOnce(employee.branchId)
+            branchNodes.forEach { node ->
+                val raw = node.locationOrUser.trim()
+                if (raw.isNotBlank()) {
+                    val segments = raw.split("|").map { it.trim() }
+                    var changed = false
+                    val updatedSegments = segments.map { seg ->
+                        if (seg.equals(oldName, ignoreCase = true)) {
+                            changed = true
+                            newName
+                        } else {
+                            seg
+                        }
+                    }
+                    if (changed) {
+                        db.networkNodeDao().updateNode(node.copy(locationOrUser = updatedSegments.joinToString(" | ")))
+                    }
+                }
+            }
         }
         return savedId
     }
@@ -376,8 +399,37 @@ class AssetRepository(private val db: AppDatabase) {
     suspend fun saveLocation(location: LocationEntity): Long =
         db.locationDao().insertLocation(location)
 
-    suspend fun updateLocation(location: LocationEntity) =
+    suspend fun updateLocation(location: LocationEntity) {
+        val previous = if (location.id > 0L) db.locationDao().getLocationById(location.id) else null
         db.locationDao().updateLocation(location)
+        val oldName = previous?.name?.trim().orEmpty()
+        val newName = location.name.trim()
+        if (previous != null && oldName.isNotBlank() && newName.isNotBlank() && oldName != newName) {
+            val now = System.currentTimeMillis()
+            db.employeeDao().updateLocationNameForEmployees(location.branchId, oldName, newName)
+            db.assetDao().updateLocationNameForAssets(location.branchId, oldName, newName, now)
+            db.consumableDao().updateLocationNameForConsumables(location.branchId, oldName, newName, now)
+            val branchNodes = db.networkNodeDao().getAllNodesByBranchOnce(location.branchId)
+            branchNodes.forEach { node ->
+                val raw = node.locationOrUser.trim()
+                if (raw.isNotBlank()) {
+                    val segments = raw.split("|").map { it.trim() }
+                    var changed = false
+                    val updatedSegments = segments.map { seg ->
+                        if (seg.equals(oldName, ignoreCase = true)) {
+                            changed = true
+                            newName
+                        } else {
+                            seg
+                        }
+                    }
+                    if (changed) {
+                        db.networkNodeDao().updateNode(node.copy(locationOrUser = updatedSegments.joinToString(" | ")))
+                    }
+                }
+            }
+        }
+    }
 
     suspend fun deleteLocation(location: LocationEntity) =
         db.locationDao().deleteLocation(location)
@@ -410,11 +462,35 @@ class AssetRepository(private val db: AppDatabase) {
     fun getTicketsForAsset(branchId: Long, assetId: Long): Flow<List<MaintenanceTicketEntity>> =
         db.maintenanceDao().getTicketsForAsset(branchId, assetId)
 
+    /**
+     * Generates the next sequential maintenance ticket number matching Desktop server.ts:
+     * TK-<branchCode>-<0001> (e.g. TK-6810-0001).
+     */
+    suspend fun generateNextTicketNumber(branchId: Long, branchCodeHint: String = ""): String {
+        val rawBranchCode = branchCodeHint.ifBlank {
+            db.branchDao().getBranchById(branchId)?.branchCode.orEmpty()
+        }
+        val branchDigits = DateUtils.toEnglishDigits(rawBranchCode)
+            .filter { it.isDigit() }
+            .ifBlank { "0000" }
+        val prefix = "TK-$branchDigits-"
+        val existingTickets = db.maintenanceDao().getTicketsByBranchOnce(branchId)
+        val maxSeq = existingTickets
+            .map { it.ticketNumber.trim().uppercase(Locale.US) }
+            .filter { it.startsWith(prefix.uppercase(Locale.US)) }
+            .mapNotNull { it.removePrefix(prefix.uppercase(Locale.US)).toIntOrNull() }
+            .maxOrNull() ?: 0
+        return "$prefix${String.format(Locale.US, "%04d", maxSeq + 1)}"
+    }
+
     suspend fun insertTicket(ticket: MaintenanceTicketEntity): Long {
+        val resolvedTicketNumber = ticket.ticketNumber.trim().ifBlank {
+            generateNextTicketNumber(ticket.branchId)
+        }
         val finalTicket = if (ticket.status == "تکمیل شده" && ticket.returnDate == null) {
-            ticket.copy(returnDate = System.currentTimeMillis())
+            ticket.copy(ticketNumber = resolvedTicketNumber, returnDate = System.currentTimeMillis())
         } else {
-            ticket
+            ticket.copy(ticketNumber = resolvedTicketNumber)
         }
         val id = db.maintenanceDao().insertTicket(finalTicket)
         db.maintenanceLogDao().insertMaintenanceLog(
@@ -434,16 +510,21 @@ class AssetRepository(private val db: AppDatabase) {
         if (finalTicket.assetId > 0L) {
             val asset = db.assetDao().getAssetById(finalTicket.assetId)
             if (asset != null) {
+                val now = System.currentTimeMillis()
                 if (finalTicket.status == "تکمیل شده") {
                     db.assetDao().updateAsset(
-                        asset.copy(lastMaintenanceDate = finalTicket.returnDate ?: finalTicket.sentDate)
+                        asset.copy(
+                            lastMaintenanceDate = finalTicket.returnDate ?: finalTicket.sentDate,
+                            updatedAt = now
+                        )
                     )
                 } else {
                     val targetStatus = if (finalTicket.status == "در حال تعمیر") "در حال تعمیر" else "در انتظار تعمیر"
                     db.assetDao().updateAsset(
                         asset.copy(
                             status = targetStatus,
-                            lastMaintenanceDate = finalTicket.sentDate
+                            lastMaintenanceDate = finalTicket.sentDate,
+                            updatedAt = now
                         )
                     )
                 }
@@ -478,6 +559,7 @@ class AssetRepository(private val db: AppDatabase) {
         if (finalTicket.assetId > 0L) {
             val asset = db.assetDao().getAssetById(finalTicket.assetId)
             if (asset != null) {
+                val now = System.currentTimeMillis()
                 when (finalTicket.status) {
                     "تکمیل شده" -> {
                         val restoredStatus = if (asset.currentEmployeeId != null || asset.currentEmployeeName.isNotBlank()) {
@@ -488,15 +570,16 @@ class AssetRepository(private val db: AppDatabase) {
                         db.assetDao().updateAsset(
                             asset.copy(
                                 status = restoredStatus,
-                                lastMaintenanceDate = finalTicket.returnDate ?: System.currentTimeMillis()
+                                lastMaintenanceDate = finalTicket.returnDate ?: now,
+                                updatedAt = now
                             )
                         )
                     }
                     "در حال تعمیر" -> {
-                        db.assetDao().updateAsset(asset.copy(status = "در حال تعمیر"))
+                        db.assetDao().updateAsset(asset.copy(status = "در حال تعمیر", updatedAt = now))
                     }
                     "در انتظار تعمیر" -> {
-                        db.assetDao().updateAsset(asset.copy(status = "در انتظار تعمیر"))
+                        db.assetDao().updateAsset(asset.copy(status = "در انتظار تعمیر", updatedAt = now))
                     }
                 }
             }
@@ -623,7 +706,7 @@ class AssetRepository(private val db: AppDatabase) {
         if (oldAssetId != null && (oldAssetId != node.connectedAssetId || node.status == "idle")) {
             val oldAsset = db.assetDao().getAssetById(oldAssetId)
             if (oldAsset != null && oldAsset.networkNode.equals(node.nodeCode, ignoreCase = true)) {
-                db.assetDao().updateAsset(oldAsset.copy(networkNode = ""))
+                db.assetDao().updateAsset(oldAsset.copy(networkNode = "", updatedAt = System.currentTimeMillis()))
             }
         }
 
@@ -643,7 +726,8 @@ class AssetRepository(private val db: AppDatabase) {
                         networkNode = if (node.status == "idle") "" else node.nodeCode,
                         ipAddress = nextIp,
                         secondaryIpAddress = nextSecondaryIp,
-                        isNetworkEnabled = node.status != "idle" || nextIp.isNotBlank() || nextSecondaryIp.isNotBlank()
+                        isNetworkEnabled = node.status != "idle" || nextIp.isNotBlank() || nextSecondaryIp.isNotBlank(),
+                        updatedAt = System.currentTimeMillis()
                     )
                 )
             }
@@ -1031,16 +1115,84 @@ class AssetRepository(private val db: AppDatabase) {
         }
     }
 
-    suspend fun resetPresetsToDefault(categoryFilter: String? = null) {
+    /**
+     * One-time v1.6.0 parity backfill for newly added standard presets (monitor size 17" & کیس | Green -> Ava Plus)
+     * without disturbing user customizations.
+     */
+    suspend fun applyPresetsV16ParityPatchIfNeeded(
+        isApplied: () -> Boolean,
+        markApplied: () -> Unit
+    ) {
+        if (isApplied()) return
+        val additions = listOf(
+            ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_MONITOR_SIZE, optionValue = "17\""),
+            ConfigOptionEntity(category = BranchPresets.OPT_MODEL, itemGroup = "کیس | Green", optionValue = "Ava Plus")
+        )
+        db.configOptionDao().insertOptions(additions)
+        markApplied()
+    }
+
+    suspend fun resetPresetsToDefault(
+        categoryFilter: String? = null,
+        itemGroupFilter: String? = null,
+        itemGroupPrefix: String? = null
+    ) {
         if (categoryFilter == null) {
             db.configOptionDao().deleteAllConfigOptions()
             AppDatabase.seedReusableHardwareOptions(db)
-        } else {
-            db.configOptionDao().deleteOptionsByCategory(categoryFilter)
-            val defaults = AppDatabase.buildDefaultConfigOptions().filter { it.category == categoryFilter }
-            if (defaults.isNotEmpty()) {
-                db.configOptionDao().insertOptions(defaults)
+            return
+        }
+        val allDefaults = AppDatabase.buildDefaultConfigOptions().filter { it.category == categoryFilter }
+        when {
+            !itemGroupFilter.isNullOrBlank() -> {
+                db.configOptionDao().deleteOptionsByCategoryAndGroup(categoryFilter, itemGroupFilter)
+                val matching = allDefaults.filter { it.itemGroup == itemGroupFilter }
+                if (matching.isNotEmpty()) db.configOptionDao().insertOptions(matching)
             }
+            !itemGroupPrefix.isNullOrBlank() -> {
+                db.configOptionDao().deleteOptionsByCategoryAndGroupLike(categoryFilter, itemGroupPrefix)
+                val rawPrefix = itemGroupPrefix.removeSuffix("%")
+                val matching = allDefaults.filter { it.itemGroup.startsWith(rawPrefix) }
+                if (matching.isNotEmpty()) db.configOptionDao().insertOptions(matching)
+            }
+            else -> {
+                db.configOptionDao().deleteOptionsByCategory(categoryFilter)
+                if (allDefaults.isNotEmpty()) {
+                    db.configOptionDao().insertOptions(allDefaults)
+                }
+            }
+        }
+    }
+
+    /**
+     * Scoped reset for a specific device type in the Brands & Models tab
+     * (resets only the brands and models belonging to that device type without touching others).
+     */
+    suspend fun resetDeviceTypePresetsToDefault(
+        brandGroups: List<String>,
+        modelExactGroups: List<String> = emptyList(),
+        modelGroupPrefixes: List<String> = emptyList()
+    ) {
+        val defaults = AppDatabase.buildDefaultConfigOptions()
+        brandGroups.distinct().forEach { grp ->
+            db.configOptionDao().deleteOptionsByCategoryAndGroup(BranchPresets.OPT_BRAND, grp)
+        }
+        modelExactGroups.distinct().forEach { grp ->
+            db.configOptionDao().deleteOptionsByCategoryAndGroup(BranchPresets.OPT_MODEL, grp)
+        }
+        modelGroupPrefixes.distinct().forEach { prefix ->
+            db.configOptionDao().deleteOptionsByCategoryAndGroupLike(BranchPresets.OPT_MODEL, prefix)
+        }
+        val rawPrefixes = modelGroupPrefixes.map { it.removeSuffix("%") }
+        val toSeed = defaults.filter { opt ->
+            (opt.category == BranchPresets.OPT_BRAND && opt.itemGroup in brandGroups) ||
+                (opt.category == BranchPresets.OPT_MODEL && (
+                    opt.itemGroup in modelExactGroups ||
+                        rawPrefixes.any { opt.itemGroup.startsWith(it) }
+                    ))
+        }
+        if (toSeed.isNotEmpty()) {
+            db.configOptionDao().insertOptions(toSeed)
         }
     }
 
@@ -1098,12 +1250,14 @@ class AssetRepository(private val db: AppDatabase) {
         }
 
         var branchAdded = 0
+        var branchMatched = 0
         val targetBranchId: Long
         if (matchedBranch == null) {
             targetBranchId = db.branchDao().insertBranch(incoming.branch.copy(id = 0L))
             branchAdded = 1
         } else {
             targetBranchId = matchedBranch.id
+            branchMatched = 1
             if (incomingAlwaysWins) {
                 db.branchDao().updateBranch(
                     matchedBranch.copy(
@@ -1225,6 +1379,7 @@ class AssetRepository(private val db: AppDatabase) {
         // 3. Assets (keyed by normalized assetCode)
         var assetsAdded = 0
         var assetsUpdated = 0
+        val returnedToStorageAssetIds = mutableSetOf<Long>()
         val currentAssets = db.assetDao().getAssetsByBranchOnce(targetBranchId)
             .associateBy { it.assetCode.trim().uppercase(Locale.US) }
             .toMutableMap()
@@ -1242,14 +1397,23 @@ class AssetRepository(private val db: AppDatabase) {
                     }?.id
             }
 
+            val incomingRecency = maxOf(incAsset.updatedAt, incAsset.assignedDate, incAsset.lastMaintenanceDate ?: 0L)
             val sanitizedIncoming = incAsset.copy(
                 currentEmployeeId = mappedEmpId,
                 currentEmployeeName = if (isIncomingInStorage) "" else incAsset.currentEmployeeName.trim(),
+                networkNode = if (isIncomingInStorage && incAsset.networkNode.isBlank()) "" else incAsset.networkNode.trim(),
+                ipAddress = if (isIncomingInStorage && incAsset.ipAddress.isBlank()) "" else incAsset.ipAddress.trim(),
                 secondaryIpAddress = if (BranchPresets.supportsDualIp(incAsset.category, incAsset.computerType)) {
-                    incAsset.secondaryIpAddress.trim()
+                    if (isIncomingInStorage && incAsset.secondaryIpAddress.isBlank()) "" else incAsset.secondaryIpAddress.trim()
                 } else {
                     ""
-                }
+                },
+                isNetworkEnabled = if (isIncomingInStorage && incAsset.networkNode.isBlank() && incAsset.ipAddress.isBlank()) {
+                    false
+                } else {
+                    incAsset.isNetworkEnabled
+                },
+                updatedAt = incomingRecency
             )
             val match = currentAssets[key]
             if (match == null) {
@@ -1264,19 +1428,22 @@ class AssetRepository(private val db: AppDatabase) {
                 assetsAdded++
             } else {
                 if (incAsset.id > 0L) assetIdMap[incAsset.id] = match.id
-                val incomingRecency = maxOf(incAsset.assignedDate, incAsset.lastMaintenanceDate ?: 0L)
-                val localRecency = maxOf(match.assignedDate, match.lastMaintenanceDate ?: 0L)
+                val localRecency = maxOf(match.updatedAt, match.assignedDate, match.lastMaintenanceDate ?: 0L)
                 val incomingIsNewer = incomingRecency > localRecency
                 val shouldTakeIncoming = incomingAlwaysWins || (!localAlwaysWins && incomingIsNewer)
                 if (shouldTakeIncoming) {
                     val updated = sanitizedIncoming.copy(
                         id = match.id,
-                        branchId = targetBranchId
+                        branchId = targetBranchId,
+                        updatedAt = maxOf(incomingRecency, localRecency)
                     )
                     if (updated != match) {
                         db.assetDao().updateAsset(updated)
                         currentAssets[key] = updated
                         assetsUpdated++
+                        if (isIncomingInStorage && updated.networkNode.isBlank()) {
+                            returnedToStorageAssetIds.add(match.id)
+                        }
                     }
                 }
             }
@@ -1292,6 +1459,7 @@ class AssetRepository(private val db: AppDatabase) {
 
         var nodesAdded = 0
         var nodesUpdated = 0
+        val incomingActiveAssetIds = mutableSetOf<Long>()
         val existingNodes = db.networkNodeDao().getAllNodesByBranchOnce(targetBranchId)
             .associateBy { it.nodeCode.trim().uppercase(Locale.US) }
             .toMutableMap()
@@ -1309,6 +1477,9 @@ class AssetRepository(private val db: AppDatabase) {
                     ?: incNode.connectedAssetId?.let { assetIdMap[it] }
                     ?: currentAssets.values.firstOrNull { it.networkNode.equals(key, ignoreCase = true) }?.id
             }
+            if (normalizedStatus == "active" && mappedAssetId != null) {
+                incomingActiveAssetIds.add(mappedAssetId)
+            }
             val match = existingNodes[key]
             if (match == null) {
                 newNodesToInsert.add(
@@ -1324,7 +1495,8 @@ class AssetRepository(private val db: AppDatabase) {
                 val localRank = nodeStatusRank(match.status)
                 val incomingHasData = normalizedStatus != "idle" || incNode.ipAddress.isNotBlank() || incNode.secondaryIpAddress.isNotBlank() || incNode.connectedDeviceTitle.isNotBlank()
                 val localIsIdle = match.status == "idle" && match.ipAddress.isBlank() && match.secondaryIpAddress.isBlank() && match.connectedDeviceTitle.isBlank()
-                val shouldTakeIncoming = incomingAlwaysWins || (!localAlwaysWins && (incRank > localRank || (incomingHasData && localIsIdle)))
+                val localLinkedReturnedToStorage = match.connectedAssetId != null && match.connectedAssetId in returnedToStorageAssetIds && isNodeDetached
+                val shouldTakeIncoming = incomingAlwaysWins || (!localAlwaysWins && (localLinkedReturnedToStorage || incRank > localRank || (incomingHasData && localIsIdle)))
                 if (shouldTakeIncoming) {
                     val updated = incNode.copy(
                         id = match.id,
@@ -1333,6 +1505,7 @@ class AssetRepository(private val db: AppDatabase) {
                     )
                     if (updated != match) {
                         db.networkNodeDao().updateNode(updated)
+                        existingNodes[key] = updated
                         nodesUpdated++
                     }
                 }
@@ -1340,6 +1513,30 @@ class AssetRepository(private val db: AppDatabase) {
         }
         if (newNodesToInsert.isNotEmpty()) {
             db.networkNodeDao().insertNodes(newNodesToInsert)
+        } else if (matchedBranch == null && incoming.nodes.isEmpty()) {
+            // Newly synced branch without nodes -> seed standard Patch Panels A..F
+            nodesAdded += seedDefaultPatchPanelsForBranch(targetBranchId)
+        }
+
+        // Free any node still pointing to an asset that just returned to storage and isn't actively held by another node
+        if (returnedToStorageAssetIds.isNotEmpty()) {
+            val postMergeNodes = db.networkNodeDao().getAllNodesByBranchOnce(targetBranchId)
+            postMergeNodes.forEach { n ->
+                val linkedId = n.connectedAssetId
+                if (linkedId != null && linkedId in returnedToStorageAssetIds && linkedId !in incomingActiveAssetIds) {
+                    db.networkNodeDao().updateNode(
+                        n.copy(
+                            status = "idle",
+                            connectedAssetId = null,
+                            connectedDeviceTitle = "",
+                            ipAddress = "",
+                            secondaryIpAddress = "",
+                            locationOrUser = ""
+                        )
+                    )
+                    nodesUpdated++
+                }
+            }
         }
 
         // 5. Maintenance Tickets (keyed by ticketNumber, with legacy normalization & recency/rank check)
@@ -1410,6 +1607,7 @@ class AssetRepository(private val db: AppDatabase) {
         }
 
         // 6. Transfer Logs (deduplicated by assetCode + transferDate + toLocation; skip orphans when asset missing)
+        var transfersAdded = 0
         val existingTransfers = db.transferDao().getTransferLogsByBranchOnce(targetBranchId)
             .map { "${it.assetCode}|${it.transferDate}|${it.toLocation}" }
             .toMutableSet()
@@ -1429,11 +1627,13 @@ class AssetRepository(private val db: AppDatabase) {
                         )
                     )
                     existingTransfers.add(sig)
+                    transfersAdded++
                 }
             }
         }
 
         // 7. Maintenance Logs (deduplicated by assetCode + loggedAt + actionTitle)
+        var maintenanceLogsAdded = 0
         val existingMLogs = db.maintenanceLogDao().getMaintenanceLogsByBranchOnce(targetBranchId)
             .map { "${it.assetCode}|${it.loggedAt}|${it.actionTitle}" }
             .toMutableSet()
@@ -1453,6 +1653,7 @@ class AssetRepository(private val db: AppDatabase) {
                     )
                 )
                 existingMLogs.add(sig)
+                maintenanceLogsAdded++
             }
         }
         if (logsToInsert.isNotEmpty()) {
@@ -1548,6 +1749,7 @@ class AssetRepository(private val db: AppDatabase) {
         return BranchMergeStats(
             targetBranchId = targetBranchId,
             branchAdded = branchAdded,
+            branchMatched = branchMatched,
             locationsAdded = locationsAdded,
             employeesAdded = employeesAdded,
             employeesUpdated = employeesUpdated,
@@ -1557,6 +1759,8 @@ class AssetRepository(private val db: AppDatabase) {
             nodesUpdated = nodesUpdated,
             ticketsAdded = ticketsAdded,
             ticketsUpdated = ticketsUpdated,
+            transfersAdded = transfersAdded,
+            maintenanceLogsAdded = maintenanceLogsAdded,
             consumablesAdded = consumablesAdded,
             consumablesUpdated = consumablesUpdated,
             consumableIssuesAdded = consumableIssuesAdded
@@ -1710,6 +1914,7 @@ data class BranchBackupPayload(
 data class BranchMergeStats(
     val targetBranchId: Long,
     val branchAdded: Int = 0,
+    val branchMatched: Int = 0,
     val locationsAdded: Int = 0,
     val employeesAdded: Int = 0,
     val employeesUpdated: Int = 0,
@@ -1719,6 +1924,8 @@ data class BranchMergeStats(
     val nodesUpdated: Int = 0,
     val ticketsAdded: Int = 0,
     val ticketsUpdated: Int = 0,
+    val transfersAdded: Int = 0,
+    val maintenanceLogsAdded: Int = 0,
     val consumablesAdded: Int = 0,
     val consumablesUpdated: Int = 0,
     val consumableIssuesAdded: Int = 0

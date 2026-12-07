@@ -130,7 +130,7 @@ fun EditNodeDialog(
                 .fillMaxHeight(0.9f)
                 .testTag("edit_node_dialog"),
             shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White)
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 Row(
@@ -174,20 +174,20 @@ fun EditNodeDialog(
                             text = "۱. انتخاب تجهیز متصل (از اموال ثبت‌شده شعبه)",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = BrandNavyPrimary
+                            color = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.height(6.dp))
 
                         if (allAssets.isEmpty()) {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = StatusWarningContainer,
+                                color = StatusWarning.copy(alpha = 0.14f),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
                                     text = "هنوز تجهیزی در این شعبه ثبت نشده است. ابتدا تجهیز را در بخش «اموال» ثبت کنید.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = LightOnSurface,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.padding(12.dp)
                                 )
                             }
@@ -253,7 +253,7 @@ fun EditNodeDialog(
                                                         Text(
                                                             text = meta,
                                                             style = MaterialTheme.typography.labelSmall,
-                                                            color = LightOnSurfaceVariant
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                                         )
                                                     }
                                                 }
@@ -291,21 +291,21 @@ fun EditNodeDialog(
                             text = "۲. انتخاب همکار / کاربر (از پرسنل شعبه)",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = BrandNavyPrimary
+                            color = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.height(6.dp))
 
                         if (allEmployees.isEmpty()) {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = LightSurfaceContainerLow,
-                                border = BorderStroke(1.dp, LightOutlineVariant),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
                                     text = "هنوز پرسنلی در این شعبه ثبت نشده است.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = LightOnSurfaceVariant,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(12.dp)
                                 )
                             }
@@ -332,21 +332,21 @@ fun EditNodeDialog(
                             text = "۳. انتخاب واحد / اتاق استقرار",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = BrandNavyPrimary
+                            color = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.height(6.dp))
 
                         if (allLocations.isEmpty()) {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = LightSurfaceContainerLow,
-                                border = BorderStroke(1.dp, LightOutlineVariant),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
                                     text = "واحدی در شعبه ثبت نشده است. از بخش «واحدها» واحدهای استاندارد را اضافه کنید.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = LightOnSurfaceVariant,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(12.dp)
                                 )
                             }
@@ -399,7 +399,7 @@ fun EditNodeDialog(
                             text = "۴. تنظیمات آدرس IP و محل رک",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = BrandNavyPrimary
+                            color = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         BranchIpLastOctetInput(
@@ -427,12 +427,12 @@ fun EditNodeDialog(
                             text = "۵. وضعیت پورت و محل رک",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = BrandNavyPrimary
+                            color = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         val statusChoices = listOf(
                             "active" to ("متصل" to StatusSuccess),
-                            "idle" to ("آزاد" to LightOnSurfaceVariant),
+                            "idle" to ("آزاد" to MaterialTheme.colorScheme.onSurfaceVariant),
                             "reserved" to ("رزرو" to StatusWarning),
                             "faulty" to ("خراب / قطع" to StatusError)
                         )
@@ -452,7 +452,7 @@ fun EditNodeDialog(
                             }
                         }
                         Spacer(modifier = Modifier.height(10.dp))
-                        Text("محل رک:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = BrandNavyPrimary)
+                        Text("محل رک:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.height(6.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(rackOptions) { r ->
@@ -479,7 +479,7 @@ fun EditNodeDialog(
                     }
                 }
 
-                HorizontalDivider(color = LightOutlineVariant)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -528,8 +528,8 @@ fun EditNodeDialog(
                                 device = computedDeviceTitle,
                                 ip = ipAddress.trim(),
                                 secondaryIp = if (canNodeDualIp) secondaryIpAddress.trim() else "",
-                                vlan = "",
-                                switchPort = "",
+                                vlan = node.vlan,
+                                switchPort = node.switchPort,
                                 userLoc = computedUserLoc,
                                 rackLocation = cleanRack,
                                 explicitStatus = effectiveStatus

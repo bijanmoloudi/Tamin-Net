@@ -41,7 +41,7 @@ fun DashboardScreen(
     val totalAssets by viewModel.totalAssetCount.collectAsState()
     val assignedAssets by viewModel.assignedAssetCount.collectAsState()
     val storageAssets by viewModel.storageAssetCount.collectAsState()
-    val repairAssets by viewModel.repairAssetCount.collectAsState()
+    val repairOrScrapAssets by viewModel.repairOrScrapCount.collectAsState()
     val scrapAssets by viewModel.scrapAssetCount.collectAsState()
     val openTicketCount by viewModel.openTicketCount.collectAsState()
     val activeNodes by viewModel.activeNodeCount.collectAsState()
@@ -184,7 +184,7 @@ fun DashboardScreen(
         }
 
         // 2. Operational Alert Banner (Only visible if real alerts exist in this branch!)
-        if (openTicketCount > 0 || lowStockConsumables.isNotEmpty() || ipConflicts.isNotEmpty()) {
+        if (openTicketCount > 0 || lowStockConsumables.isNotEmpty() || ipConflicts.isNotEmpty() || scrapAssets > 0) {
             item {
                 Card(
                     modifier = Modifier
@@ -192,7 +192,7 @@ fun DashboardScreen(
                         .clickable { viewModel.showSystemStatusDialog.value = true }
                         .testTag("dashboard_alerts_banner"),
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = StatusWarningContainer),
+                    colors = CardDefaults.cardColors(containerColor = StatusWarning.copy(alpha = 0.14f)),
                     border = BorderStroke(1.dp, StatusWarning.copy(alpha = 0.35f))
                 ) {
                     Row(
@@ -338,12 +338,12 @@ fun DashboardScreen(
                 ),
                 KpiItem(
                     title = "در تعمیر / اسقاط",
-                    value = repairAssets,
+                    value = repairOrScrapAssets,
                     icon = Icons.Rounded.Handyman,
                     tint = StatusWarning,
                     bg = StatusWarningContainer,
                     tag = "kpi_repair",
-                    onClick = { viewModel.navigateToAssetsWithStatus("در تعمیر") }
+                    onClick = { viewModel.navigateToAssetsWithStatus("تعمیر و اسقاط") }
                 ),
                 KpiItem(
                     title = "تیکت‌های باز",
@@ -641,7 +641,7 @@ fun DashboardScreen(
                     Text(
                         text = "${DateUtils.formatNumber(recentTransfers.size)} رویداد اخیر",
                         style = MaterialTheme.typography.labelSmall,
-                        color = LightOnSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

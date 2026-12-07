@@ -21,14 +21,19 @@ object ExcelExportHelper {
     }
 
     fun formatAssetSpecsForExport(asset: AssetEntity): String {
-        return when (asset.category) {
-            "کامپیوتر", "تبلت و لپ‌تاپ" -> listOfNotNull(
+        val isComputeOrServer = asset.category == "کامپیوتر" ||
+            asset.category == "تبلت و لپ‌تاپ" ||
+            (asset.category == "تجهیزات شبکه" && asset.computerType == "سرور")
+        if (isComputeOrServer) {
+            return listOfNotNull(
                 asset.caseName.takeIf { it.isNotBlank() }?.let { "کیس: $it" },
                 asset.motherboard.takeIf { it.isNotBlank() }?.let { "مادربورد: $it" },
                 listOf(asset.cpuType, asset.cpuSeries).filter { it.isNotBlank() }.joinToString(" ").takeIf { it.isNotBlank() }?.let { "CPU: $it" },
                 asset.ramSize.takeIf { it.isNotBlank() }?.let { "RAM: $it" },
                 asset.storageDetails.takeIf { it.isNotBlank() }?.let { "حافظه: $it" }
             ).joinToString(" | ")
+        }
+        return when (asset.category) {
             "مانیتور" -> asset.screenSize.takeIf { it.isNotBlank() }?.let { "سایز: $it" }.orEmpty()
             "UPS" -> asset.powerRating.takeIf { it.isNotBlank() }?.let { "توان: $it" }.orEmpty()
             "تلفن VoIP" -> asset.voipExtension.takeIf { it.isNotBlank() }?.let { "داخلی: $it" }.orEmpty()
@@ -522,7 +527,7 @@ object ExcelExportHelper {
             freezeTopRows = 2
         )
 
-        builder.addMergedBannerRow("$orgTitle | گزارش جامع مدیریتی شعبه (۵ شیت)", XlsxWorkbookBuilder.STYLE_TITLE_BANNER, 36.0)
+        builder.addMergedBannerRow("$orgTitle | گزارش جامع مدیریتی شعبه (۶ شیت)", XlsxWorkbookBuilder.STYLE_TITLE_BANNER, 36.0)
         builder.addMergedBannerRow(
             "شعبه: $branchTitle  |  کد شعبه: $branchCode  |  استان / شهر: $provinceCity  |  تاریخ تهیه گزارش: $todayShamsi",
             XlsxWorkbookBuilder.STYLE_SUB_BANNER,
@@ -636,7 +641,7 @@ object ExcelExportHelper {
     }
 
     /**
-     * 0. Comprehensive 5-Sheet Branch Excel Workbook (Parity with Desktop `TaminNet_Report_<branchCode>.xlsx`)
+     * 0. Comprehensive 6-Sheet Branch Excel Workbook (Parity with Desktop `TaminNet_Report_<branchCode>.xlsx`)
      */
     fun exportFullBranchWorkbook(
         context: Context,
@@ -662,7 +667,8 @@ object ExcelExportHelper {
                 buildAssetsSheet(branch, assets, sheetName = "فهرست اموال"),
                 buildMaintenanceSheet(branch, tickets, sheetName = "تعمیرات و تیکت‌ها"),
                 buildNetworkSheet(branch, nodes, sheetName = "نقشه شبکه و پچ‌پنل"),
-                buildConsumablesSheet(branch, consumables, issues, sheetName = "انبار مصرفی و تحویل‌ها", includeIssuesSection = true)
+                buildConsumablesSheet(branch, consumables, issues, sheetName = "انبار قطعات مصرفی", includeIssuesSection = false),
+                buildConsumableIssuesSheet(branch, issues, sheetName = "سوابق تحویل مصرفی")
             )
             XlsxWorkbookBuilder.writeMultiSheetWorkbook(file, sheets)
             file
@@ -883,6 +889,85 @@ object ExcelExportHelper {
         }
     }
 
+    private fun buildConsumableIssuesSheet(
+        branch: BranchEntity?,
+        issues: List<ConsumableIssueEntity>,
+        reportTitle: String = "گزارش سوابق تحویل و گردش سریال قطعات مصرفی",
+        sheetName: String = "سوابق تحویل اقلام مصرفی"
+    ): XlsxWorkbookBuilder {
+        val orgTitle = branch?.orgTitle?.ifBlank { "سازمان تأمین اجتماعی" } ?: "سازمان تأمین اجتماعی"
+        val branchTitle = branch?.branchName ?: "شعبه"
+        val branchCode = DateUtils.toPersianDigits(branch?.branchCode.orEmpty().ifBlank { "---" })
+        val itOfficer = branch?.itOfficerName?.ifBlank { "مسئول فناوری اطلاعات" } ?: "مسئول فناوری اطلاعات"
+        val todayShamsi = DateUtils.formatShamsiDate(System.currentTimeMillis())
+
+        val builder = XlsxWorkbookBuilder(
+            sheetName = sheetName,
+            columnWidths = listOf(6.5, 13.5, 17.0, 21.0, 12.5, 16.0, 17.0, 17.0, 15.5, 14.0, 20.0, 22.0),
+            landscape = true,
+            repeatHeaderEndRow = 4,
+            freezeTopRows = 4
+        )
+
+        builder.addMergedBannerRow("$orgTitle | $reportTitle", XlsxWorkbookBuilder.STYLE_TITLE_BANNER, 34.0)
+        builder.addMergedBannerRow(
+            "شعبه: $branchTitle  |  کد شعبه: $branchCode  |  مسئول فناوری اطلاعات: $itOfficer  |  تاریخ گزارش: $todayShamsi  |  تعداد رخداد: ${DateUtils.formatNumber(issues.size)} نوبت",
+            XlsxWorkbookBuilder.STYLE_SUB_BANNER,
+            25.0
+        )
+        builder.addBlankRow(8.0)
+
+        builder.addSimpleRow(
+            values = listOf(
+                "ردیف", "تاریخ عملیات", "شماره سریال", "نام کالای مصرفی", "نوع کالا",
+                "نوع عملیات", "مبدأ / تحویل‌دهنده", "تحویل‌گیرنده", "واحد سازمانی", "کد اموال دستگاه", "دستگاه مرتبط", "توضیحات"
+            ),
+            styleForCol = { XlsxWorkbookBuilder.STYLE_TABLE_HEADER },
+            heightPt = 28.0
+        )
+
+        if (issues.isEmpty()) {
+            builder.addMergedBannerRow("هیچ سابقه تحویل کالای مصرفی در این بازه ثبت نشده است.", XlsxWorkbookBuilder.STYLE_DATA_EVEN, 28.0)
+        } else {
+            issues.forEachIndexed { idx, issue ->
+                val isOdd = idx % 2 == 1
+                builder.addSimpleRow(
+                    values = listOf(
+                        DateUtils.formatNumber(idx + 1),
+                        DateUtils.formatShamsiDate(issue.issuedAt),
+                        issue.serialNumber.ifBlank { "---" },
+                        issue.consumableName,
+                        issue.category.ifBlank { "---" },
+                        issue.actionType.ifBlank { "تحویل اولیه" },
+                        issue.fromEmployeeName.ifBlank { "انبار فناوری اطلاعات" },
+                        issue.employeeName.ifBlank { "---" },
+                        issue.locationName.ifBlank { "---" },
+                        issue.assetCode.ifBlank { "---" },
+                        issue.assetTitle.ifBlank { "---" },
+                        issue.notes.ifBlank { "---" }
+                    ),
+                    styleForCol = { col ->
+                        when {
+                            col in listOf(2, 9) -> if (isOdd) XlsxWorkbookBuilder.STYLE_CODE_ODD else XlsxWorkbookBuilder.STYLE_CODE_EVEN
+                            else -> if (isOdd) XlsxWorkbookBuilder.STYLE_DATA_ODD else XlsxWorkbookBuilder.STYLE_DATA_EVEN
+                        }
+                    },
+                    heightPt = 25.0
+                )
+            }
+        }
+
+        builder.addBlankRow(10.0)
+        builder.addRow(
+            heightPt = 58.0,
+            cells = listOf(
+                XlsxWorkbookBuilder.CellSpec(0, "تهیه و تنظیم (فناوری اطلاعات)\n$itOfficer\nتاریخ: $todayShamsi", XlsxWorkbookBuilder.STYLE_SIGNATURE, mergeAcross = 5),
+                XlsxWorkbookBuilder.CellSpec(6, "تأیید و امضای ریاست / معاونت شعبه\n$branchTitle\nمهر و امضاء", XlsxWorkbookBuilder.STYLE_SIGNATURE, mergeAcross = 5)
+            )
+        )
+        return builder
+    }
+
     /**
      * 6. Consumable Issuance & Serial Movement Timeline Report (.xlsx, RTL, A4 Landscape, Print-Ready)
      */
@@ -894,77 +979,7 @@ object ExcelExportHelper {
     ): File? {
         return try {
             val file = prepareFile(context, "TaminNet_ConsumableIssues_${branch?.branchCode ?: "Branch"}")
-            val orgTitle = branch?.orgTitle?.ifBlank { "سازمان تأمین اجتماعی" } ?: "سازمان تأمین اجتماعی"
-            val branchTitle = branch?.branchName ?: "شعبه"
-            val branchCode = DateUtils.toPersianDigits(branch?.branchCode.orEmpty().ifBlank { "---" })
-            val itOfficer = branch?.itOfficerName?.ifBlank { "مسئول فناوری اطلاعات" } ?: "مسئول فناوری اطلاعات"
-            val todayShamsi = DateUtils.formatShamsiDate(System.currentTimeMillis())
-
-            val builder = XlsxWorkbookBuilder(
-                sheetName = "سوابق تحویل اقلام مصرفی",
-                columnWidths = listOf(6.5, 13.5, 17.0, 21.0, 12.5, 16.0, 17.0, 17.0, 15.5, 14.0, 20.0, 22.0),
-                landscape = true,
-                repeatHeaderEndRow = 4,
-                freezeTopRows = 4
-            )
-
-            builder.addMergedBannerRow("$orgTitle | $reportTitle", XlsxWorkbookBuilder.STYLE_TITLE_BANNER, 34.0)
-            builder.addMergedBannerRow(
-                "شعبه: $branchTitle  |  کد شعبه: $branchCode  |  مسئول فناوری اطلاعات: $itOfficer  |  تاریخ گزارش: $todayShamsi  |  تعداد رخداد: ${DateUtils.formatNumber(issues.size)} نوبت",
-                XlsxWorkbookBuilder.STYLE_SUB_BANNER,
-                25.0
-            )
-            builder.addBlankRow(8.0)
-
-            builder.addSimpleRow(
-                values = listOf(
-                    "ردیف", "تاریخ عملیات", "شماره سریال", "نام کالای مصرفی", "نوع کالا",
-                    "نوع عملیات", "مبدأ / تحویل‌دهنده", "تحویل‌گیرنده", "واحد سازمانی", "کد اموال دستگاه", "دستگاه مرتبط", "توضیحات"
-                ),
-                styleForCol = { XlsxWorkbookBuilder.STYLE_TABLE_HEADER },
-                heightPt = 28.0
-            )
-
-            if (issues.isEmpty()) {
-                builder.addMergedBannerRow("هیچ سابقه تحویل کالای مصرفی در این بازه ثبت نشده است.", XlsxWorkbookBuilder.STYLE_DATA_EVEN, 28.0)
-            } else {
-                issues.forEachIndexed { idx, issue ->
-                    val isOdd = idx % 2 == 1
-                    builder.addSimpleRow(
-                        values = listOf(
-                            DateUtils.formatNumber(idx + 1),
-                            DateUtils.formatShamsiDate(issue.issuedAt),
-                            issue.serialNumber.ifBlank { "---" },
-                            issue.consumableName,
-                            issue.category.ifBlank { "---" },
-                            issue.actionType.ifBlank { "تحویل اولیه" },
-                            issue.fromEmployeeName.ifBlank { "انبار فناوری اطلاعات" },
-                            issue.employeeName.ifBlank { "---" },
-                            issue.locationName.ifBlank { "---" },
-                            issue.assetCode.ifBlank { "---" },
-                            issue.assetTitle.ifBlank { "---" },
-                            issue.notes.ifBlank { "---" }
-                        ),
-                        styleForCol = { col ->
-                            when {
-                                col in listOf(2, 9) -> if (isOdd) XlsxWorkbookBuilder.STYLE_CODE_ODD else XlsxWorkbookBuilder.STYLE_CODE_EVEN
-                                else -> if (isOdd) XlsxWorkbookBuilder.STYLE_DATA_ODD else XlsxWorkbookBuilder.STYLE_DATA_EVEN
-                            }
-                        },
-                        heightPt = 25.0
-                    )
-                }
-            }
-
-            builder.addBlankRow(10.0)
-            builder.addRow(
-                heightPt = 58.0,
-                cells = listOf(
-                    XlsxWorkbookBuilder.CellSpec(0, "تهیه و تنظیم (فناوری اطلاعات)\n$itOfficer\nتاریخ: $todayShamsi", XlsxWorkbookBuilder.STYLE_SIGNATURE, mergeAcross = 5),
-                    XlsxWorkbookBuilder.CellSpec(6, "تأیید و امضای ریاست / معاونت شعبه\n$branchTitle\nمهر و امضاء", XlsxWorkbookBuilder.STYLE_SIGNATURE, mergeAcross = 5)
-                )
-            )
-
+            val builder = buildConsumableIssuesSheet(branch, issues, reportTitle = reportTitle)
             builder.writeToFile(file)
             file
         } catch (e: Exception) {
@@ -981,21 +996,30 @@ object ExcelExportHelper {
                 file
             )
 
-            val mimeType = when (file.extension.lowercase()) {
+            val ext = file.extension.lowercase()
+            val mimeType = when (ext) {
                 "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 "xls" -> "application/vnd.ms-excel"
+                "csv" -> "text/csv"
                 else -> "application/octet-stream"
             }
 
+            val isCsv = ext == "csv"
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                 type = mimeType
                 putExtra(Intent.EXTRA_STREAM, uri)
                 putExtra(Intent.EXTRA_SUBJECT, subject)
-                putExtra(Intent.EXTRA_TEXT, "فایل اکسل $subject با فرمت راست‌چین و آماده چاپ پیوست شد.")
+                putExtra(
+                    Intent.EXTRA_TEXT,
+                    if (isCsv) "فایل جدول CSV $subject پیوست شد." else "فایل اکسل $subject با فرمت راست‌چین و آماده چاپ پیوست شد."
+                )
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            val chooser = Intent.createChooser(shareIntent, "ارسال یا ذخیره فایل اکسل (.xlsx)").apply {
+            val chooser = Intent.createChooser(
+                shareIntent,
+                if (isCsv) "ارسال یا ذخیره فایل CSV (.csv)" else "ارسال یا ذخیره فایل اکسل (.xlsx)"
+            ).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(chooser)

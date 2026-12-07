@@ -1041,10 +1041,10 @@ class ExampleRobolectricTest {
         assertTrue(BranchPresets.modelsForBrand("چاپگر", "G&B").contains("1402DN"))
         assertTrue(BranchPresets.modelsForBrand("چاپگر", "Gplus").contains("G123DN"))
 
-        // Monitor brands & sizes 19..24 (no 27")
+        // Monitor brands & sizes 17..24 (no 27")
         val monitorBrands = BranchPresets.brandsForCategory("مانیتور")
         assertEquals(listOf("Samsung", "LG", "MSI", "Univo"), monitorBrands)
-        assertEquals(listOf("19\"", "20\"", "22\"", "24\""), BranchPresets.monitorSizes)
+        assertEquals(listOf("17\"", "19\"", "20\"", "22\"", "24\""), BranchPresets.monitorSizes)
         assertFalse(BranchPresets.monitorSizes.any { it.contains("27") })
 
         // Standard units renamed cleanly
@@ -1577,7 +1577,7 @@ class ExampleRobolectricTest {
         assertTrue(file!!.name.startsWith("TaminNet_Report_6840"))
 
         ZipFile(file).use { zip ->
-            for (i in 1..5) {
+            for (i in 1..6) {
                 assertNotNull("Missing sheet$i.xml", zip.getEntry("xl/worksheets/sheet$i.xml"))
             }
             val sheet2Xml = zip.getInputStream(zip.getEntry("xl/worksheets/sheet2.xml")).bufferedReader().readText()
@@ -1587,6 +1587,9 @@ class ExampleRobolectricTest {
             val sheet5Xml = zip.getInputStream(zip.getEntry("xl/worksheets/sheet5.xml")).bufferedReader().readText()
             assertTrue(sheet5Xml.contains("واحد استقرار"))
             assertTrue(sheet5Xml.contains("انبار فناوری اطلاعات"))
+            val workbookXml = zip.getInputStream(zip.getEntry("xl/workbook.xml")).bufferedReader().readText()
+            assertTrue(workbookXml.contains("انبار قطعات مصرفی"))
+            assertTrue(workbookXml.contains("سوابق تحویل مصرفی"))
         }
     }
 
@@ -2244,8 +2247,9 @@ class ExampleRobolectricTest {
         assertEquals("فعال - تحویل", restoredAsset.status)
         assertEquals(0, repository.getRepairAssetCount(branchId).first())
 
-        // 4. Presets parity (v1.6): 9 jobRoleGroups, 13 cartridge models, Univo thin-client models, CSV template
+        // 4. Presets parity (v1.6): 9 populated jobRoleGroups across 13 jobRoleCategories, 13 cartridge models, Univo thin-client models, CSV template
         assertEquals(9, BranchPresets.jobRoleGroups.size)
+        assertEquals(13, BranchPresets.jobRoleCategories.size)
         assertEquals(13, BranchPresets.defaultCartridgeModels.size)
         assertTrue(BranchPresets.modelsForBrand("کامپیوتر", "Univo").containsAll(listOf("U3160", "UR1H610", "UR1K3500S")))
         val csvTemplate = EmployeeImportHelper.generateEmployeeCsvTemplateFile(context)
@@ -2422,5 +2426,268 @@ class ExampleRobolectricTest {
         } finally {
             db2.close()
         }
+    }
+
+    @Test
+    fun `v1_6 audit fixes - desktop SQLite 0-1 booleans, updatedAt SMART_MERGE, sequential tickets, and storage return node release`() = runBlocking {
+        // 1. optFlexBoolean parses Desktop SQLite 0/1 integer booleans accurately
+        val desktopJson = """
+            {
+              "schemaVersion": 9,
+              "exportedAt": 1760000000000,
+              "branch": {
+                "branchCode": "6812",
+                "branchName": "شعبه میبد",
+                "subnetPrefix": "172.31.12."
+              },
+              "locations": [
+                {"name": "انبار فناوری اطلاعات", "floor": "همکف", "isStorage": 1, "isDefault": 1}
+              ],
+              "employees": [],
+              "assets": [
+                {
+                  "assetCode": "NT-6812-001",
+                  "hasAssetTag": 0,
+                  "category": "کامپیوتر",
+                  "brand": "Univo",
+                  "model": "U3160",
+                  "isNetworkEnabled": 1,
+                  "ipAddress": "172.31.12.20",
+                  "status": "موجود در انبار",
+                  "currentLocationName": "انبار فناوری اطلاعات",
+                  "updatedAt": 1760000005000
+                }
+              ],
+              "nodes": []
+            }
+        """.trimIndent()
+
+        val parsed = BranchBackupHelper.fromJsonString(desktopJson)
+        assertEquals(1, parsed.locations.size)
+        assertTrue(parsed.locations.first().isStorage)
+        assertTrue(parsed.locations.first().isDefault)
+        assertEquals(1, parsed.assets.size)
+        assertFalse(parsed.assets.first().hasAssetTag)
+        assertTrue(parsed.assets.first().isNetworkEnabled)
+        assertEquals(1760000005000L, parsed.assets.first().updatedAt)
+
+        // 2. New branch imported with empty nodes auto-seeds Patch Panels A..F (144 nodes)
+        val mergeNew = repository.mergeBranchPayload(parsed, policy = UsbSyncConflictPolicy.SMART_MERGE)
+        assertEquals(1, mergeNew.branchAdded)
+        assertEquals(0, mergeNew.branchMatched)
+        val targetBranchId = mergeNew.targetBranchId
+        assertEquals(144, db.networkNodeDao().getAllNodesByBranchOnce(targetBranchId).size)
+
+        // 3. Assets.updatedAt wins SMART_MERGE on hardware/IP edit even when assignedDate is unchanged,
+        //    and returning asset to storage clears its old network node
+        val existingAsset = db.assetDao().getAssetsByBranchOnce(targetBranchId).first()
+        val oldTs = 1760000001000L
+        repository.saveAsset(
+            existingAsset.copy(
+                ramSize = "8 GB",
+                networkNode = "A04",
+                ipAddress = "172.31.12.20",
+                status = "فعال - تحویل",
+                currentEmployeeName = "کاربر تست",
+                currentLocationName = "درآمد",
+                assignedDate = oldTs,
+                updatedAt = oldTs
+            )
+        )
+        // Force stored updatedAt to oldTs so incoming newer updatedAt (oldTs + 50000) wins cleanly
+        val storedBeforeMerge = db.assetDao().getAssetById(existingAsset.id)!!
+        db.assetDao().updateAsset(storedBeforeMerge.copy(updatedAt = oldTs))
+        assertEquals("active", db.networkNodeDao().getNodeByCode(targetBranchId, "A04")!!.status)
+
+        val incomingUpdate = parsed.copy(
+            assets = listOf(
+                storedBeforeMerge.copy(
+                    ramSize = "16 GB",
+                    networkNode = "",
+                    ipAddress = "",
+                    status = "موجود در انبار",
+                    currentEmployeeId = null,
+                    currentEmployeeName = "",
+                    currentLocationName = "انبار فناوری اطلاعات",
+                    assignedDate = oldTs,
+                    updatedAt = oldTs + 50_000L
+                )
+            )
+        )
+        val mergeUpdated = repository.mergeBranchPayload(incomingUpdate, policy = UsbSyncConflictPolicy.SMART_MERGE)
+        assertEquals(1, mergeUpdated.branchMatched)
+        assertEquals(1, mergeUpdated.assetsUpdated)
+        val afterMergeAsset = db.assetDao().getAssetById(existingAsset.id)!!
+        assertEquals("16 GB", afterMergeAsset.ramSize)
+        assertEquals("موجود در انبار", afterMergeAsset.status)
+        assertEquals("idle", db.networkNodeDao().getNodeByCode(targetBranchId, "A04")!!.status)
+
+        // 4. Sequential ticket numbering TK-<branchCode>-0001, TK-<branchCode>-0002
+        val tk1Id = repository.insertTicket(
+            MaintenanceTicketEntity(
+                branchId = targetBranchId,
+                ticketNumber = "",
+                assetId = existingAsset.id,
+                assetCode = existingAsset.assetCode,
+                assetTitle = "Univo U3160",
+                employeeName = "",
+                locationName = "انبار فناوری اطلاعات",
+                issueDescription = "خرابی اول",
+                repairType = "سخت‌افزاری",
+                repairLocation = "درون‌سازمانی",
+                status = "در انتظار تعمیر"
+            )
+        )
+        val tk2Id = repository.insertTicket(
+            MaintenanceTicketEntity(
+                branchId = targetBranchId,
+                ticketNumber = "",
+                assetId = existingAsset.id,
+                assetCode = existingAsset.assetCode,
+                assetTitle = "Univo U3160",
+                employeeName = "",
+                locationName = "انبار فناوری اطلاعات",
+                issueDescription = "خرابی دوم",
+                repairType = "نرم‌افزاری",
+                repairLocation = "درون‌سازمانی",
+                status = "در انتظار تعمیر"
+            )
+        )
+        val tickets = db.maintenanceDao().getTicketsByBranchOnce(targetBranchId)
+        assertEquals("TK-6812-0001", tickets.first { it.id == tk1Id }.ticketNumber)
+        assertEquals("TK-6812-0002", tickets.first { it.id == tk2Id }.ticketNumber)
+    }
+
+    @Test
+    fun `v1_6 audit fixes - UsbSyncServer returns 400 on malformed JSON, scoped preset reset, location cascade, and consumable detach status`() = runBlocking {
+        // 1. UsbSyncServer error handling (HTTP 400 on malformed JSON) + extended UsbSyncReport JSON keys
+        val port = 19610 + (System.currentTimeMillis() % 300).toInt()
+        val server = UsbSyncServer(
+            port = port,
+            onPingInfo = { org.json.JSONObject().apply { put("branchCount", 1) } },
+            onExportPackage = { "{}" },
+            onMergePackage = { body, _ ->
+                // Trigger JSONException on invalid payload
+                org.json.JSONObject(body)
+                com.example.utils.UsbSyncReport(
+                    branchesCreated = 1,
+                    branchesMatched = 2,
+                    transfersAdded = 3,
+                    maintenanceLogsAdded = 4
+                ) to "{}"
+            },
+            onStatusUpdate = {}
+        )
+        assertTrue(server.sessionPin.toInt() in 1000..9999)
+        val reportJson = com.example.utils.UsbSyncReport(
+            branchesCreated = 1,
+            branchesMatched = 2,
+            transfersAdded = 3,
+            maintenanceLogsAdded = 4
+        ).toJson()
+        assertEquals(1, reportJson.getInt("branchesCreated"))
+        assertEquals(2, reportJson.getInt("branchesMatched"))
+        assertEquals(3, reportJson.getInt("transfersAdded"))
+        assertEquals(4, reportJson.getInt("maintenanceLogsAdded"))
+
+        assertTrue(server.start(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)))
+        try {
+            val badConn = java.net.URL("http://127.0.0.1:$port/api/v1/sync").openConnection() as java.net.HttpURLConnection
+            badConn.requestMethod = "POST"
+            badConn.doOutput = true
+            badConn.setRequestProperty("X-Sync-Token", server.sessionPin)
+            badConn.setRequestProperty("Content-Type", "application/json")
+            badConn.outputStream.use { it.write("{ invalid json !!!".toByteArray()) }
+            assertEquals(400, badConn.responseCode)
+            badConn.disconnect()
+        } finally {
+            server.stop()
+        }
+
+        // 2. Scoped preset reset: resetting cartridge models must NOT delete custom printer models
+        repository.insertOption(
+            ConfigOptionEntity(category = BranchPresets.OPT_MODEL, itemGroup = "چاپگر | HP", optionValue = "Custom-HP-999")
+        )
+        repository.insertOption(
+            ConfigOptionEntity(category = BranchPresets.OPT_MODEL, itemGroup = "کارتریج", optionValue = "Custom-Toner-X")
+        )
+        repository.resetPresetsToDefault(categoryFilter = BranchPresets.OPT_MODEL, itemGroupFilter = "کارتریج")
+        val optsAfterCartridgeReset = db.configOptionDao().getAllOptionsOnce()
+        assertTrue(
+            "Custom printer model must survive scoped cartridge reset",
+            optsAfterCartridgeReset.any { it.category == BranchPresets.OPT_MODEL && it.itemGroup == "چاپگر | HP" && it.optionValue == "Custom-HP-999" }
+        )
+        assertFalse(
+            "Custom cartridge model must be removed by scoped cartridge reset",
+            optsAfterCartridgeReset.any { it.category == BranchPresets.OPT_MODEL && it.itemGroup == "کارتریج" && it.optionValue == "Custom-Toner-X" }
+        )
+
+        // 3. Location rename cascades to employees, assets, consumables, and nodes
+        val branchId = repository.createBranch(
+            BranchEntity(branchCode = "6813", branchName = "شعبه تفت"),
+            seedStandardLocations = true,
+            seedDefaultPatchPanels = true
+        )
+        val loc = db.locationDao().getLocationsByBranchOnce(branchId).first { it.name == "وصول حق بیمه" }
+        val empId = repository.saveEmployee(
+            EmployeeEntity(branchId = branchId, fullName = "کاظم امیری", personnelNumber = "8801", defaultLocation = "وصول حق بیمه")
+        )
+        val assetId = repository.saveAsset(
+            AssetEntity(
+                branchId = branchId,
+                assetCode = "6813/101",
+                category = "کامپیوتر",
+                brand = "Univo",
+                model = "U3160",
+                status = "فعال - تحویل",
+                currentEmployeeId = empId,
+                currentEmployeeName = "کاظم امیری",
+                currentLocationName = "وصول حق بیمه",
+                networkNode = "A01",
+                ipAddress = "172.31.13.10",
+                isNetworkEnabled = true
+            )
+        )
+        val consId = repository.saveConsumable(
+            ConsumableEntity(
+                branchId = branchId,
+                name = "ماوس بی‌سیم",
+                category = "ماوس",
+                serialNumber = "MS-6813-1",
+                status = "موجود در انبار",
+                quantity = 1,
+                unit = "عدد"
+            )
+        )
+        val cons = db.consumableDao().getConsumableById(consId)!!
+        repository.issueConsumable(
+            consumable = cons,
+            issue = ConsumableIssueEntity(
+                branchId = branchId,
+                consumableId = consId,
+                consumableName = cons.name,
+                category = cons.category,
+                serialNumber = cons.serialNumber,
+                employeeId = empId,
+                employeeName = "کاظم امیری",
+                locationName = "وصول حق بیمه"
+            )
+        )
+
+        repository.updateLocation(loc.copy(name = "واحد درآمد و حق بیمه"))
+        assertEquals("واحد درآمد و حق بیمه", db.employeeDao().getEmployeesByBranchOnce(branchId).first { it.id == empId }.defaultLocation)
+        assertEquals("واحد درآمد و حق بیمه", db.assetDao().getAssetById(assetId)!!.currentLocationName)
+        assertEquals("واحد درآمد و حق بیمه", db.consumableDao().getConsumableById(consId)!!.currentLocationName)
+        assertEquals("کاظم امیری | واحد درآمد و حق بیمه", db.networkNodeDao().getNodeByCode(branchId, "A01")!!.locationOrUser)
+
+        // 4. Deleting employee detaches issued serial consumable back to "موجود در انبار" with quantity = 1
+        val savedEmp = db.employeeDao().getEmployeesByBranchOnce(branchId).first { it.id == empId }
+        repository.deleteEmployee(savedEmp)
+        val detachedCons = db.consumableDao().getConsumableById(consId)!!
+        assertNull(detachedCons.currentEmployeeId)
+        assertEquals("", detachedCons.currentEmployeeName)
+        assertEquals("", detachedCons.currentLocationName)
+        assertEquals("موجود در انبار", detachedCons.status)
+        assertEquals(1, detachedCons.quantity)
     }
 }

@@ -124,7 +124,7 @@ fun MaintenanceScreen(
         ) {
             // Top Summary, Sub-Tabs & Filters
             Surface(
-                color = Color.White,
+                color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 2.dp
             ) {
                 Column(
@@ -143,7 +143,7 @@ fun MaintenanceScreen(
                             text = "تعمیرات، خرابی و سرویس دوره‌ای",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = BrandNavyPrimary
+                            color = MaterialTheme.colorScheme.primary
                         )
                         FilledTonalButton(
                             onClick = { viewModel.exportMaintenanceLog() },
@@ -218,21 +218,21 @@ fun MaintenanceScreen(
                             label = "تیکت باز",
                             value = DateUtils.formatNumber(openCount),
                             color = StatusWarning,
-                            bg = StatusWarningContainer,
+                            bg = StatusWarning.copy(alpha = 0.14f),
                             modifier = Modifier.weight(1f)
                         )
                         TicketMiniStat(
                             label = "تعمیر شده",
                             value = DateUtils.formatNumber(resolvedCount),
                             color = StatusSuccess,
-                            bg = StatusSuccessContainer,
+                            bg = StatusSuccess.copy(alpha = 0.14f),
                             modifier = Modifier.weight(1f)
                         )
                         TicketMiniStat(
                             label = "هزینه کل",
                             value = if (totalRepairCost > 0) DateUtils.formatCurrency(totalRepairCost) else "۰ تومان",
-                            color = BrandNavyPrimary,
-                            bg = LightSurfaceContainer,
+                            color = MaterialTheme.colorScheme.primary,
+                            bg = MaterialTheme.colorScheme.surfaceContainerLow,
                             modifier = Modifier.weight(1.3f)
                         )
                     }
@@ -323,7 +323,7 @@ fun MaintenanceScreen(
                             Text(
                                 text = "برای ثبت خرابی جدید از دکمه «ثبت خرابی» استفاده کنید.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = LightOnSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -385,7 +385,7 @@ fun MaintenanceScreen(
                             Text(
                                 text = "برای ثبت سرویس دوره‌ای (PM)، غبارروبی، ارتقای سخت‌افزار یا اقدام فنی از دکمه «ثبت لاگ سرویس دوره‌ای» استفاده کنید.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = LightOnSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -479,13 +479,13 @@ private fun MaintenanceLogCard(
                     if (log.ticketNumber.isNotBlank()) {
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = LightSurfaceContainer
+                            color = MaterialTheme.colorScheme.surfaceContainerLow
                         ) {
                             Text(
                                 text = log.ticketNumber,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontFamily = JetBrainsMonoFontFamily,
-                                color = BrandNavyPrimary,
+                                color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                             )
                         }
@@ -495,7 +495,7 @@ private fun MaintenanceLogCard(
                     Text(
                         text = DateUtils.formatShamsiDate(log.loggedAt),
                         style = MaterialTheme.typography.labelSmall,
-                        color = LightOnSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     IconButton(
                         onClick = onDelete,
@@ -593,7 +593,7 @@ private fun AddMaintenanceLogDialog(
                 .fillMaxHeight(0.86f)
                 .testTag("add_maintenance_log_dialog"),
             shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White)
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 Row(
@@ -684,7 +684,7 @@ private fun AddMaintenanceLogDialog(
                     }
 
                     item {
-                        Text("انتخاب سریع عنوان سرویس:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = BrandNavyPrimary)
+                        Text("انتخاب سریع عنوان سرویس:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.height(6.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(quickTitles) { preset ->
@@ -750,7 +750,7 @@ private fun AddMaintenanceLogDialog(
                     }
                 }
 
-                HorizontalDivider(color = LightOutlineVariant)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

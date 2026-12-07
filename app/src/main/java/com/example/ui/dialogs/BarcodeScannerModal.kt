@@ -78,7 +78,7 @@ fun BarcodeScannerModal(
                 .widthIn(max = 560.dp)
                 .heightIn(max = 640.dp),
             shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = Color.White)
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -140,7 +140,7 @@ fun BarcodeScannerModal(
                         value = query,
                         onValueChange = { query = it },
                         label = { Text("کد اموال، سریال، IP یا نود") },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = BrandNavyPrimary) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         trailingIcon = {
                             if (query.isNotEmpty()) {
                                 IconButton(onClick = { query = "" }) {
@@ -169,8 +169,8 @@ fun BarcodeScannerModal(
                     if (normalizedQuery.isEmpty()) {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = LightSurfaceContainerLow,
-                            border = BorderStroke(1.dp, LightOutlineVariant),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -182,14 +182,14 @@ fun BarcodeScannerModal(
                                 Text(
                                     text = "دکمه دوربین بالا را بزنید تا بارکد یا عدد فارسی/انگلیسی پلاک اموال (مانند 6810/1234) و شماره سریال دستگاه مستقیماً خوانده شود.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = LightOnSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
                     } else if (matches.isEmpty()) {
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = StatusWarningContainer,
+                            color = StatusWarning.copy(alpha = 0.14f),
                             border = BorderStroke(1.dp, StatusWarning.copy(alpha = 0.4f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -203,7 +203,7 @@ fun BarcodeScannerModal(
                                     text = "تجهیزی با شناسه «$normalizedQuery» در این شعبه ثبت نشده است",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = LightOnSurface
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Button(
                                     onClick = {
@@ -245,8 +245,8 @@ fun BarcodeScannerModal(
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
-                                    color = LightSurfaceContainerLow,
-                                    border = BorderStroke(1.dp, CardBorderStroke),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(14.dp))
@@ -269,7 +269,7 @@ fun BarcodeScannerModal(
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontFamily = JetBrainsMonoFontFamily,
                                                 fontWeight = FontWeight.Bold,
-                                                color = BrandNavyPrimary
+                                                color = MaterialTheme.colorScheme.primary
                                             )
                                             Text(
                                                 text = asset.status,
@@ -281,7 +281,7 @@ fun BarcodeScannerModal(
                                         Text(
                                             text = "$title | ${asset.currentLocationName}",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = LightOnSurface,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
