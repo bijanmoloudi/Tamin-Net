@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.ui.theme.*
+import com.example.utils.BranchPresets
 import com.example.utils.DateUtils
 import com.example.viewmodel.AppViewModel
 import com.example.viewmodel.ScreenTab
@@ -64,26 +65,6 @@ fun MoreMenuScreen(
                 onClick = { viewModel.navigateTo(ScreenTab.Consumables) }
             ),
             MoreMenuItem(
-                title = "پرسنل و تحویل‌گیرندگان",
-                subtitle = "مدیریت همکاران شعبه، ورود گروهی اکسل و صدور صورتجلسه راست‌چین",
-                badge = "${DateUtils.formatNumber(employees.size)} نفر",
-                icon = Icons.Rounded.Groups,
-                tint = primaryColor,
-                bg = primaryContainer,
-                tag = "menu_employees",
-                onClick = { viewModel.navigateTo(ScreenTab.Employees) }
-            ),
-            MoreMenuItem(
-                title = "واحدها، اتاق‌ها و سمت‌های سازمانی",
-                subtitle = "ساختار اداری، اتاق‌ها، انبارها و مدیریت سمت‌های سازمانی شعبه",
-                badge = "${DateUtils.formatNumber(locations.size)} واحد",
-                icon = Icons.Rounded.MeetingRoom,
-                tint = secondaryColor,
-                bg = secondaryContainer,
-                tag = "menu_locations",
-                onClick = { viewModel.navigateTo(ScreenTab.Locations) }
-            ),
-            MoreMenuItem(
                 title = "گزارش‌های اکسل",
                 subtitle = "خروجی اکسل راست‌چین و آماده چاپ اموال، تعمیرات، شبکه و انبار",
                 badge = "${DateUtils.formatNumber(totalAssets)} دارایی",
@@ -114,7 +95,27 @@ fun MoreMenuScreen(
                 onClick = { viewModel.navigateTo(ScreenTab.PresetsManager) }
             ),
             MoreMenuItem(
-                title = "مدیریت شعب",
+                title = "پرسنل و تحویل‌گیرندگان",
+                subtitle = "مدیریت همکاران شعبه، ورود گروهی اکسل و صدور صورتجلسه راست‌چین",
+                badge = "${DateUtils.formatNumber(employees.size)} نفر",
+                icon = Icons.Rounded.Groups,
+                tint = primaryColor,
+                bg = primaryContainer,
+                tag = "menu_employees",
+                onClick = { viewModel.navigateTo(ScreenTab.Employees) }
+            ),
+            MoreMenuItem(
+                title = "واحدها، اتاق‌ها و سمت‌های سازمانی",
+                subtitle = "ساختار اداری، اتاق‌ها، انبارها و مدیریت سمت‌های سازمانی شعبه",
+                badge = "${DateUtils.formatNumber(locations.size)} واحد",
+                icon = Icons.Rounded.MeetingRoom,
+                tint = secondaryColor,
+                bg = secondaryContainer,
+                tag = "menu_locations",
+                onClick = { viewModel.navigateTo(ScreenTab.Locations) }
+            ),
+            MoreMenuItem(
+                title = "مدیریت شعبات",
                 subtitle = "ویرایش مشخصات شعبه فعال، تعریف شعبه جدید و تعویض یا حذف شعبه",
                 badge = "${DateUtils.formatNumber(allBranches.size)} شعبه",
                 icon = Icons.Rounded.AccountBalance,
@@ -167,7 +168,7 @@ fun MoreMenuScreen(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = activeBranch?.branchName ?: "شعبه فعال",
+                                text = activeBranch?.let { BranchPresets.formatBranchTitle(it.branchName) } ?: "شعبه فعال",
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,

@@ -270,6 +270,9 @@ interface NetworkNodeDao {
     @Query("UPDATE network_nodes SET status = 'idle', connectedAssetId = NULL, connectedDeviceTitle = '', ipAddress = '', secondaryIpAddress = '', locationOrUser = '' WHERE branchId = :branchId")
     suspend fun resetAllNodesToIdle(branchId: Long)
 
+    @Query("SELECT COUNT(*) FROM network_nodes WHERE rackLocation = :rackName")
+    suspend fun countNodesWithRack(rackName: String): Int
+
     @Query("DELETE FROM network_nodes WHERE branchId = :branchId AND patchPanel = :panel")
     suspend fun deletePanel(branchId: Long, panel: String)
 
@@ -374,6 +377,15 @@ interface ConfigOptionDao {
 
     @Query("DELETE FROM config_options WHERE category = :category")
     suspend fun deleteOptionsByCategory(category: String)
+
+    @Query("DELETE FROM config_options WHERE category = :category AND itemGroup = :group")
+    suspend fun deleteOptionsByCategoryAndGroup(category: String, group: String)
+
+    @Query("DELETE FROM config_options WHERE category = :category AND itemGroup LIKE :groupPrefix")
+    suspend fun deleteOptionsByCategoryAndGroupLike(category: String, groupPrefix: String)
+
+    @Query("DELETE FROM config_options WHERE category = :category AND optionValue = :value")
+    suspend fun deleteOptionByCategoryAndValue(category: String, value: String)
 
     @Query("DELETE FROM config_options")
     suspend fun deleteAllConfigOptions()

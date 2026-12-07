@@ -127,8 +127,9 @@ fun AssetEditDialog(
     }
     var notes by remember { mutableStateOf(initialAsset.notes) }
 
-    // #14: Special PC Case mode -> hide Brand & Model, capture Motherboard + Case Name + CPU/RAM/Storage
+    // Special PC Case & Server modes
     val isPcCase = category == "کامپیوتر" && subType == "کیس"
+    val isServer = (category == "کامپیوتر" || category == "تجهیزات شبکه") && subType == "سرور"
     val canHaveSecondaryIp = BranchPresets.supportsDualIp(category, subType)
     val branchSecondarySubnet = activeBranch?.secondarySubnetPrefix.orEmpty().trim()
     val showSecondaryIpField = canHaveSecondaryIp && (branchSecondarySubnet.isNotBlank() || secondaryIpAddress.isNotBlank())
@@ -137,94 +138,117 @@ fun AssetEditDialog(
         allNodes.filter { it.status == "idle" || it.nodeCode == initialAsset.networkNode }
     }
 
-    // Dynamic options from ConfigOptionEntity (#2, #9, #10, #15)
-    val suggestedBrands = remember(allOptions, category, subType) {
-        val subGroupKey = if (subType.isNotBlank()) "$category | $subType" else ""
-        val dbSubBrands = if (subGroupKey.isNotBlank()) {
-            allOptions
-                .filter { it.category == BranchPresets.OPT_BRAND && it.itemGroup == subGroupKey }
+    // Dynamic options from ConfigOptionEntity
+    val suggestedBrands = remember(allOptions, category, subType, isServer) {
+        if (isServer) {
+            val dbServerBrands = allOptions
+                .filter { it.category == BranchPresets.OPT_BRAND && it.itemGroup == "کامپیوتر | سرور" }
                 .map { it.optionValue }
                 .filter { !it.equals("Other", ignoreCase = true) }
                 .distinctBy { it.trim().lowercase() }
-        } else emptyList()
-        val dbBrands = allOptions
-            .filter { it.category == BranchPresets.OPT_BRAND && it.itemGroup == category }
-            .map { it.optionValue }
-            .filter { !it.equals("Other", ignoreCase = true) }
-            .distinctBy { it.trim().lowercase() }
-        val preferredOrder = BranchPresets.brandsForCategory(category, subType)
-        if (dbSubBrands.isNotEmpty()) {
-            val prioritized = preferredOrder.filter { pref -> dbSubBrands.any { it.equals(pref, ignoreCase = true) } }
-            val remaining = dbSubBrands.filter { db -> prioritized.none { it.equals(db, ignoreCase = true) } }
-            (prioritized + remaining).distinctBy { it.trim().lowercase() }
-        } else if (category == "تجهیزات شبکه" && subType.isNotBlank()) {
-            val allDefaultNetBrands = BranchPresets.brandsForCategory("تجهیزات شبکه")
-            val customUserBrands = dbBrands.filter { db ->
-                allDefaultNetBrands.none { it.equals(db, ignoreCase = true) }
-            }
-            (preferredOrder + customUserBrands).distinctBy { it.trim().lowercase() }
-        } else if (dbBrands.isNotEmpty()) {
-            val prioritized = preferredOrder.filter { pref ->
-                dbBrands.any { it.equals(pref, ignoreCase = true) }
-            }
-            val remaining = dbBrands.filter { db ->
-                prioritized.none { it.equals(db, ignoreCase = true) }
-            }
-            prioritized + remaining
+            if (dbServerBrands.isNotEmpty()) dbServerBrands else BranchPresets.serverBrands
         } else {
-            preferredOrder
+            val subGroupKey = if (subType.isNotBlank()) "$category | $subType" else ""
+            val dbSubBrands = if (subGroupKey.isNotBlank()) {
+                allOptions
+                    .filter { it.category == BranchPresets.OPT_BRAND && it.itemGroup == subGroupKey }
+                    .map { it.optionValue }
+                    .filter { !it.equals("Other", ignoreCase = true) }
+                    .distinctBy { it.trim().lowercase() }
+            } else emptyList()
+            val dbBrands = allOptions
+                .filter { it.category == BranchPresets.OPT_BRAND && it.itemGroup == category }
+                .map { it.optionValue }
+                .filter { !it.equals("Other", ignoreCase = true) }
+                .distinctBy { it.trim().lowercase() }
+            val preferredOrder = BranchPresets.brandsForCategory(category, subType)
+            if (dbSubBrands.isNotEmpty()) {
+                val prioritized = preferredOrder.filter { pref -> dbSubBrands.any { it.equals(pref, ignoreCase = true) } }
+                val remaining = dbSubBrands.filter { db -> prioritized.none { it.equals(db, ignoreCase = true) } }
+                (prioritized + remaining).distinctBy { it.trim().lowercase() }
+            } else if (category == "تجهیزات شبکه" && subType.isNotBlank()) {
+                val allDefaultNetBrands = BranchPresets.brandsForCategory("تجهیزات شبکه")
+                val customUserBrands = dbBrands.filter { db ->
+                    allDefaultNetBrands.none { it.equals(db, ignoreCase = true) }
+                }
+                (preferredOrder + customUserBrands).distinctBy { it.trim().lowercase() }
+            } else if (dbBrands.isNotEmpty()) {
+                val prioritized = preferredOrder.filter { pref ->
+                    dbBrands.any { it.equals(pref, ignoreCase = true) }
+                }
+                val remaining = dbBrands.filter { db ->
+                    prioritized.none { it.equals(db, ignoreCase = true) }
+                }
+                prioritized + remaining
+            } else {
+                preferredOrder
+            }
         }
     }
 
-    val suggestedModels = remember(allOptions, category, brand, subType) {
+    val suggestedModels = remember(allOptions, category, brand, subType, isServer) {
         if (brand.isBlank()) {
             emptyList()
         } else {
             val cleanBrand = brand.trim()
-            val spacedGroupKey = "$category | $cleanBrand"
-            val legacyGroupKey = "$category|$cleanBrand"
-            val subSpacedKey = if (subType.isNotBlank()) "$subType | $cleanBrand" else ""
-            val subLegacyKey = if (subType.isNotBlank()) "$subType|$cleanBrand" else ""
-
-            val dbSubModels = if (subSpacedKey.isNotBlank()) {
-                allOptions
+            if (isServer) {
+                val serverSpaced = "سرور | $cleanBrand"
+                val serverLegacy = "سرور|$cleanBrand"
+                val dbServerModels = allOptions
                     .filter {
                         it.category == BranchPresets.OPT_MODEL &&
-                            (it.itemGroup.equals(subSpacedKey, ignoreCase = true) ||
-                                it.itemGroup.equals(subLegacyKey, ignoreCase = true))
+                            (it.itemGroup.equals(serverSpaced, ignoreCase = true) ||
+                                it.itemGroup.equals(serverLegacy, ignoreCase = true))
                     }
                     .map { it.optionValue }
                     .distinctBy { it.trim().lowercase() }
-            } else emptyList()
-
-            val dbModels = allOptions
-                .filter {
-                    it.category == BranchPresets.OPT_MODEL &&
-                        (it.itemGroup.equals(spacedGroupKey, ignoreCase = true) ||
-                            it.itemGroup.equals(legacyGroupKey, ignoreCase = true))
-                }
-                .map { it.optionValue }
-                .distinctBy { it.trim().lowercase() }
-
-            if (category == "تجهیزات شبکه" && subType.isNotBlank()) {
-                if (dbSubModels.isNotEmpty()) {
-                    dbSubModels
-                } else {
-                    val subSpecific = BranchPresets.modelsForBrand(category, cleanBrand, subType)
-                    val allDefaultForBrand = BranchPresets.modelsForBrand(category, cleanBrand, "")
-                    val customUserModels = dbModels.filter { db ->
-                        allDefaultForBrand.none { it.equals(db, ignoreCase = true) }
-                    }
-                    if (subSpecific.isNotEmpty()) {
-                        (subSpecific + customUserModels).distinctBy { it.trim().lowercase() }
-                    } else {
-                        dbModels.ifEmpty { allDefaultForBrand }
-                    }
-                }
-            } else if (dbModels.isNotEmpty()) {
-                dbModels
+                if (dbServerModels.isNotEmpty()) dbServerModels else BranchPresets.modelsForBrand(category, cleanBrand, "سرور")
             } else {
-                BranchPresets.modelsForBrand(category, cleanBrand, subType)
+                val spacedGroupKey = "$category | $cleanBrand"
+                val legacyGroupKey = "$category|$cleanBrand"
+                val subSpacedKey = if (subType.isNotBlank()) "$subType | $cleanBrand" else ""
+                val subLegacyKey = if (subType.isNotBlank()) "$subType|$cleanBrand" else ""
+
+                val dbSubModels = if (subSpacedKey.isNotBlank()) {
+                    allOptions
+                        .filter {
+                            it.category == BranchPresets.OPT_MODEL &&
+                                (it.itemGroup.equals(subSpacedKey, ignoreCase = true) ||
+                                    it.itemGroup.equals(subLegacyKey, ignoreCase = true))
+                        }
+                        .map { it.optionValue }
+                        .distinctBy { it.trim().lowercase() }
+                } else emptyList()
+
+                val dbModels = allOptions
+                    .filter {
+                        it.category == BranchPresets.OPT_MODEL &&
+                            (it.itemGroup.equals(spacedGroupKey, ignoreCase = true) ||
+                                it.itemGroup.equals(legacyGroupKey, ignoreCase = true))
+                    }
+                    .map { it.optionValue }
+                    .distinctBy { it.trim().lowercase() }
+
+                if (category == "تجهیزات شبکه" && subType.isNotBlank()) {
+                    if (dbSubModels.isNotEmpty()) {
+                        dbSubModels
+                    } else {
+                        val subSpecific = BranchPresets.modelsForBrand(category, cleanBrand, subType)
+                        val allDefaultForBrand = BranchPresets.modelsForBrand(category, cleanBrand, "")
+                        val customUserModels = dbModels.filter { db ->
+                            allDefaultForBrand.none { it.equals(db, ignoreCase = true) }
+                        }
+                        if (subSpecific.isNotEmpty()) {
+                            (subSpecific + customUserModels).distinctBy { it.trim().lowercase() }
+                        } else {
+                            dbModels.ifEmpty { allDefaultForBrand }
+                        }
+                    }
+                } else if (dbModels.isNotEmpty()) {
+                    dbModels
+                } else {
+                    BranchPresets.modelsForBrand(category, cleanBrand, subType)
+                }
             }
         }
     }
@@ -241,11 +265,26 @@ fun AssetEditDialog(
         return if (dbList.isNotEmpty()) dbList else fallback
     }
 
-    val cpuTypeOptions = remember(allOptions) { hwOptions(BranchPresets.HW_CPU_TYPE, BranchPresets.cpuTypes) }
-    val cpuSeriesOptions = remember(allOptions) { hwOptions(BranchPresets.HW_CPU_SERIES, BranchPresets.cpuSeriesList) }
-    val ramOptions = remember(allOptions) { hwOptions(BranchPresets.HW_RAM_SIZE, BranchPresets.ramSizes) }
-    val storageListOptions = remember(allOptions) { hwOptions(BranchPresets.HW_STORAGE, BranchPresets.storageOptions) }
-    val motherboardOptions = remember(allOptions) { hwOptions(BranchPresets.HW_MOTHERBOARD, BranchPresets.motherboardPresets) }
+    val cpuTypeOptions = remember(allOptions, isServer) {
+        if (isServer) hwOptions(BranchPresets.HW_SERVER_CPU_TYPE, BranchPresets.serverCpuTypes)
+        else hwOptions(BranchPresets.HW_CPU_TYPE, BranchPresets.cpuTypes)
+    }
+    val cpuSeriesOptions = remember(allOptions, isServer) {
+        if (isServer) hwOptions(BranchPresets.HW_SERVER_CPU_SERIES, BranchPresets.serverCpuSeriesList)
+        else hwOptions(BranchPresets.HW_CPU_SERIES, BranchPresets.cpuSeriesList)
+    }
+    val ramOptions = remember(allOptions, isServer) {
+        if (isServer) hwOptions(BranchPresets.HW_SERVER_RAM_SIZE, BranchPresets.serverRamSizes)
+        else hwOptions(BranchPresets.HW_RAM_SIZE, BranchPresets.ramSizes)
+    }
+    val storageListOptions = remember(allOptions, isServer) {
+        if (isServer) hwOptions(BranchPresets.HW_SERVER_STORAGE, BranchPresets.serverStorageOptions)
+        else hwOptions(BranchPresets.HW_STORAGE, BranchPresets.storageOptions)
+    }
+    val motherboardOptions = remember(allOptions, isServer) {
+        if (isServer) hwOptions(BranchPresets.HW_SERVER_MOTHERBOARD, BranchPresets.serverMotherboardPresets)
+        else hwOptions(BranchPresets.HW_MOTHERBOARD, BranchPresets.motherboardPresets)
+    }
     val caseNameOptions = remember(allOptions) { hwOptions(BranchPresets.HW_CASE_NAME, BranchPresets.caseNamePresets) }
     val monitorSizeOptions = remember(allOptions) { hwOptions(BranchPresets.HW_MONITOR_SIZE, BranchPresets.monitorSizes) }
     val upsRatingOptions = remember(allOptions) { hwOptions(BranchPresets.HW_UPS_RATING, BranchPresets.upsRatings) }
@@ -285,7 +324,7 @@ fun AssetEditDialog(
                             color = Color.White
                         )
                         Text(
-                            text = "${activeBranch?.branchName ?: ""} | ثبت تجهیزات با برچسب یا فاقد برچسب اموال",
+                            text = "${BranchPresets.formatBranchTitle(activeBranch?.branchName)} | ثبت تجهیزات با برچسب یا فاقد برچسب اموال",
                             style = MaterialTheme.typography.labelSmall,
                             color = BrandTealContainer
                         )
@@ -329,7 +368,7 @@ fun AssetEditDialog(
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                     Text(
-                                        text = "خوانش برند، مدل، شماره سریال و آدرس MAC از برچسب دستگاه با دوربین",
+                                        text = "خوانش برند، مدل و شماره سریال از برچسب دستگاه با دوربین",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -389,40 +428,25 @@ fun AssetEditDialog(
                         }
                     }
 
-                    // 2. Unlabeled Equipment Toggle + Optional Asset Code (6810/1234 format)
+                    // 2. Asset Code with compact inline "فاقد برچسب اموال" checkbox (fixed height, no jumping)
                     item {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (!hasAssetTag) StatusWarningContainer.copy(alpha = 0.65f) else MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (!hasAssetTag) StatusWarning.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant
-                                ),
-                                modifier = Modifier.fillMaxWidth()
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
+                                Text(
+                                    text = "کد برچسب اموال",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
                                 Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "فاقد برچسب اموال",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (!hasAssetTag) StatusWarning else MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = "برای تجهیزات بدون پلاک اموال؛ شناسه داخلی خودکار صادر می‌شود",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Switch(
+                                    Checkbox(
                                         checked = !hasAssetTag,
                                         onCheckedChange = { isUnlabeled ->
                                             hasAssetTag = !isUnlabeled
@@ -434,6 +458,12 @@ fun AssetEditDialog(
                                         },
                                         modifier = Modifier.testTag("asset_no_tag_switch")
                                     )
+                                    Text(
+                                        text = "فاقد برچسب اموال",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (!hasAssetTag) StatusWarning else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
 
@@ -444,11 +474,6 @@ fun AssetEditDialog(
                                         onValueChange = { input ->
                                             assetCode = CameraCodeParser.normalizePersianAndPlateDigits(input)
                                                 .replace(" ", "")
-                                        },
-                                        label = {
-                                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                                Text("کد برچسب اموال شعبه (اختیاری)")
-                                            }
                                         },
                                         placeholder = {
                                             Text(
@@ -468,22 +493,16 @@ fun AssetEditDialog(
                                         singleLine = true,
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .height(56.dp)
                                             .testTag("asset_code_input"),
                                         shape = RoundedCornerShape(12.dp)
                                     )
                                 }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "اگر خالی بماند، به‌صورت خودکار به عنوان «فاقد برچسب اموال» ثبت می‌شود",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    if (defaultCodePrefix.isNotEmpty() && !assetCode.startsWith(defaultCodePrefix)) {
+                                if (defaultCodePrefix.isNotEmpty() && !assetCode.startsWith(defaultCodePrefix)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End
+                                    ) {
                                         TextButton(
                                             onClick = { assetCode = defaultCodePrefix },
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
@@ -502,10 +521,14 @@ fun AssetEditDialog(
                                     shape = RoundedCornerShape(12.dp),
                                     color = StatusInfoContainer.copy(alpha = 0.65f),
                                     border = BorderStroke(1.dp, StatusInfo.copy(alpha = 0.35f)),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(56.dp)
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
@@ -517,12 +540,14 @@ fun AssetEditDialog(
                                         )
                                         Text(
                                             text = if (!isNew && initialAsset.assetCode.startsWith("NT-", ignoreCase = true)) {
-                                                "شناسه پیگیری داخلی: ${initialAsset.assetCode} | قابل تخصیص به پرسنل، واحد یا انبار شعبه"
+                                                "شناسه پیگیری داخلی: ${initialAsset.assetCode}"
                                             } else {
-                                                "شناسه داخلی یکتا (NT-${branchCodeDigits.ifBlank { "0000" }}-...) پس از ثبت به‌صورت خودکار ایجاد می‌شود و قابل تخصیص به پرسنل یا انبار است."
+                                                "شناسه داخلی خودکار صادر می‌شود"
                                             },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurface
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1
                                         )
                                     }
                                 }
@@ -539,13 +564,26 @@ fun AssetEditDialog(
                                     FilterChip(
                                         selected = subType == st,
                                         onClick = {
-                                            subType = st
-                                            if (category == "کامپیوتر" && st == "کیس") {
-                                                brand = ""
-                                                model = ""
-                                            }
-                                            if (!BranchPresets.supportsDualIp(category, st)) {
-                                                secondaryIpAddress = ""
+                                            if (subType != st) {
+                                                val wasServer = (category == "کامپیوتر" || category == "تجهیزات شبکه") && subType == "سرور"
+                                                val willBeServer = (category == "کامپیوتر" || category == "تجهیزات شبکه") && st == "سرور"
+                                                subType = st
+                                                if (category == "کامپیوتر" && st == "کیس") {
+                                                    brand = ""
+                                                    model = ""
+                                                } else if (wasServer != willBeServer) {
+                                                    brand = ""
+                                                    model = ""
+                                                    cpuType = ""
+                                                    cpuSeries = ""
+                                                    ramSize = ""
+                                                    storageDetails = ""
+                                                    motherboard = ""
+                                                    caseName = ""
+                                                }
+                                                if (!BranchPresets.supportsDualIp(category, st)) {
+                                                    secondaryIpAddress = ""
+                                                }
                                             }
                                         },
                                         label = { Text(st, style = MaterialTheme.typography.labelMedium) },
@@ -678,12 +716,15 @@ fun AssetEditDialog(
                         }
                     }
 
-                    // 5. Category-Specific Technical Specs (#14, #15)
-                    if (category == "کامپیوتر" || category == "تبلت و لپ‌تاپ") {
+                    // 5. Category-Specific Technical Specs (Motherboard for ALL computers & servers; Case Name ONLY for Case)
+                    if (category == "کامپیوتر" || category == "تبلت و لپ‌تاپ" || isServer) {
                         item {
                             AssetSectionLabel(
-                                if (isPcCase) "۲. مشخصات سخت‌افزاری کیس"
-                                else "مشخصات سخت‌افزاری"
+                                when {
+                                    isServer -> "مشخصات سخت‌افزاری سرور"
+                                    isPcCase -> "۲. مشخصات سخت‌افزاری کیس"
+                                    else -> "مشخصات سخت‌افزاری"
+                                }
                             )
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 if (isPcCase) {
@@ -705,14 +746,16 @@ fun AssetEditDialog(
                                         value = caseName,
                                         onValueChange = { caseName = it },
                                         label = { RequiredFieldLabel("نام کیس") },
-                                        placeholder = { Text("مثلاً: Green Ava یا Master Tech T300") },
+                                        placeholder = { Text("مثلاً: Green Ava Plus یا Awest") },
                                         singleLine = true,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .testTag("asset_case_name_input"),
                                         shape = RoundedCornerShape(12.dp)
                                     )
+                                }
 
+                                if (category == "کامپیوتر" || isServer) {
                                     Text("مادربورد:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         items(motherboardOptions) { mb ->
@@ -731,7 +774,12 @@ fun AssetEditDialog(
                                         value = motherboard,
                                         onValueChange = { motherboard = it },
                                         label = { Text("مدل مادربورد") },
-                                        placeholder = { Text("مثلاً: Asus H610M-K") },
+                                        placeholder = {
+                                            Text(
+                                                if (isServer) "مثلاً: HP ProLiant G8 System Board"
+                                                else "مثلاً: ASUS PRIME H610T2-CSM D4"
+                                            )
+                                        },
                                         singleLine = true,
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -849,17 +897,11 @@ fun AssetEditDialog(
                                 }
 
                                 if (isNetworkEnabled) {
-                                    val primaryIpTitle = when {
-                                        showSecondaryIpField -> "آدرس IP اول شعبه | عدد آخر را وارد کنید:"
-                                        category == "تلفن VoIP" -> "آدرس IP تلفن VoIP (شعبه اصلی) | عدد آخر را وارد کنید:"
-                                        category == "چاپگر" -> "آدرس IP چاپگر شبکه (شعبه اصلی) | عدد آخر را وارد کنید:"
-                                        else -> "آدرس IP شعبه | عدد آخر را وارد کنید:"
-                                    }
                                     BranchIpLastOctetInput(
                                         subnetPrefix = activeBranch?.subnetPrefix ?: "172.31.",
                                         ipAddress = ipAddress,
                                         onIpAddressChange = { ipAddress = it },
-                                        titleLabel = primaryIpTitle
+                                        titleLabel = "آدرس IP شعبه اصلی | عدد آخر را وارد کنید:"
                                     )
 
                                     if ((category == "تلفن VoIP" || category == "چاپگر") && branchSecondarySubnet.isNotBlank()) {
@@ -884,32 +926,22 @@ fun AssetEditDialog(
                                             subnetPrefix = branchSecondarySubnet.ifBlank { activeBranch?.subnetPrefix ?: "172.31." },
                                             ipAddress = secondaryIpAddress,
                                             onIpAddressChange = { secondaryIpAddress = it },
-                                            titleLabel = "آدرس IP دوم ویندوز | عدد آخر را وارد کنید:",
-                                            fullIpTitleLabel = "آدرس کامل IP دوم:",
+                                            titleLabel = "آدرس IP شعبه ادغامی | عدد آخر را وارد کنید:",
+                                            fullIpTitleLabel = "آدرس IP شعبه ادغامی:",
                                             isSecondary = true,
                                             inputTestTag = "secondary_ip_last_octet_input"
                                         )
                                     }
 
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedTextField(
-                                            value = networkNode,
-                                            onValueChange = { networkNode = DateUtils.toEnglishDigits(it).uppercase() },
-                                            label = { Text("کد نود / پچ‌پنل") },
-                                            placeholder = { Text("مثلاً A05") },
-                                            singleLine = true,
-                                            modifier = Modifier.weight(1f),
-                                            shape = RoundedCornerShape(12.dp)
-                                        )
-                                        OutlinedTextField(
-                                            value = macAddress,
-                                            onValueChange = { macAddress = DateUtils.toEnglishDigits(it).uppercase() },
-                                            label = { Text("آدرس MAC") },
-                                            singleLine = true,
-                                            modifier = Modifier.weight(1f),
-                                            shape = RoundedCornerShape(12.dp)
-                                        )
-                                    }
+                                    OutlinedTextField(
+                                        value = networkNode,
+                                        onValueChange = { networkNode = DateUtils.toEnglishDigits(it).uppercase() },
+                                        label = { Text("نود پچ‌پنل") },
+                                        placeholder = { Text("مثلاً A05") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
 
                                     if (availableFreeNodes.isNotEmpty()) {
                                         Text(
@@ -1048,7 +1080,7 @@ fun AssetEditDialog(
                     ) {
                         Text("انصراف")
                     }
-                    val isComputerFamily = category == "کامپیوتر" || category == "تبلت و لپ‌تاپ"
+                    val isComputerFamily = category == "کامپیوتر" || category == "تبلت و لپ‌تاپ" || isServer
                     Button(
                         onClick = {
                             val effectiveHasAssetTag = hasAssetTag && hasManualAssetCode
@@ -1063,7 +1095,7 @@ fun AssetEditDialog(
                             } else {
                                 ""
                             }
-                            // #14 & #18: Strictly sanitize category-specific specs before saving!
+                            // Strictly sanitize category-specific specs before saving
                             val sanitizedBrand = if (isPcCase) "" else brand.trim()
                             val sanitizedModel = if (isPcCase) "" else model.trim()
                             viewModel.saveAsset(
@@ -1080,14 +1112,14 @@ fun AssetEditDialog(
                                     cpuSeries = if (isComputerFamily) cpuSeries else "",
                                     ramSize = if (isComputerFamily) ramSize else "",
                                     storageDetails = if (isComputerFamily) storageDetails else "",
-                                    motherboard = if (isPcCase) motherboard.trim() else "",
+                                    motherboard = if (category == "کامپیوتر" || isServer) motherboard.trim() else "",
                                     caseName = if (isPcCase) caseName.trim() else "",
                                     powerRating = if (category == "UPS") powerRating else "",
                                     serialNumber = serialNumber.trim(),
                                     networkNode = if (isNetworkEnabled) networkNode.trim() else "",
                                     ipAddress = if (isNetworkEnabled) ipAddress.trim() else "",
                                     secondaryIpAddress = if (isNetworkEnabled && canHaveSecondaryIp) secondaryIpAddress.trim() else "",
-                                    macAddress = if (isNetworkEnabled) macAddress.trim() else "",
+                                    macAddress = macAddress.trim(),
                                     voipExtension = if (category == "تلفن VoIP") voipExtension.trim() else "",
                                     isNetworkEnabled = isNetworkEnabled,
                                     status = status,

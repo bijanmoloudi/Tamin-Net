@@ -227,15 +227,15 @@ fun BranchIpLastOctetInput(
     ipAddress: String,
     onIpAddressChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    titleLabel: String = "آدرس IP شعبه | عدد آخر را وارد کنید:",
-    fullIpTitleLabel: String = "آدرس کامل IP:",
+    titleLabel: String = "آدرس IP شعبه اصلی",
+    fullIpTitleLabel: String = "آدرس IP شعبه اصلی",
     isSecondary: Boolean = false,
     inputTestTag: String = "ip_last_octet_input"
 ) {
     val normalizedPrefix = remember(subnetPrefix) {
         val clean = DateUtils.toEnglishDigits(subnetPrefix).trim()
         when {
-            clean.isBlank() -> "172.31.1."
+            clean.isBlank() -> "172.31."
             clean.endsWith(".") -> clean
             else -> "$clean."
         }
@@ -253,10 +253,10 @@ fun BranchIpLastOctetInput(
         } else ""
     }
 
-    val badgeContainerColor = if (isSecondary) Color(0xFFE0E7FF) else Color(0xFFCCFBF1)
-    val badgeBorderColor = if (isSecondary) Color(0xFF4F46E5) else BrandTealSecondary
-    val badgeTextColor = if (isSecondary) Color(0xFF3730A3) else Color(0xFF0F766E)
-    val accentTextColor = if (isSecondary) Color(0xFF4338CA) else BrandTealSecondary
+    val badgeContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+    val badgeBorderColor = MaterialTheme.colorScheme.primary
+    val badgeTextColor = MaterialTheme.colorScheme.primary
+    val accentTextColor = MaterialTheme.colorScheme.primary
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -271,7 +271,7 @@ fun BranchIpLastOctetInput(
                 text = if (!useFullIpMode) titleLabel else fullIpTitleLabel,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = if (isSecondary) Color(0xFF3730A3) else MaterialTheme.colorScheme.primary
+                color = MaterialTheme.colorScheme.primary
             )
             TextButton(
                 onClick = { useFullIpMode = !useFullIpMode },
@@ -326,7 +326,7 @@ fun BranchIpLastOctetInput(
                         },
                         placeholder = {
                             Text(
-                                text = if (prefixDotCount >= 3) "1..254" else "10.25",
+                                text = if (prefixDotCount >= 3) "1..254" else "11.25",
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 14.sp,
                                 textAlign = TextAlign.Center,
@@ -338,7 +338,7 @@ fun BranchIpLastOctetInput(
                             fontWeight = FontWeight.Bold,
                             fontSize = 18.sp,
                             textAlign = TextAlign.Center,
-                            color = BrandNavyPrimary
+                            color = MaterialTheme.colorScheme.onSurface
                         ),
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(
@@ -353,12 +353,25 @@ fun BranchIpLastOctetInput(
                 }
             }
             if (ipAddress.isNotBlank()) {
-                Text(
-                    text = if (isSecondary) "IP دوم ثبت‌شده: $ipAddress" else "IP نهایی ثبت‌شده: $ipAddress",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    color = accentTextColor
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = if (isSecondary) "آدرس IP شعبه ادغامی:" else "آدرس IP شعبه اصلی:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            text = ipAddress,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            color = accentTextColor
+                        )
+                    }
+                }
             }
         } else {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {

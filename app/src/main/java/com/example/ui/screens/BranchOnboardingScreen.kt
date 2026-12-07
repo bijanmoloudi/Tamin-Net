@@ -183,7 +183,7 @@ fun BranchOnboardingScreen(
                             value = branchName,
                             onValueChange = { branchName = it },
                             label = { RequiredFieldLabel("نام شعبه") },
-                            placeholder = { Text("مثلاً: شعبه ۱۴") },
+                            placeholder = { Text("مثلاً: اردکان") },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
@@ -238,9 +238,9 @@ fun BranchOnboardingScreen(
                         )
                     }
 
-                    // Quick Subnet Prefix Chips (Strictly LTR so 172.31.x never reverses!)
+                    // Quick Subnet Prefix Chips (Strictly LTR without trailing 'x.')
                     Text(
-                        text = "رنج IP شبکه داخلی شعبه:",
+                        text = "رنج IP شعبه اصلی:",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -257,7 +257,7 @@ fun BranchOnboardingScreen(
                                     onClick = { subnetPrefix = net },
                                     label = {
                                         Text(
-                                            text = "${net}x",
+                                            text = BranchPresets.formatIpPrefixDisplay(net),
                                             fontFamily = JetBrainsMonoFontFamily,
                                             style = MaterialTheme.typography.labelMedium
                                         )
@@ -272,9 +272,10 @@ fun BranchOnboardingScreen(
                             onValueChange = { subnetPrefix = DateUtils.toEnglishDigits(it).replace(" ", "") },
                             label = {
                                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                    Text("پیشوند IP شعبه")
+                                    Text("رنج IP شعبه اصلی")
                                 }
                             },
+                            placeholder = { Text("172.31.11.", fontFamily = JetBrainsMonoFontFamily) },
                             textStyle = TextStyle(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.SemiBold,
@@ -293,19 +294,13 @@ fun BranchOnboardingScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "این شعبه ادغامی است",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "در صورت ادغام دو شعبه، رنج IP دوم فقط برای تجهیزات ویندوزی فعال می‌شود",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = "شعبه ادغامی",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
                         Switch(
                             checked = hasSecondarySubnet,
                             onCheckedChange = { enabled ->
@@ -319,29 +314,53 @@ fun BranchOnboardingScreen(
                     }
 
                     AnimatedVisibility(visible = hasSecondarySubnet) {
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                            OutlinedTextField(
-                                value = secondarySubnetPrefix,
-                                onValueChange = { secondarySubnetPrefix = DateUtils.toEnglishDigits(it).replace(" ", "") },
-                                label = {
-                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                        Text("رنج IP دوم ویندوز")
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    BranchPresets.commonSubnets.forEach { net ->
+                                        FilterChip(
+                                            selected = secondarySubnetPrefix == net,
+                                            onClick = { secondarySubnetPrefix = net },
+                                            label = {
+                                                Text(
+                                                    text = BranchPresets.formatIpPrefixDisplay(net),
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    style = MaterialTheme.typography.labelMedium
+                                                )
+                                            }
+                                        )
                                     }
-                                },
-                                placeholder = { Text("172.31.14.", fontFamily = JetBrainsMonoFontFamily) },
-                                textStyle = TextStyle(
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    textAlign = TextAlign.Left,
-                                    fontSize = 16.sp
-                                ),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("onboarding_secondary_subnet_input")
-                            )
+                                }
+                            }
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                OutlinedTextField(
+                                    value = secondarySubnetPrefix,
+                                    onValueChange = { secondarySubnetPrefix = DateUtils.toEnglishDigits(it).replace(" ", "") },
+                                    label = {
+                                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                            Text("رنج IP شعبه ادغامی")
+                                        }
+                                    },
+                                    placeholder = { Text("172.31.14.", fontFamily = JetBrainsMonoFontFamily) },
+                                    textStyle = TextStyle(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.Left,
+                                        fontSize = 16.sp
+                                    ),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("onboarding_secondary_subnet_input")
+                                )
+                            }
                         }
                     }
 

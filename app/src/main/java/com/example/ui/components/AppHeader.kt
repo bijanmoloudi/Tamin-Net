@@ -26,6 +26,7 @@ import androidx.compose.ui.res.painterResource
 import com.example.BuildConfig
 import com.example.R
 import com.example.ui.theme.*
+import com.example.utils.BranchPresets
 import com.example.utils.DateUtils
 import com.example.viewmodel.ScreenTab
 
@@ -129,7 +130,7 @@ fun AppHeader(
                                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
                                     Text(
-                                        text = branchName,
+                                        text = if (branchName == "انتخاب شعبه") branchName else BranchPresets.formatBranchTitle(branchName),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White,

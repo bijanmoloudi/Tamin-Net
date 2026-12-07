@@ -25,6 +25,8 @@ import androidx.compose.ui.unit.dp
 import com.example.data.local.entities.ConfigOptionEntity
 import com.example.data.local.entities.LocationEntity
 import com.example.ui.components.ConfirmActionDialog
+import com.example.ui.components.ModernRtlDialog
+import com.example.ui.components.RequiredFieldLabel
 import com.example.ui.theme.*
 import com.example.utils.BranchPresets
 import com.example.utils.DateUtils
@@ -114,7 +116,7 @@ fun LocationsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (activeSubTab == 0) {
-                                    "واحدها و اتاق‌های ${activeBranch?.branchName ?: ""}"
+                                    "واحدها و اتاق‌های ${BranchPresets.formatBranchTitle(activeBranch?.branchName)}"
                                 } else {
                                     "سمت‌های سازمانی پرسنل"
                                 },
@@ -293,24 +295,24 @@ fun LocationsScreen(
                     }
                 }
             } else {
-                // Job Roles Tab grouped by organizational unit (desktop parity)
+                // Job Roles Tab grouped by itemGroup category (with title-matching fallback for legacy "ALL")
                 val groupedRoles = remember(jobRoles) {
-                    val assigned = mutableSetOf<String>()
-                    val groups = mutableListOf<Pair<String, List<ConfigOptionEntity>>>()
-                    BranchPresets.jobRoleGroups.forEach { (groupName, standardTitles) ->
-                        val matched = standardTitles.mapNotNull { title ->
-                            jobRoles.find { it.optionValue.trim().equals(title, ignoreCase = true) }
-                        }
-                        if (matched.isNotEmpty()) {
-                            matched.forEach { assigned.add(it.optionValue.trim().lowercase()) }
-                            groups.add(groupName to matched)
+                    val byCategory = jobRoles.groupBy { opt ->
+                        BranchPresets.resolveJobRoleCategory(opt.itemGroup, opt.optionValue)
+                    }
+                    val ordered = mutableListOf<Pair<String, List<ConfigOptionEntity>>>()
+                    BranchPresets.jobRoleCategories.forEach { cat ->
+                        val itemsInCat = byCategory[cat]
+                        if (!itemsInCat.isNullOrEmpty()) {
+                            ordered.add(cat to itemsInCat)
                         }
                     }
-                    val custom = jobRoles.filter { it.optionValue.trim().lowercase() !in assigned }
-                    if (custom.isNotEmpty()) {
-                        groups.add("سایر سمت‌های سفارشی" to custom)
+                    byCategory.forEach { (cat, itemsInCat) ->
+                        if (cat !in BranchPresets.jobRoleCategories && itemsInCat.isNotEmpty()) {
+                            ordered.add(cat to itemsInCat)
+                        }
                     }
-                    groups
+                    ordered
                 }
 
                 LazyColumn(
@@ -425,28 +427,26 @@ fun LocationsScreen(
     }
 
     if (showAddRoleDialog) {
-        PresetOptionInputDialog(
+        JobRoleInputDialog(
             title = "افزودن سمت سازمانی جدید",
-            initialValue = "",
-            isEnglish = false,
-            helperHint = "عنوان سمت جدید را وارد کنید تا در فرم ثبت پرسنل نمایش داده شود",
+            initialTitle = "",
+            initialCategory = BranchPresets.jobRoleCategories.first(),
             onDismiss = { showAddRoleDialog = false },
-            onSave = { valStr ->
-                viewModel.addConfigOption(BranchPresets.OPT_JOB_ROLE, "ALL", valStr)
+            onSave = { roleTitle, roleCategory ->
+                viewModel.addConfigOption(BranchPresets.OPT_JOB_ROLE, roleCategory, roleTitle)
                 showAddRoleDialog = false
             }
         )
     }
 
     roleToEdit?.let { role ->
-        PresetOptionInputDialog(
+        JobRoleInputDialog(
             title = "ویرایش سمت سازمانی",
-            initialValue = role.optionValue,
-            isEnglish = false,
-            helperHint = "عنوان جدید سمت سازمانی را وارد کنید",
+            initialTitle = role.optionValue,
+            initialCategory = BranchPresets.resolveJobRoleCategory(role.itemGroup, role.optionValue),
             onDismiss = { roleToEdit = null },
-            onSave = { valStr ->
-                viewModel.updateConfigOption(role, valStr)
+            onSave = { roleTitle, roleCategory ->
+                viewModel.updateConfigOption(role, roleTitle, newGroup = roleCategory)
                 roleToEdit = null
             }
         )
@@ -554,6 +554,124 @@ private fun LocationCard(
             }
             IconButton(onClick = onDelete, modifier = Modifier.size(38.dp)) {
                 Icon(Icons.Rounded.DeleteOutline, contentDescription = "حذف واحد", tint = StatusError, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun JobRoleInputDialog(
+    title: String,
+    initialTitle: String,
+    initialCategory: String,
+    onDismiss: () -> Unit,
+    onSave: (roleTitle: String, roleCategory: String) -> Unit
+) {
+    var roleTitle by remember(initialTitle) { mutableStateOf(initialTitle) }
+    var selectedCategory by remember(initialCategory) {
+        mutableStateOf(
+            if (initialCategory in BranchPresets.jobRoleCategories) initialCategory
+            else BranchPresets.jobRoleCategories.last()
+        )
+    }
+    var categoryDropdownExpanded by remember { mutableStateOf(false) }
+
+    ModernRtlDialog(onDismissRequest = onDismiss) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 460.dp),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+
+                ExposedDropdownMenuBox(
+                    expanded = categoryDropdownExpanded,
+                    onExpandedChange = { categoryDropdownExpanded = it }
+                ) {
+                    OutlinedTextField(
+                        value = selectedCategory,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("دسته سمت") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryDropdownExpanded) },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                            .fillMaxWidth()
+                            .testTag("job_role_category_dropdown")
+                    )
+                    ExposedDropdownMenu(
+                        expanded = categoryDropdownExpanded,
+                        onDismissRequest = { categoryDropdownExpanded = false }
+                    ) {
+                        BranchPresets.jobRoleCategories.forEach { cat ->
+                            DropdownMenuItem(
+                                text = { Text(cat) },
+                                onClick = {
+                                    selectedCategory = cat
+                                    categoryDropdownExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = roleTitle,
+                    onValueChange = { roleTitle = it },
+                    label = { RequiredFieldLabel("عنوان سمت سازمانی") },
+                    placeholder = { Text("مثلاً: کارشناس فناوری اطلاعات") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("preset_option_input")
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("انصراف")
+                    }
+                    Button(
+                        onClick = {
+                            if (roleTitle.isNotBlank()) {
+                                onSave(roleTitle.trim(), selectedCategory)
+                            }
+                        },
+                        enabled = roleTitle.isNotBlank(),
+                        modifier = Modifier
+                            .weight(1.2f)
+                            .heightIn(min = 48.dp)
+                            .testTag("save_preset_option_btn"),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = BrandNavyPrimary)
+                    ) {
+                        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("ذخیره", fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
     }

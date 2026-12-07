@@ -201,7 +201,7 @@ fun AssetTransferDialog(
                                 subnetPrefix = activeBranch?.subnetPrefix ?: "172.31.",
                                 ipAddress = newIpAddress,
                                 onIpAddressChange = { newIpAddress = it },
-                                titleLabel = if (showSecondaryIpField) "آدرس IP اول شعبه | عدد آخر را وارد کنید:" else "آدرس IP شعبه | عدد آخر را وارد کنید:"
+                                titleLabel = "آدرس IP شعبه اصلی | عدد آخر را وارد کنید:"
                             )
                             if (showSecondaryIpField) {
                                 Spacer(modifier = Modifier.height(8.dp))
@@ -209,8 +209,8 @@ fun AssetTransferDialog(
                                     subnetPrefix = branchSecondarySubnet.ifBlank { activeBranch?.subnetPrefix ?: "172.31." },
                                     ipAddress = newSecondaryIpAddress,
                                     onIpAddressChange = { newSecondaryIpAddress = it },
-                                    titleLabel = "آدرس IP دوم ویندوز | عدد آخر را وارد کنید:",
-                                    fullIpTitleLabel = "آدرس کامل IP دوم:",
+                                    titleLabel = "آدرس IP شعبه ادغامی | عدد آخر را وارد کنید:",
+                                    fullIpTitleLabel = "آدرس IP شعبه ادغامی:",
                                     isSecondary = true,
                                     inputTestTag = "transfer_secondary_ip_input"
                                 )

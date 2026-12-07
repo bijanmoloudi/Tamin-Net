@@ -270,8 +270,8 @@ abstract class AppDatabase : RoomDatabase() {
                     }
             }
 
-            // 1b. Subtype-specific brands (Computer Thin Client / AIO, all 8 Network Equipment subtypes)
-            listOf("تین‌کلاینت", "آل‌این‌وان").forEach { sub ->
+            // 1b. Subtype-specific brands (Server, Case, and all Network Equipment subtypes)
+            listOf("سرور", "کیس").forEach { sub ->
                 BranchPresets.brandsForCategory("کامپیوتر", sub)
                     .filter { !it.equals("Other", ignoreCase = true) }
                     .distinct()
@@ -313,7 +313,7 @@ abstract class AppDatabase : RoomDatabase() {
                 }
             }
 
-            // 2b. Network subtype-scoped models per "$subType | $brand"
+            // 2b. Network & Server subtype-scoped models per "$subType | $brand" (includes "سرور | HP")
             BranchPresets.networkSubTypeBrandModels.forEach { (subType, brandMap) ->
                 brandMap.forEach { (brand, models) ->
                     models.distinct().forEach { model ->
@@ -328,7 +328,7 @@ abstract class AppDatabase : RoomDatabase() {
                 }
             }
 
-            // 2c. Cartridge models
+            // 2c. Cartridge models (exact 13 v1.6 models)
             BranchPresets.defaultCartridgeModels.distinct().forEach { model ->
                 options.add(
                     ConfigOptionEntity(
@@ -339,7 +339,7 @@ abstract class AppDatabase : RoomDatabase() {
                 )
             }
 
-            // 3. Hardware presets
+            // 3. Client Hardware presets
             BranchPresets.cpuTypes.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_CPU_TYPE, optionValue = it)) }
             BranchPresets.cpuSeriesList.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_CPU_SERIES, optionValue = it)) }
             BranchPresets.ramSizes.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_RAM_SIZE, optionValue = it)) }
@@ -349,12 +349,21 @@ abstract class AppDatabase : RoomDatabase() {
             BranchPresets.monitorSizes.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_MONITOR_SIZE, optionValue = it)) }
             BranchPresets.upsRatings.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_UPS_RATING, optionValue = it)) }
 
-            // 4. Organizational Job Roles (ALL)
-            BranchPresets.commonJobRoles.distinct().forEach {
-                options.add(ConfigOptionEntity(category = BranchPresets.OPT_JOB_ROLE, itemGroup = "ALL", optionValue = it))
+            // 3b. Server Hardware presets (HP ProLiant G5 / G8)
+            BranchPresets.serverCpuTypes.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_SERVER_CPU_TYPE, optionValue = it)) }
+            BranchPresets.serverCpuSeriesList.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_SERVER_CPU_SERIES, optionValue = it)) }
+            BranchPresets.serverRamSizes.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_SERVER_RAM_SIZE, optionValue = it)) }
+            BranchPresets.serverStorageOptions.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_SERVER_STORAGE, optionValue = it)) }
+            BranchPresets.serverMotherboardPresets.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_SERVER_MOTHERBOARD, optionValue = it)) }
+
+            // 4. Organizational Job Roles with official category in itemGroup
+            BranchPresets.jobRoleGroups.forEach { (groupName, roles) ->
+                roles.distinct().forEach { role ->
+                    options.add(ConfigOptionEntity(category = BranchPresets.OPT_JOB_ROLE, itemGroup = groupName, optionValue = role))
+                }
             }
 
-            // 5. Network Racks (ALL)
+            // 5. Network Racks (exact 4 standard racks)
             BranchPresets.commonRacks.distinct().forEach {
                 options.add(ConfigOptionEntity(category = BranchPresets.OPT_RACK, itemGroup = "ALL", optionValue = it))
             }
@@ -408,13 +417,20 @@ abstract class AppDatabase : RoomDatabase() {
 
                 val existingGroups = existing.map { it.category to it.itemGroup }.toSet()
                 val existingKeys = existing.map { "${it.category}|${it.itemGroup}|${it.optionValue.trim().lowercase()}" }.toSet()
+                val existingJobRoles = existing
+                    .filter { it.category == BranchPresets.OPT_JOB_ROLE }
+                    .map { it.optionValue.trim().lowercase() }
+                    .toSet()
+
                 val missing = defaults.filter { opt ->
-                    val groupMissing = (opt.category to opt.itemGroup) !in existingGroups
-                    val networkOrSubNewOption =
-                        (opt.category == BranchPresets.OPT_BRAND && (opt.itemGroup == "تجهیزات شبکه" || opt.itemGroup.contains(" | ") || opt.itemGroup == "ماوس" || opt.itemGroup == "کیبورد")) ||
-                        (opt.category == BranchPresets.OPT_MODEL && (opt.itemGroup.startsWith("تجهیزات شبکه | ") || opt.itemGroup == "کارتریج" || opt.itemGroup in BranchPresets.networkSubTypeBrandModels.keys.flatMap { sub -> BranchPresets.networkSubTypeBrandModels[sub]!!.keys.map { b -> "$sub | $b" } }))
-                    val key = "${opt.category}|${opt.itemGroup}|${opt.optionValue.trim().lowercase()}"
-                    groupMissing || (networkOrSubNewOption && key !in existingKeys)
+                    if (opt.category == BranchPresets.OPT_JOB_ROLE) {
+                        // Never duplicate an existing job role that was stored under "ALL"
+                        opt.optionValue.trim().lowercase() !in existingJobRoles
+                    } else {
+                        val groupMissing = (opt.category to opt.itemGroup) !in existingGroups
+                        val key = "${opt.category}|${opt.itemGroup}|${opt.optionValue.trim().lowercase()}"
+                        groupMissing && key !in existingKeys
+                    }
                 }
                 if (missing.isNotEmpty()) {
                     db.configOptionDao().insertOptions(missing)

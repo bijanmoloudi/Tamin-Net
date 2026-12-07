@@ -562,21 +562,23 @@ class ExampleRobolectricTest {
         assertFalse(monitorBrands.contains("سامسونگ"))
         assertFalse(monitorBrands.contains("ال جی"))
 
-        // #10: Brand-specific models
+        // Brand-specific models (v1.6)
         val hpPrinterModels = BranchPresets.modelsForBrand("چاپگر", "HP")
         assertTrue(hpPrinterModels.any { it.contains("M402dn") })
         assertTrue(hpPrinterModels.none { it.contains("LBP6030") })
 
-        val canonPrinterModels = BranchPresets.modelsForBrand("چاپگر", "Canon")
-        assertTrue(canonPrinterModels.any { it.contains("LBP6030") })
+        val canonFaxModels = BranchPresets.modelsForBrand("فکس", "Canon")
+        assertEquals(listOf("MF4870dn"), canonFaxModels)
 
-        // #15: Celeron CPU preset
-        assertTrue(BranchPresets.cpuTypes.contains("Celeron"))
+        // Celeron CPU preset
+        assertTrue(BranchPresets.cpuTypes.any { it.contains("Celeron") })
 
-        // #23: User-friendly default network racks
+        // User-friendly default network racks (exact 4 in v1.6)
+        assertEquals(4, BranchPresets.commonRacks.size)
         assertTrue(BranchPresets.commonRacks.contains("رک سوئیچ‌ها"))
         assertTrue(BranchPresets.commonRacks.contains("رک شعبه اصلی"))
         assertTrue(BranchPresets.commonRacks.contains("رک شعبه ادغامی"))
+        assertTrue(BranchPresets.commonRacks.contains("رک دوربین نظارتی"))
     }
 
     @Test
@@ -678,7 +680,7 @@ class ExampleRobolectricTest {
     fun `config options manager supports editing and resetting to standard defaults`() = runBlocking {
         repository.resetPresetsToDefault(BranchPresets.OPT_RACK)
         val racks = repository.allOptions.first().filter { it.category == BranchPresets.OPT_RACK }
-        assertEquals(3, racks.size)
+        assertEquals(4, racks.size)
         assertTrue(racks.any { it.optionValue == "رک شعبه اصلی" })
 
         val firstRack = racks.first()
@@ -688,7 +690,7 @@ class ExampleRobolectricTest {
 
         repository.resetPresetsToDefault(BranchPresets.OPT_RACK)
         val restored = repository.allOptions.first().filter { it.category == BranchPresets.OPT_RACK }
-        assertEquals(3, restored.size)
+        assertEquals(4, restored.size)
         assertFalse(restored.any { it.optionValue == "رک طبقه همکف" })
     }
 
@@ -1023,22 +1025,25 @@ class ExampleRobolectricTest {
         // No POS category
         assertFalse(BranchPresets.assetCategories.contains("پوز / نوبت‌دهی"))
 
-        // Printer brands first 3: HP, G&B, Gplus
+        // Printer brands: HP, G&B, Gplus (v1.6 exact presets)
         val printerBrands = BranchPresets.brandsForCategory("چاپگر")
-        assertEquals(listOf("HP", "G&B", "Gplus"), printerBrands.take(3))
+        assertEquals(listOf("HP", "G&B", "Gplus"), printerBrands)
         val hpModels = BranchPresets.modelsForBrand("چاپگر", "HP")
         assertTrue(hpModels.contains("LaserJet P2014"))
-        assertTrue(hpModels.contains("LaserJet P2015dn"))
+        assertTrue(hpModels.contains("LaserJet P2015"))
+        assertTrue(hpModels.contains("LaserJet P2015d"))
         assertTrue(hpModels.contains("LaserJet P2035"))
-        assertTrue(hpModels.contains("LaserJet P2055dn"))
-        assertTrue(hpModels.contains("LaserJet Pro 400 M401dn"))
-        assertTrue(hpModels.contains("LaserJet Pro M501dn"))
+        assertTrue(hpModels.contains("LaserJet P2055"))
+        assertTrue(hpModels.contains("LaserJet P2055d"))
+        assertTrue(hpModels.contains("LaserJet Pro 400 (M401dn)"))
+        assertTrue(hpModels.contains("LaserJet Pro M402dn"))
+        assertTrue(hpModels.contains("LaserJet Pro M501"))
         assertTrue(BranchPresets.modelsForBrand("چاپگر", "G&B").contains("1402DN"))
-        assertTrue(BranchPresets.modelsForBrand("چاپگر", "Gplus").contains("GP-G123DN"))
+        assertTrue(BranchPresets.modelsForBrand("چاپگر", "Gplus").contains("G123DN"))
 
-        // Monitor brands first 4 & sizes 19..24 (no 27")
+        // Monitor brands & sizes 19..24 (no 27")
         val monitorBrands = BranchPresets.brandsForCategory("مانیتور")
-        assertEquals(listOf("Samsung", "LG", "MSI", "Master Tech"), monitorBrands.take(4))
+        assertEquals(listOf("Samsung", "LG", "MSI", "Univo"), monitorBrands)
         assertEquals(listOf("19\"", "20\"", "22\"", "24\""), BranchPresets.monitorSizes)
         assertFalse(BranchPresets.monitorSizes.any { it.contains("27") })
 
@@ -1174,9 +1179,9 @@ class ExampleRobolectricTest {
         assertFalse(netSubTypes.contains("اکسس‌پوینت"))
         assertFalse(netSubTypes.contains("مبدل فیبر"))
 
-        // Server brands & models
-        assertTrue(BranchPresets.brandsForCategory("تجهیزات شبکه", "سرور").containsAll(listOf("HPE", "Dell", "Lenovo")))
-        assertTrue(BranchPresets.modelsForBrand("تجهیزات شبکه", "HPE", "سرور").contains("ProLiant DL380 Gen10"))
+        // Server brands & models (v1.6 exact presets)
+        assertEquals(listOf("HP"), BranchPresets.brandsForCategory("تجهیزات شبکه", "سرور"))
+        assertEquals(listOf("ProLiant G5", "ProLiant G8"), BranchPresets.modelsForBrand("تجهیزات شبکه", "HP", "سرور"))
 
         // Modem brands & subtype-scoped models
         assertTrue(BranchPresets.brandsForCategory("تجهیزات شبکه", "مودم").containsAll(listOf("D-Link", "TP-Link", "Huawei")))
@@ -2239,13 +2244,183 @@ class ExampleRobolectricTest {
         assertEquals("فعال - تحویل", restoredAsset.status)
         assertEquals(0, repository.getRepairAssetCount(branchId).first())
 
-        // 4. Presets parity: 9 jobRoleGroups, 25 cartridge models, Dell Wyse computer models, CSV template
+        // 4. Presets parity (v1.6): 9 jobRoleGroups, 13 cartridge models, Univo thin-client models, CSV template
         assertEquals(9, BranchPresets.jobRoleGroups.size)
-        assertEquals(25, BranchPresets.defaultCartridgeModels.size)
-        assertTrue(BranchPresets.modelsForBrand("کامپیوتر", "Dell Wyse").containsAll(listOf("Wyse 3040", "Wyse 5070")))
+        assertEquals(13, BranchPresets.defaultCartridgeModels.size)
+        assertTrue(BranchPresets.modelsForBrand("کامپیوتر", "Univo").containsAll(listOf("U3160", "UR1H610", "UR1K3500S")))
         val csvTemplate = EmployeeImportHelper.generateEmployeeCsvTemplateFile(context)
         assertNotNull(csvTemplate)
         assertTrue(csvTemplate!!.name.endsWith(".csv"))
         assertTrue(csvTemplate.readText(Charsets.UTF_8).contains("نام و نام خانوادگی"))
+    }
+
+    @Test
+    fun `v1_6 desktop parity - branch title formatting, Yazd subnets, exact categories, server HW, cartridges, job roles, migration, and schema v9 sync`() = runBlocking {
+        // 1. Version & Branch title formatting (no duplicate "شعبه شعبه")
+        assertEquals("1.6", BuildConfig.VERSION_NAME)
+        assertEquals(16, BuildConfig.VERSION_CODE)
+        assertEquals("شعبه اردکان", BranchPresets.formatBranchTitle("اردکان"))
+        assertEquals("شعبه اردکان", BranchPresets.formatBranchTitle("شعبه اردکان"))
+        assertEquals("شعبه", BranchPresets.formatBranchTitle("   "))
+
+        // 2. Yazd IP presets & LTR display formatting without trailing '.' or 'x.'
+        assertEquals(11, BranchPresets.commonSubnets.size)
+        assertEquals("172.31.11.", BranchPresets.commonSubnets.first())
+        assertEquals("172.31.", BranchPresets.commonSubnets.last())
+        assertTrue(BranchPresets.commonSubnets.none { it.contains("x", ignoreCase = true) })
+        assertEquals("172.31.11", BranchPresets.formatIpPrefixDisplay("172.31.11."))
+        assertEquals("172.31", BranchPresets.formatIpPrefixDisplay("172.31."))
+
+        // 3. Exact 10 asset categories order + Fax does not support dual IP
+        assertEquals(
+            listOf("کامپیوتر", "مانیتور", "چاپگر", "اسکنر", "تلفن VoIP", "تبلت و لپ‌تاپ", "فکس", "UPS", "تجهیزات شبکه", "سایر"),
+            BranchPresets.assetCategories
+        )
+        assertFalse(BranchPresets.supportsDualIp("فکس"))
+        assertFalse(BranchPresets.supportsDualIp("چاپگر"))
+        assertFalse(BranchPresets.supportsDualIp("تلفن VoIP"))
+        assertTrue(BranchPresets.supportsDualIp("کامپیوتر", "تین‌کلاینت"))
+        assertTrue(BranchPresets.supportsDualIp("کامپیوتر", "سرور"))
+        assertTrue(BranchPresets.supportsDualIp("تجهیزات شبکه", "سرور"))
+
+        // 4. Server vs Client separation & exact v1.6 presets
+        assertEquals(listOf("HP"), BranchPresets.brandsForCategory("کامپیوتر", "سرور"))
+        assertEquals(listOf("ProLiant G5", "ProLiant G8"), BranchPresets.modelsForBrand("کامپیوتر", "سرور", "سرور").ifEmpty {
+            BranchPresets.modelsForBrand("کامپیوتر", "HP", "سرور")
+        })
+        assertEquals(listOf("Green", "Awest"), BranchPresets.brandsForCategory("کامپیوتر", "کیس"))
+        assertEquals(listOf("Green Ava Plus", "Awest"), BranchPresets.caseNamePresets)
+        assertEquals(listOf("HP", "G&B", "Gplus"), BranchPresets.brandsForCategory("چاپگر"))
+        assertEquals(listOf("Samsung", "LG", "MSI", "Univo"), BranchPresets.brandsForCategory("مانیتور"))
+        assertEquals(listOf("Kodak", "Avision"), BranchPresets.brandsForCategory("اسکنر"))
+        assertEquals(listOf("Yealink", "Fanvil"), BranchPresets.brandsForCategory("تلفن VoIP"))
+        assertEquals(listOf("Canon"), BranchPresets.brandsForCategory("فکس"))
+        assertEquals(listOf("MF4870dn"), BranchPresets.modelsForBrand("فکس", "Canon"))
+        assertEquals(12, BranchPresets.cpuTypes.size)
+        assertEquals(12, BranchPresets.motherboardPresets.size)
+        assertEquals(8, BranchPresets.serverCpuTypes.size)
+        assertEquals(3, BranchPresets.serverCpuSeriesList.size)
+        assertEquals(5, BranchPresets.serverRamSizes.size)
+        assertEquals(8, BranchPresets.serverStorageOptions.size)
+        assertEquals(2, BranchPresets.serverMotherboardPresets.size)
+
+        // 5. Cartridge auto-compatibility mapping (including Canon 728 -> Canon MF4870dn)
+        assertEquals(13, BranchPresets.defaultCartridgeModels.size)
+        assertEquals(listOf("Canon MF4870dn"), BranchPresets.compatiblePrintersForCartridge("Canon 728"))
+        assertEquals(listOf("HP LaserJet P2035", "HP LaserJet P2055", "HP LaserJet P2055d"), BranchPresets.compatiblePrintersForCartridge("HP 05A (CE505A)"))
+        assertEquals(listOf("G&B 1402DN"), BranchPresets.compatiblePrintersForCartridge("G&B T402"))
+        assertEquals(listOf("Gplus G123DN"), BranchPresets.compatiblePrintersForCartridge("Gplus G23"))
+
+        // 6. Job Role 13 categories, legacy "ALL" fallback, and unit-based suggested roles
+        assertEquals(13, BranchPresets.jobRoleCategories.size)
+        assertEquals("فناوری اطلاعات", BranchPresets.resolveJobRoleCategory("فناوری اطلاعات", "سمت دلخواه"))
+        assertEquals("مالی و حسابداری", BranchPresets.resolveJobRoleCategory("ALL", "کارشناس حسابداری ارشد"))
+        val suggestedIt = BranchPresets.suggestedRolesForUnit("فناوری اطلاعات", emptyList())
+        assertTrue(suggestedIt.any { it.contains("فناوری اطلاعات") })
+
+        // 7. One-time v1.6 migration & conditional "رک سرور" deletion
+        db.configOptionDao().insertOption(
+            ConfigOptionEntity(category = BranchPresets.OPT_RACK, itemGroup = "ALL", optionValue = "رک سرور")
+        )
+        db.configOptionDao().insertOption(
+            ConfigOptionEntity(category = BranchPresets.OPT_MODEL, itemGroup = "چاپگر | Canon", optionValue = "LBP6030")
+        )
+        var presetsFlag = false
+        var hwFlag = false
+        repository.applyPresetsV16MigrationIfNeeded(
+            isPresetsApplied = { presetsFlag },
+            markPresetsApplied = { presetsFlag = true },
+            isHwApplied = { hwFlag },
+            markHwApplied = { hwFlag = true }
+        )
+        assertTrue(presetsFlag)
+        assertTrue(hwFlag)
+        val optsAfterMig = db.configOptionDao().getAllOptionsOnce()
+        assertTrue(optsAfterMig.none { it.category == BranchPresets.OPT_RACK && it.optionValue == "رک سرور" })
+        assertTrue(optsAfterMig.any { it.category == BranchPresets.OPT_MODEL && it.itemGroup == "سرور | HP" && it.optionValue == "ProLiant G8" })
+        assertTrue(optsAfterMig.any { it.category == BranchPresets.OPT_HARDWARE && it.itemGroup == BranchPresets.HW_SERVER_RAM_SIZE && it.optionValue == "32 GB ECC" })
+
+        // If "رک سرور" IS used by a NetworkNode, migration must keep it intact!
+        val branchId = repository.createBranch(
+            BranchEntity(branchCode = "6811", branchName = "اردکان", subnetPrefix = "172.31.11.", secondarySubnetPrefix = "172.31.14.")
+        )
+        repository.createPatchPanel(branchId, "G", 4, "رک سرور")
+        db.configOptionDao().insertOption(
+            ConfigOptionEntity(category = BranchPresets.OPT_RACK, itemGroup = "ALL", optionValue = "رک سرور")
+        )
+        var presetsFlag2 = false
+        repository.applyPresetsV16MigrationIfNeeded(
+            isPresetsApplied = { presetsFlag2 },
+            markPresetsApplied = { presetsFlag2 = true },
+            isHwApplied = { true },
+            markHwApplied = {}
+        )
+        val optsWhenRackInUse = db.configOptionDao().getAllOptionsOnce()
+        assertTrue(optsWhenRackInUse.any { it.category == BranchPresets.OPT_RACK && it.optionValue == "رک سرور" })
+
+        // 8. Schema v9 USB Sync preserves macAddress, secondaryIpAddress, hasAssetTag, SERVER_* HW, and categorized JOB_ROLE itemGroup
+        repository.insertOption(
+            ConfigOptionEntity(
+                category = BranchPresets.OPT_JOB_ROLE,
+                itemGroup = "حراست و نگهبانی",
+                optionValue = "مسئول شیفت حراست"
+            )
+        )
+        val srvId = repository.saveAsset(
+            AssetEntity(
+                branchId = branchId,
+                assetCode = "6811/9001",
+                hasAssetTag = true,
+                category = "کامپیوتر",
+                computerType = "سرور",
+                brand = "HP",
+                model = "ProLiant G8",
+                motherboard = "HP ProLiant G8 System Board",
+                cpuType = "Intel Xeon E5-2640 v2",
+                ramSize = "32 GB ECC",
+                storageDetails = "600GB SAS",
+                ipAddress = "172.31.11.10",
+                secondaryIpAddress = "172.31.14.10",
+                macAddress = "AA:BB:CC:DD:EE:FF",
+                isNetworkEnabled = true,
+                status = "فعال - تحویل",
+                currentLocationName = "اتاق سرور"
+            )
+        )
+        assertTrue(srvId > 0L)
+
+        val snapshot = repository.getBranchSnapshot(branchId)!!
+        val syncJson = BranchBackupHelper.toSyncPackageJson(
+            branches = listOf(snapshot),
+            configOptions = db.configOptionDao().getAllOptionsOnce(),
+            deviceName = "TaminNet-Test-v1.6"
+        )
+        assertTrue(syncJson.contains("\"schemaVersion\": 9") || syncJson.contains("\"schemaVersion\":9"))
+        assertTrue(syncJson.contains("AA:BB:CC:DD:EE:FF"))
+        assertTrue(syncJson.contains("172.31.14.10"))
+        assertTrue(syncJson.contains("حراست و نگهبانی"))
+        assertTrue(syncJson.contains("SERVER_RAM_SIZE"))
+
+        // Import/merge full USB sync package into a clean second DB and verify everything survives unchanged
+        val db2 = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val repo2 = AssetRepository(db2)
+            val pkg = BranchBackupHelper.fromSyncPackageJson(syncJson)
+            val report = repo2.mergeBranchPayload(pkg.branches.first(), policy = UsbSyncConflictPolicy.SMART_MERGE)
+            pkg.configOptions.forEach { repo2.insertOption(it) }
+            assertTrue(report.assetsAdded >= 1)
+            val syncedAsset = db2.assetDao().getAssetsByBranchOnce(report.targetBranchId).first { it.assetCode == "6811/9001" }
+            assertEquals("AA:BB:CC:DD:EE:FF", syncedAsset.macAddress)
+            assertEquals("172.31.14.10", syncedAsset.secondaryIpAddress)
+            assertTrue(syncedAsset.hasAssetTag)
+            assertEquals("HP ProLiant G8 System Board", syncedAsset.motherboard)
+            val syncedOpts = db2.configOptionDao().getAllOptionsOnce()
+            val syncedRole = syncedOpts.firstOrNull { it.category == BranchPresets.OPT_JOB_ROLE && it.optionValue == "مسئول شیفت حراست" }
+            assertNotNull(syncedRole)
+            assertEquals("حراست و نگهبانی", syncedRole!!.itemGroup)
+            assertTrue(syncedOpts.any { it.category == BranchPresets.OPT_HARDWARE && it.itemGroup == BranchPresets.HW_SERVER_CPU_TYPE })
+        } finally {
+            db2.close()
+        }
     }
 }

@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.entities.AssetTransferLogEntity
 import com.example.ui.components.GraphicalTimelineItem
 import com.example.ui.theme.*
+import com.example.utils.BranchPresets
 import com.example.utils.DateUtils
 import com.example.viewmodel.AppViewModel
 import com.example.viewmodel.ScreenTab
@@ -96,7 +97,7 @@ fun DashboardScreen(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = activeBranch?.branchName ?: "شعبه فعال",
+                                text = activeBranch?.let { BranchPresets.formatBranchTitle(it.branchName) } ?: "شعبه فعال",
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,

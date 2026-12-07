@@ -891,9 +891,12 @@ class AssetRepository(private val db: AppDatabase) {
         val cleanModel = model.trim()
         val cleanSubType = subType.trim()
         if (cleanBrand.isNotBlank() && !cleanBrand.equals("نامشخص", ignoreCase = true) && !cleanBrand.equals("Other", ignoreCase = true)) {
+            val isServer = (assetCategory == "کامپیوتر" || assetCategory == "تجهیزات شبکه") && cleanSubType == "سرور"
+            val isCase = assetCategory == "کامپیوتر" && cleanSubType == "کیس"
             val brandGroup = when {
+                isServer -> "کامپیوتر | سرور"
+                isCase -> "کامپیوتر | کیس"
                 assetCategory == "تجهیزات شبکه" && cleanSubType.isNotBlank() -> "$assetCategory | $cleanSubType"
-                assetCategory == "کامپیوتر" && cleanSubType in listOf("تین‌کلاینت", "آل‌این‌وان") -> "$assetCategory | $cleanSubType"
                 else -> assetCategory
             }
             insertOption(
@@ -903,7 +906,7 @@ class AssetRepository(private val db: AppDatabase) {
                     optionValue = cleanBrand
                 )
             )
-            if (brandGroup != assetCategory) {
+            if (!isServer && !isCase && brandGroup != assetCategory) {
                 insertOption(
                     ConfigOptionEntity(
                         category = BranchPresets.OPT_BRAND,
@@ -913,10 +916,10 @@ class AssetRepository(private val db: AppDatabase) {
                 )
             }
             if (cleanModel.isNotBlank()) {
-                val modelGroup = if (assetCategory == "تجهیزات شبکه" && cleanSubType.isNotBlank()) {
-                    "$cleanSubType | $cleanBrand"
-                } else {
-                    "$assetCategory | $cleanBrand"
+                val modelGroup = when {
+                    isServer -> "سرور | $cleanBrand"
+                    assetCategory == "تجهیزات شبکه" && cleanSubType.isNotBlank() -> "$cleanSubType | $cleanBrand"
+                    else -> "$assetCategory | $cleanBrand"
                 }
                 insertOption(
                     ConfigOptionEntity(
@@ -926,6 +929,105 @@ class AssetRepository(private val db: AppDatabase) {
                     )
                 )
             }
+        }
+    }
+
+    /**
+     * One-time v1.6 presets migration (matching Desktop v1.6 keys `presets_v1_6_applied` & `presets_v1_6_hw_applied`):
+     * - Refreshes standard brand/model/cartridge presets to v1.6 exact values
+     * - Ensures exact 4 standard racks and removes legacy "رک سرور" ONLY if no NetworkNode references it
+     * - Refreshes client & server hardware presets cleanly
+     */
+    suspend fun applyPresetsV16MigrationIfNeeded(
+        isPresetsApplied: () -> Boolean,
+        markPresetsApplied: () -> Unit,
+        isHwApplied: () -> Boolean,
+        markHwApplied: () -> Unit
+    ) {
+        val defaults = AppDatabase.buildDefaultConfigOptions()
+
+        if (!isPresetsApplied()) {
+            val targetBrandGroups = listOf(
+                "چاپگر",
+                "مانیتور",
+                "کامپیوتر",
+                "کامپیوتر | تین‌کلاینت",
+                "کامپیوتر | آل‌این‌وان",
+                "کامپیوتر | سرور",
+                "کامپیوتر | کیس",
+                "اسکنر",
+                "تلفن VoIP",
+                "فکس",
+                "تجهیزات شبکه | سرور"
+            )
+            targetBrandGroups.forEach { grp ->
+                db.configOptionDao().deleteOptionsByCategoryAndGroup(BranchPresets.OPT_BRAND, grp)
+            }
+
+            val targetModelPrefixes = listOf(
+                "چاپگر | %",
+                "مانیتور | %",
+                "کامپیوتر | %",
+                "سرور | %",
+                "اسکنر | %",
+                "تلفن VoIP | %",
+                "فکس | %"
+            )
+            targetModelPrefixes.forEach { prefix ->
+                db.configOptionDao().deleteOptionsByCategoryAndGroupLike(BranchPresets.OPT_MODEL, prefix)
+            }
+            db.configOptionDao().deleteOptionsByCategoryAndGroup(BranchPresets.OPT_MODEL, "کارتریج")
+
+            // Remove "رک سرور" ONLY if no network node across any branch uses it
+            val serverRackUsageCount = db.networkNodeDao().countNodesWithRack("رک سرور")
+            if (serverRackUsageCount == 0) {
+                db.configOptionDao().deleteOptionByCategoryAndValue(BranchPresets.OPT_RACK, "رک سرور")
+            }
+
+            val toSeed = defaults.filter { opt ->
+                (opt.category == BranchPresets.OPT_BRAND && opt.itemGroup in targetBrandGroups) ||
+                    (opt.category == BranchPresets.OPT_MODEL && (
+                        opt.itemGroup == "کارتریج" ||
+                            opt.itemGroup.startsWith("چاپگر | ") ||
+                            opt.itemGroup.startsWith("مانیتور | ") ||
+                            opt.itemGroup.startsWith("کامپیوتر | ") ||
+                            opt.itemGroup.startsWith("سرور | ") ||
+                            opt.itemGroup.startsWith("اسکنر | ") ||
+                            opt.itemGroup.startsWith("تلفن VoIP | ") ||
+                            opt.itemGroup.startsWith("فکس | ")
+                        )) ||
+                    opt.category == BranchPresets.OPT_RACK
+            }
+            if (toSeed.isNotEmpty()) {
+                db.configOptionDao().insertOptions(toSeed)
+            }
+            markPresetsApplied()
+        }
+
+        if (!isHwApplied()) {
+            val targetHwGroups = listOf(
+                BranchPresets.HW_CPU_TYPE,
+                BranchPresets.HW_CPU_SERIES,
+                BranchPresets.HW_RAM_SIZE,
+                BranchPresets.HW_STORAGE,
+                BranchPresets.HW_MOTHERBOARD,
+                BranchPresets.HW_CASE_NAME,
+                BranchPresets.HW_SERVER_CPU_TYPE,
+                BranchPresets.HW_SERVER_CPU_SERIES,
+                BranchPresets.HW_SERVER_RAM_SIZE,
+                BranchPresets.HW_SERVER_STORAGE,
+                BranchPresets.HW_SERVER_MOTHERBOARD
+            )
+            targetHwGroups.forEach { grp ->
+                db.configOptionDao().deleteOptionsByCategoryAndGroup(BranchPresets.OPT_HARDWARE, grp)
+            }
+            val hwSeed = defaults.filter { opt ->
+                opt.category == BranchPresets.OPT_HARDWARE && opt.itemGroup in targetHwGroups
+            }
+            if (hwSeed.isNotEmpty()) {
+                db.configOptionDao().insertOptions(hwSeed)
+            }
+            markHwApplied()
         }
     }
 

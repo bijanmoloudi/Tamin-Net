@@ -145,24 +145,50 @@ fun NetworkAndNodesScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "نقشه شبکه ${activeBranch?.branchName ?: ""}",
+                                text = "نقشه شبکه ${BranchPresets.formatBranchTitle(activeBranch?.branchName)}",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            val rangeLabel = buildString {
-                                append("رنج IP شعبه: ${activeBranch?.subnetPrefix ?: "---"}x")
-                                val sec = activeBranch?.secondarySubnetPrefix.orEmpty().trim()
-                                if (sec.isNotBlank()) append("  |  دوم: ${sec}x")
+                            val primaryIpRange = BranchPresets.formatIpPrefixDisplay(activeBranch?.subnetPrefix)
+                            val secondaryIpRange = BranchPresets.formatIpPrefixDisplay(activeBranch?.secondarySubnetPrefix)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "رنج IP شعبه اصلی:",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    Text(
+                                        text = primaryIpRange.ifBlank { "---" },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                if (secondaryIpRange.isNotBlank()) {
+                                    Text(
+                                        text = "| شعبه ادغامی:",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                        Text(
+                                            text = secondaryIpRange,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
                             }
-                            Text(
-                                text = rangeLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
 
                         IconButton(
@@ -872,12 +898,12 @@ private fun NodeInspectorCard(
 
                 NodeDetailLine("تجهیز متصل", node.connectedDeviceTitle.ifBlank { "بدون تجهیز" })
                 NodeDetailLine(
-                    if (node.secondaryIpAddress.isNotBlank()) "آدرس IP اول" else "آدرس IP",
+                    if (node.secondaryIpAddress.isNotBlank()) "آدرس IP شعبه اصلی" else "آدرس IP",
                     node.ipAddress.ifBlank { "---" },
                     isMono = true
                 )
                 if (node.secondaryIpAddress.isNotBlank()) {
-                    NodeDetailLine("آدرس IP دوم", node.secondaryIpAddress, isMono = true)
+                    NodeDetailLine("آدرس IP شعبه ادغامی", node.secondaryIpAddress, isMono = true)
                 }
                 NodeDetailLine("محل رک", node.rackLocation.ifBlank { "رک سوئیچ‌ها" })
                 NodeDetailLine("واحد / کاربر", node.locationOrUser.ifBlank { "---" })
@@ -932,13 +958,25 @@ private fun NodeDetailLine(label: String, value: String, isMono: Boolean = false
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(text = label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            fontFamily = if (isMono) JetBrainsMonoFontFamily else IranSansFontFamily,
-            color = MaterialTheme.colorScheme.onSurface
-        )
+        if (isMono) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        } else {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = IranSansFontFamily,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
     }
 }
 

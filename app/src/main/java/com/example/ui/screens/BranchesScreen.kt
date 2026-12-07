@@ -4,8 +4,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -109,6 +111,7 @@ fun BranchesScreen(
                             value = branchName,
                             onValueChange = { branchName = it },
                             label = { RequiredFieldLabel("نام شعبه") },
+                            placeholder = { Text("مثلاً: اردکان") },
                             singleLine = true,
                             modifier = Modifier.weight(1.5f),
                             shape = RoundedCornerShape(14.dp)
@@ -179,35 +182,64 @@ fun BranchesScreen(
                         shape = RoundedCornerShape(14.dp)
                     )
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = itOfficer,
+                        onValueChange = { itOfficer = it },
+                        label = { Text("مسئول فناوری اطلاعات") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    )
+
+                    Text(
+                        text = "رنج IP شعبه اصلی:",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            BranchPresets.commonSubnets.forEach { net ->
+                                FilterChip(
+                                    selected = subnetPrefix == net,
+                                    onClick = { subnetPrefix = net },
+                                    label = {
+                                        Text(
+                                            text = BranchPresets.formatIpPrefixDisplay(net),
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         OutlinedTextField(
-                            value = itOfficer,
-                            onValueChange = { itOfficer = it },
-                            label = { Text("مسئول فناوری اطلاعات") },
+                            value = subnetPrefix,
+                            onValueChange = { subnetPrefix = DateUtils.toEnglishDigits(it).replace(" ", "") },
+                            label = {
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                    Text("رنج IP شعبه اصلی")
+                                }
+                            },
+                            placeholder = { Text("172.31.11.", fontFamily = JetBrainsMonoFontFamily) },
+                            textStyle = TextStyle(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.Left
+                            ),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                             singleLine = true,
-                            modifier = Modifier.weight(1.3f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("branches_primary_subnet_input"),
                             shape = RoundedCornerShape(14.dp)
                         )
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                            OutlinedTextField(
-                                value = subnetPrefix,
-                                onValueChange = { subnetPrefix = DateUtils.toEnglishDigits(it) },
-                                label = {
-                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                        Text("پیشوند IP")
-                                    }
-                                },
-                                textStyle = TextStyle(
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    textAlign = TextAlign.Left
-                                ),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(14.dp)
-                            )
-                        }
                     }
 
                     Surface(
@@ -229,19 +261,13 @@ fun BranchesScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "این شعبه ادغامی است",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "در صورت ادغام دو شعبه، رنج IP دوم فقط برای تجهیزات ویندوزی فعال می‌شود",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                                Text(
+                                    text = "شعبه ادغامی",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
                                 Switch(
                                     checked = hasSecondarySubnet,
                                     onCheckedChange = { enabled ->
@@ -255,28 +281,52 @@ fun BranchesScreen(
                             }
 
                             AnimatedVisibility(visible = hasSecondarySubnet) {
-                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                    OutlinedTextField(
-                                        value = secondarySubnetPrefix,
-                                        onValueChange = { secondarySubnetPrefix = DateUtils.toEnglishDigits(it).replace(" ", "") },
-                                        label = {
-                                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                                Text("رنج IP دوم ویندوز")
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            BranchPresets.commonSubnets.forEach { net ->
+                                                FilterChip(
+                                                    selected = secondarySubnetPrefix == net,
+                                                    onClick = { secondarySubnetPrefix = net },
+                                                    label = {
+                                                        Text(
+                                                            text = BranchPresets.formatIpPrefixDisplay(net),
+                                                            fontFamily = JetBrainsMonoFontFamily,
+                                                            style = MaterialTheme.typography.labelMedium
+                                                        )
+                                                    }
+                                                )
                                             }
-                                        },
-                                        placeholder = { Text("172.31.14.", fontFamily = JetBrainsMonoFontFamily) },
-                                        textStyle = TextStyle(
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontWeight = FontWeight.SemiBold,
-                                            textAlign = TextAlign.Left
-                                        ),
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                        singleLine = true,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("branches_secondary_subnet_input"),
-                                        shape = RoundedCornerShape(14.dp)
-                                    )
+                                        }
+                                    }
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                        OutlinedTextField(
+                                            value = secondarySubnetPrefix,
+                                            onValueChange = { secondarySubnetPrefix = DateUtils.toEnglishDigits(it).replace(" ", "") },
+                                            label = {
+                                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                                    Text("رنج IP شعبه ادغامی")
+                                                }
+                                            },
+                                            placeholder = { Text("172.31.14.", fontFamily = JetBrainsMonoFontFamily) },
+                                            textStyle = TextStyle(
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                fontWeight = FontWeight.SemiBold,
+                                                textAlign = TextAlign.Left
+                                            ),
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("branches_secondary_subnet_input"),
+                                            shape = RoundedCornerShape(14.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -369,20 +419,42 @@ fun BranchesScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = b.branchName,
+                                        text = BranchPresets.formatBranchTitle(b.branchName),
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
-                                    Text(
-                                        text = buildList {
-                                            if (b.branchCode.isNotBlank()) add("کد ${DateUtils.toPersianDigits(b.branchCode)}")
-                                            if (b.city.isNotBlank() && !b.branchName.contains(b.city)) add(b.city)
-                                            if (b.secondarySubnetPrefix.isNotBlank()) add("دو رنج IP")
-                                        }.joinToString(" | "),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        if (b.branchCode.isNotBlank()) {
+                                            Text(
+                                                text = "کد ${DateUtils.toPersianDigits(b.branchCode)}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        if (b.subnetPrefix.isNotBlank()) {
+                                            Text(
+                                                text = "|",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                                Text(
+                                                    text = if (b.secondarySubnetPrefix.isNotBlank()) {
+                                                        "${BranchPresets.formatIpPrefixDisplay(b.subnetPrefix)} / ${BranchPresets.formatIpPrefixDisplay(b.secondarySubnetPrefix)}"
+                                                    } else {
+                                                        BranchPresets.formatIpPrefixDisplay(b.subnetPrefix)
+                                                    },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (!isCurrent) {
@@ -416,7 +488,7 @@ fun BranchesScreen(
     branchToDelete?.let { b ->
         ConfirmActionDialog(
             title = "هشدار حذف کامل شعبه",
-            message = "آیا از حذف شعبه «${b.branchName}» و تمامی اموال، پرسنل، نقشه شبکه و سوابق تعمیراتی آن اطمینان دارید؟ این عملیات غیرقابل بازگشت است.",
+            message = "آیا از حذف ${BranchPresets.formatBranchTitle(b.branchName)} و تمامی اموال، پرسنل، نقشه شبکه و سوابق تعمیراتی آن اطمینان دارید؟ این عملیات غیرقابل بازگشت است.",
             confirmText = "بله، حذف شعبه",
             isDestructive = true,
             onConfirm = { viewModel.deleteBranch(b) },

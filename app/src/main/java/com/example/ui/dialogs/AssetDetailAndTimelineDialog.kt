@@ -13,8 +13,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.entities.Assets
@@ -39,7 +41,8 @@ fun AssetDetailAndTimelineDialog(
     var quickLogNote by remember { mutableStateOf("") }
 
     val isPcCase = asset.category == "کامپیوتر" && asset.computerType == "کیس"
-    val isComputerFamily = asset.category == "کامپیوتر" || asset.category == "تبلت و لپ‌تاپ"
+    val isServer = (asset.category == "کامپیوتر" || asset.category == "تجهیزات شبکه") && asset.computerType == "سرور"
+    val isComputerFamily = asset.category == "کامپیوتر" || asset.category == "تبلت و لپ‌تاپ" || isServer
 
     val headerTitle = if (isPcCase) {
         listOfNotNull("کیس کامپیوتر", asset.caseName.takeIf { it.isNotBlank() }).joinToString(" | ")
@@ -128,10 +131,12 @@ fun AssetDetailAndTimelineDialog(
                                 DetailPair("واحد استقرار", asset.currentLocationName)
                                 if (asset.computerType.isNotBlank()) DetailPair("زیرگروه", asset.computerType)
 
-                                // Category-gated technical specs (#18 fixes Core i3 on Printer!)
-                                if (isPcCase) {
-                                    if (asset.caseName.isNotBlank()) DetailPair("نام کیس", asset.caseName)
-                                    if (asset.motherboard.isNotBlank()) DetailPair("مادربورد", asset.motherboard)
+                                // Category-gated technical specs
+                                if (isPcCase && asset.caseName.isNotBlank()) {
+                                    DetailPair("نام کیس", asset.caseName)
+                                }
+                                if ((asset.category == "کامپیوتر" || isServer) && asset.motherboard.isNotBlank()) {
+                                    DetailPair("مادربورد", asset.motherboard)
                                 }
                                 if (isComputerFamily) {
                                     if (asset.cpuType.isNotBlank()) DetailPair("پردازنده", "${asset.cpuType} ${asset.cpuSeries}".trim())
@@ -150,9 +155,9 @@ fun AssetDetailAndTimelineDialog(
 
                                 if (asset.networkNode.isNotBlank()) DetailPair("نود شبکه", asset.networkNode, mono = true)
                                 if (asset.ipAddress.isNotBlank()) {
-                                    DetailPair(if (asset.secondaryIpAddress.isNotBlank()) "آدرس IP اول" else "آدرس IP", asset.ipAddress, mono = true)
+                                    DetailPair(if (asset.secondaryIpAddress.isNotBlank()) "آدرس IP شعبه اصلی" else "آدرس IP", asset.ipAddress, mono = true)
                                 }
-                                if (asset.secondaryIpAddress.isNotBlank()) DetailPair("آدرس IP دوم", asset.secondaryIpAddress, mono = true)
+                                if (asset.secondaryIpAddress.isNotBlank()) DetailPair("آدرس IP شعبه ادغامی", asset.secondaryIpAddress, mono = true)
                                 if (asset.macAddress.isNotBlank()) DetailPair("آدرس MAC", asset.macAddress, mono = true)
                                 if (asset.notes.isNotBlank()) DetailPair("یادداشت", asset.notes)
                             }
@@ -433,12 +438,24 @@ private fun DetailPair(label: String, value: String, mono: Boolean = false) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(text = label, style = MaterialTheme.typography.bodySmall, color = LightOnSurfaceVariant)
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.SemiBold,
-            fontFamily = if (mono) JetBrainsMonoFontFamily else IranSansFontFamily,
-            color = LightOnSurface
-        )
+        if (mono) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    color = LightOnSurface
+                )
+            }
+        } else {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = IranSansFontFamily,
+                color = LightOnSurface
+            )
+        }
     }
 }

@@ -403,7 +403,7 @@ fun AssetCatalogScreen(
                                     secondaryIpAddress = "",
                                     macAddress = "",
                                     voipExtension = "",
-                                    isNetworkEnabled = asset.category in listOf("کامپیوتر", "چاپگر", "اسکنر", "تلفن VoIP", "تجهیزات شبکه", "تبلت و لپ‌تاپ"),
+                                    isNetworkEnabled = asset.category in listOf("کامپیوتر", "چاپگر", "تلفن VoIP", "تجهیزات شبکه", "تبلت و لپ‌تاپ"),
                                     status = "موجود در انبار",
                                     currentEmployeeId = null,
                                     currentEmployeeName = ""
@@ -442,7 +442,7 @@ fun AssetCatalogScreen(
                                     secondaryIpAddress = "",
                                     macAddress = "",
                                     voipExtension = "",
-                                    isNetworkEnabled = asset.category in listOf("کامپیوتر", "چاپگر", "اسکنر", "تلفن VoIP", "تجهیزات شبکه", "تبلت و لپ‌تاپ"),
+                                    isNetworkEnabled = asset.category in listOf("کامپیوتر", "چاپگر", "تلفن VoIP", "تجهیزات شبکه", "تبلت و لپ‌تاپ"),
                                     status = "موجود در انبار",
                                     currentEmployeeId = null,
                                     currentEmployeeName = ""
@@ -491,10 +491,10 @@ private fun AssetCatalogCard(
         "چاپگر" -> Icons.Rounded.Print
         "اسکنر" -> Icons.Rounded.DocumentScanner
         "تلفن VoIP" -> Icons.Rounded.Call
+        "فکس" -> Icons.Rounded.Print
         "UPS" -> Icons.Rounded.BatteryChargingFull
         "تجهیزات شبکه" -> Icons.Rounded.Router
         "تبلت و لپ‌تاپ" -> Icons.Rounded.LaptopMac
-        "نوبت‌دهی و بارکد" -> Icons.Rounded.QrCode2
         else -> Icons.Rounded.DevicesOther
     }
 
@@ -605,11 +605,12 @@ private fun AssetCatalogCard(
                 }
             }
 
-            // #18 & #14: Strictly category-gated hardware/network spec chips (fixes Core i3 on Printer!)
-            val isComputeCategory = asset.category == "کامپیوتر" || asset.category == "تبلت و لپ‌تاپ"
+            // Strictly category-gated hardware/network spec chips
+            val isServer = (asset.category == "کامپیوتر" || asset.category == "تجهیزات شبکه") && asset.computerType == "سرور"
+            val isComputeCategory = asset.category == "کامپیوتر" || asset.category == "تبلت و لپ‌تاپ" || isServer
             val specChips = buildList {
                 if (isComputeCategory) {
-                    if (asset.category == "کامپیوتر" && asset.computerType == "کیس" && asset.motherboard.isNotBlank()) {
+                    if ((asset.category == "کامپیوتر" || isServer) && asset.motherboard.isNotBlank()) {
                         add("MB: ${asset.motherboard}")
                     }
                     if (asset.cpuType.isNotBlank()) add("${asset.cpuType} ${asset.cpuSeries}".trim())
@@ -627,7 +628,7 @@ private fun AssetCatalogCard(
                 }
                 if (asset.networkNode.isNotBlank()) add("نود ${asset.networkNode}")
                 if (asset.ipAddress.isNotBlank()) add(asset.ipAddress)
-                if (asset.secondaryIpAddress.isNotBlank()) add("IP2: ${asset.secondaryIpAddress}")
+                if (asset.secondaryIpAddress.isNotBlank()) add("ادغامی: ${asset.secondaryIpAddress}")
             }
             if (specChips.isNotEmpty()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

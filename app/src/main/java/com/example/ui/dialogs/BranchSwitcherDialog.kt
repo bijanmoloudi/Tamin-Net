@@ -160,22 +160,35 @@ fun BranchSwitcherDialog(
                                     }
                                     Column {
                                         Text(
-                                            text = branch.branchName,
+                                            text = BranchPresets.formatBranchTitle(branch.branchName),
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold
                                         )
-                                        val rangeText = if (branch.secondarySubnetPrefix.isNotBlank()) {
-                                            "رنج ${branch.subnetPrefix}x و ${branch.secondarySubnetPrefix}x"
-                                        } else {
-                                            "رنج ${branch.subnetPrefix}x"
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = "کد ${DateUtils.toPersianDigits(branch.branchCode)} | رنج",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                                val displayIp = if (branch.secondarySubnetPrefix.isNotBlank()) {
+                                                    "${BranchPresets.formatIpPrefixDisplay(branch.subnetPrefix)} / ${BranchPresets.formatIpPrefixDisplay(branch.secondarySubnetPrefix)}"
+                                                } else {
+                                                    BranchPresets.formatIpPrefixDisplay(branch.subnetPrefix)
+                                                }
+                                                Text(
+                                                    text = displayIp,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                         }
-                                        Text(
-                                            text = "کد ${DateUtils.toPersianDigits(branch.branchCode)} | $rangeText",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
                                     }
                                 }
                                 if (isCurrent) {
@@ -218,7 +231,7 @@ fun BranchSwitcherDialog(
                             value = newName,
                             onValueChange = { newName = it },
                             label = { RequiredFieldLabel("نام شعبه") },
-                            placeholder = { Text("مثلاً: شعبه ۲ کرج") },
+                            placeholder = { Text("مثلاً: اردکان") },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
@@ -258,11 +271,38 @@ fun BranchSwitcherDialog(
                     )
 
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            BranchPresets.commonSubnets.forEach { net ->
+                                FilterChip(
+                                    selected = newSubnet == net,
+                                    onClick = { newSubnet = net },
+                                    label = {
+                                        Text(
+                                            text = BranchPresets.formatIpPrefixDisplay(net),
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         OutlinedTextField(
                             value = newSubnet,
                             onValueChange = { newSubnet = DateUtils.toEnglishDigits(it).replace(" ", "") },
-                            label = { Text("پیشوند رنج IP شعبه") },
-                            placeholder = { Text("172.31.20.", fontFamily = JetBrainsMonoFontFamily) },
+                            label = {
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                    Text("رنج IP شعبه اصلی")
+                                }
+                            },
+                            placeholder = { Text("172.31.11.", fontFamily = JetBrainsMonoFontFamily) },
                             textStyle = TextStyle(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.SemiBold,
@@ -280,14 +320,12 @@ fun BranchSwitcherDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("این شعبه ادغامی است", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                            Text(
-                                "رنج IP دوم فقط برای تجهیزات ویندوزی فعال می‌شود",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = "شعبه ادغامی",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f)
+                        )
                         Switch(
                             checked = newHasSecondarySubnet,
                             onCheckedChange = { enabled ->
@@ -306,7 +344,7 @@ fun BranchSwitcherDialog(
                                 onValueChange = { newSecondarySubnet = DateUtils.toEnglishDigits(it).replace(" ", "") },
                                 label = {
                                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                        Text("رنج IP دوم ویندوز")
+                                        Text("رنج IP شعبه ادغامی")
                                     }
                                 },
                                 placeholder = { Text("172.31.14.", fontFamily = JetBrainsMonoFontFamily) },

@@ -8,7 +8,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MeetingRoom
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.local.entities.EmployeeEntity
+import com.example.data.local.entities.LocationEntity
 import com.example.ui.components.ModernRtlDialog
 import com.example.ui.components.RequiredFieldLabel
 import com.example.ui.theme.*
@@ -26,6 +29,7 @@ import com.example.utils.BranchPresets
 import com.example.utils.DateUtils
 import com.example.viewmodel.AppViewModel
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EmployeeDialog(
     initialEmployee: EmployeeEntity,
@@ -56,11 +60,30 @@ fun EmployeeDialog(
             }
         )
     }
+    var unitDropdownExpanded by remember { mutableStateOf(false) }
+
     var roleTitle by remember {
         mutableStateOf(initialEmployee.roleTitle.ifBlank { jobRoles.firstOrNull() ?: "کارشناس اداری" })
     }
     var extensionNumber by remember { mutableStateOf(initialEmployee.extensionNumber) }
     var phoneNumber by remember { mutableStateOf(initialEmployee.phoneNumber) }
+
+    val nonStorageLocations = remember(allLocations) {
+        allLocations.filter { !it.isStorage }
+    }
+    val filteredLocations = remember(allLocations, defaultLocation) {
+        val q = defaultLocation.trim()
+        if (q.isBlank()) allLocations
+        else allLocations.filter { it.name.contains(q, ignoreCase = true) }
+    }
+    val canQuickCreateUnit = remember(allLocations, defaultLocation) {
+        val q = defaultLocation.trim()
+        q.isNotBlank() && allLocations.none { it.name.trim().equals(q, ignoreCase = true) }
+    }
+
+    val unitSuggestedRoles = remember(defaultLocation, allOptions) {
+        BranchPresets.suggestedRolesForUnit(defaultLocation, allOptions)
+    }
 
     ModernRtlDialog(onDismissRequest = onDismiss) {
         Card(
@@ -88,7 +111,7 @@ fun EmployeeDialog(
                             color = Color.White
                         )
                         Text(
-                            text = activeBranch?.branchName ?: "",
+                            text = activeBranch?.let { BranchPresets.formatBranchTitle(it.branchName) } ?: "",
                             style = MaterialTheme.typography.labelSmall,
                             color = BrandTealContainer
                         )
@@ -141,47 +164,132 @@ fun EmployeeDialog(
                         }
                     }
 
+                    // Searchable Unit ComboBox with 1-Tap Quick-Create
                     item {
                         Text(
-                            text = "سمت سازمانی:",
+                            text = "واحد محل خدمت:",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.height(6.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(jobRoles) { role ->
-                                FilterChip(
-                                    selected = roleTitle == role,
-                                    onClick = { roleTitle = role },
-                                    label = { Text(role, style = MaterialTheme.typography.labelSmall) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = BrandNavyPrimary,
-                                        selectedLabelColor = Color.White
+                        ExposedDropdownMenuBox(
+                            expanded = unitDropdownExpanded,
+                            onExpandedChange = { unitDropdownExpanded = it }
+                        ) {
+                            OutlinedTextField(
+                                value = defaultLocation,
+                                onValueChange = {
+                                    defaultLocation = it
+                                    unitDropdownExpanded = true
+                                },
+                                label = { Text("جستجو یا تایپ نام واحد") },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Rounded.MeetingRoom,
+                                        contentDescription = null,
+                                        tint = BrandTealSecondary
                                     )
+                                },
+                                trailingIcon = {
+                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = unitDropdownExpanded)
+                                },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .menuAnchor(MenuAnchorType.PrimaryEditable)
+                                    .fillMaxWidth()
+                                    .testTag("employee_unit_input"),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            ExposedDropdownMenu(
+                                expanded = unitDropdownExpanded && (filteredLocations.isNotEmpty() || canQuickCreateUnit),
+                                onDismissRequest = { unitDropdownExpanded = false }
+                            ) {
+                                filteredLocations.take(12).forEach { loc ->
+                                    DropdownMenuItem(
+                                        text = { Text(loc.name) },
+                                        onClick = {
+                                            defaultLocation = loc.name
+                                            unitDropdownExpanded = false
+                                        }
+                                    )
+                                }
+                                if (canQuickCreateUnit) {
+                                    val newUnitName = defaultLocation.trim()
+                                    DropdownMenuItem(
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Rounded.Add,
+                                                contentDescription = null,
+                                                tint = BrandTealSecondary
+                                            )
+                                        },
+                                        text = {
+                                            Text(
+                                                text = "ایجاد سریع واحد «$newUnitName»",
+                                                color = BrandTealSecondary,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        },
+                                        onClick = {
+                                            val branchId = activeBranch?.id ?: initialEmployee.branchId
+                                            if (branchId > 0L) {
+                                                viewModel.saveLocation(
+                                                    LocationEntity(
+                                                        branchId = branchId,
+                                                        name = newUnitName,
+                                                        floor = "همکف",
+                                                        building = "ساختمان مرکزی"
+                                                    )
+                                                )
+                                            }
+                                            unitDropdownExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        if (canQuickCreateUnit) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            FilledTonalButton(
+                                onClick = {
+                                    val newUnitName = defaultLocation.trim()
+                                    val branchId = activeBranch?.id ?: initialEmployee.branchId
+                                    if (newUnitName.isNotBlank() && branchId > 0L) {
+                                        viewModel.saveLocation(
+                                            LocationEntity(
+                                                branchId = branchId,
+                                                name = newUnitName,
+                                                floor = "همکف",
+                                                building = "ساختمان مرکزی"
+                                            )
+                                        )
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.testTag("employee_quick_create_unit_btn")
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "افزودن سریع واحد «${defaultLocation.trim()}» به شعبه",
+                                    style = MaterialTheme.typography.labelMedium
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        OutlinedTextField(
-                            value = roleTitle,
-                            onValueChange = { roleTitle = it },
-                            label = { Text("عنوان سمت") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
 
-                    item {
-                        Text("واحد محل خدمت:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        if (allLocations.isNotEmpty()) {
+                        if (nonStorageLocations.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(6.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(allLocations.filter { !it.isStorage }) { loc ->
+                                items(nonStorageLocations) { loc ->
                                     FilterChip(
                                         selected = defaultLocation == loc.name,
-                                        onClick = { defaultLocation = loc.name },
+                                        onClick = {
+                                            defaultLocation = loc.name
+                                            unitDropdownExpanded = false
+                                        },
                                         label = { Text(loc.name, style = MaterialTheme.typography.labelSmall) },
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = BrandTealSecondary,
@@ -190,16 +298,73 @@ fun EmployeeDialog(
                                     )
                                 }
                             }
-                            Spacer(modifier = Modifier.height(6.dp))
                         }
+                    }
+
+                    // Job Role with 1-Tap Unit-Based Suggestions
+                    item {
+                        Text(
+                            text = "سمت سازمانی:",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
                         OutlinedTextField(
-                            value = defaultLocation,
-                            onValueChange = { defaultLocation = it },
-                            label = { Text("واحد سازمانی") },
+                            value = roleTitle,
+                            onValueChange = { roleTitle = it },
+                            label = { Text("عنوان سمت") },
                             singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("employee_role_input"),
                             shape = RoundedCornerShape(12.dp)
                         )
+
+                        if (unitSuggestedRoles.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "پیشنهاد سریع برای «${defaultLocation.trim()}»:",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = BrandTealSecondary
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(unitSuggestedRoles) { suggestedRole ->
+                                    FilterChip(
+                                        selected = roleTitle == suggestedRole,
+                                        onClick = { roleTitle = suggestedRole },
+                                        label = { Text(suggestedRole, style = MaterialTheme.typography.labelSmall) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = BrandTealSecondary,
+                                            selectedLabelColor = Color.White
+                                        ),
+                                        modifier = Modifier.testTag("suggested_role_chip_$suggestedRole")
+                                    )
+                                }
+                            }
+                        }
+
+                        val remainingRoles = remember(jobRoles, unitSuggestedRoles) {
+                            jobRoles.filter { r -> unitSuggestedRoles.none { it.equals(r, ignoreCase = true) } }
+                        }
+                        if (remainingRoles.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(remainingRoles) { role ->
+                                    FilterChip(
+                                        selected = roleTitle == role,
+                                        onClick = { roleTitle = role },
+                                        label = { Text(role, style = MaterialTheme.typography.labelSmall) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = BrandNavyPrimary,
+                                            selectedLabelColor = Color.White
+                                        )
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     item {
@@ -246,16 +411,29 @@ fun EmployeeDialog(
                         onClick = {
                             if (fullName.isNotBlank()) {
                                 val cleanRole = roleTitle.trim().ifBlank { "کارشناس اداری" }
+                                val cleanUnit = defaultLocation.trim().ifBlank { "اداری و دبیرخانه" }
+                                val branchId = activeBranch?.id ?: initialEmployee.branchId
+                                if (allLocations.none { it.name.trim().equals(cleanUnit, ignoreCase = true) } && branchId > 0L) {
+                                    viewModel.saveLocation(
+                                        LocationEntity(
+                                            branchId = branchId,
+                                            name = cleanUnit,
+                                            floor = "همکف",
+                                            building = "ساختمان مرکزی"
+                                        )
+                                    )
+                                }
                                 if (jobRoles.none { it.equals(cleanRole, ignoreCase = true) }) {
-                                    viewModel.addConfigOption(BranchPresets.OPT_JOB_ROLE, "ALL", cleanRole)
+                                    val inferredCategory = BranchPresets.inferJobRoleCategoryFromTitle(cleanRole)
+                                    viewModel.addConfigOption(BranchPresets.OPT_JOB_ROLE, inferredCategory, cleanRole)
                                 }
                                 viewModel.saveEmployee(
                                     initialEmployee.copy(
-                                        branchId = activeBranch?.id ?: initialEmployee.branchId,
+                                        branchId = branchId,
                                         fullName = fullName.trim(),
                                         personnelNumber = personnelNumber.trim(),
                                         nationalCode = nationalCode.trim(),
-                                        defaultLocation = defaultLocation.trim().ifBlank { "اداری و دبیرخانه" },
+                                        defaultLocation = cleanUnit,
                                         roleTitle = cleanRole,
                                         extensionNumber = extensionNumber.trim(),
                                         phoneNumber = phoneNumber.trim()

@@ -3,7 +3,6 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,7 +13,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -23,14 +21,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
@@ -68,16 +61,6 @@ fun SettingsScreen(
     var showResetPresetsConfirm by remember { mutableStateOf(false) }
     var showFullResetConfirm by remember { mutableStateOf(false) }
 
-    var primarySubnetInput by remember(activeBranch?.id, activeBranch?.subnetPrefix) {
-        mutableStateOf(activeBranch?.subnetPrefix ?: "172.31.")
-    }
-    var isMergedBranch by remember(activeBranch?.id, activeBranch?.secondarySubnetPrefix) {
-        mutableStateOf(!activeBranch?.secondarySubnetPrefix.isNullOrBlank())
-    }
-    var secondarySubnetInput by remember(activeBranch?.id, activeBranch?.secondarySubnetPrefix) {
-        mutableStateOf(activeBranch?.secondarySubnetPrefix.orEmpty())
-    }
-
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -102,182 +85,6 @@ fun SettingsScreen(
         contentPadding = PaddingValues(horizontal = if (isTablet) 24.dp else 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 0. Branch IP Range & Merged Branch Dual-IP Setup (First card at top of Settings!)
-        activeBranch?.let { branch ->
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Lan,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = "رنج IP شبکه و حالت شعبه ادغامی",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer
-                            ) {
-                                Text(
-                                    text = branch.branchName,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                            OutlinedTextField(
-                                value = primarySubnetInput,
-                                onValueChange = { primarySubnetInput = DateUtils.toEnglishDigits(it).replace(" ", "") },
-                                label = {
-                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                        Text("رنج IP اصلی شعبه")
-                                    }
-                                },
-                                placeholder = { Text("172.31.11.", fontFamily = JetBrainsMonoFontFamily) },
-                                textStyle = TextStyle(
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontWeight = FontWeight.SemiBold,
-                                    textAlign = TextAlign.Left
-                                ),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                singleLine = true,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("settings_primary_subnet_input"),
-                                shape = RoundedCornerShape(14.dp)
-                            )
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = BorderStroke(
-                                1.dp,
-                                if (isMergedBranch) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-                                else MaterialTheme.colorScheme.outlineVariant
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "این شعبه ادغامی است",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = "با فعال‌سازی، رنج IP دوم فقط هنگام ثبت تجهیزات ویندوزی روی همان یک نود شبکه نمایش داده می‌شود",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Switch(
-                                        checked = isMergedBranch,
-                                        onCheckedChange = { enabled ->
-                                            isMergedBranch = enabled
-                                            if (enabled && secondarySubnetInput.isBlank()) {
-                                                secondarySubnetInput = "172.31."
-                                            }
-                                        },
-                                        modifier = Modifier.testTag("settings_merged_branch_switch")
-                                    )
-                                }
-
-                                AnimatedVisibility(visible = isMergedBranch) {
-                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                        OutlinedTextField(
-                                            value = secondarySubnetInput,
-                                            onValueChange = { secondarySubnetInput = DateUtils.toEnglishDigits(it).replace(" ", "") },
-                                            label = {
-                                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                                    Text("رنج IP دوم ویندوز")
-                                                }
-                                            },
-                                            placeholder = { Text("172.31.14.", fontFamily = JetBrainsMonoFontFamily) },
-                                            textStyle = TextStyle(
-                                                fontFamily = JetBrainsMonoFontFamily,
-                                                fontWeight = FontWeight.SemiBold,
-                                                textAlign = TextAlign.Left
-                                            ),
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                            singleLine = true,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .testTag("settings_secondary_subnet_input"),
-                                            shape = RoundedCornerShape(14.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        Button(
-                            onClick = {
-                                viewModel.updateActiveBranch(
-                                    branchCode = branch.branchCode,
-                                    branchName = branch.branchName,
-                                    province = branch.province.ifBlank { BranchPresets.DEFAULT_PROVINCE },
-                                    city = branch.city,
-                                    orgTitle = branch.orgTitle,
-                                    itOfficerName = branch.itOfficerName,
-                                    subnetPrefix = primarySubnetInput,
-                                    secondarySubnetPrefix = if (isMergedBranch) secondarySubnetInput else ""
-                                )
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("settings_save_subnet_btn"),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                        ) {
-                            Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("ذخیره تنظیمات رنج IP", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-        }
-
         // 1. Appearance: Display Mode, Color Palette & Font Size
         item {
             Card(
@@ -507,7 +314,7 @@ fun SettingsScreen(
                     }
 
                     Text(
-                        text = "از تمام اموال، پرسنل، واحدها، نقشه شبکه، تعمیرات و قطعات مصرفی شعبه «${activeBranch?.branchName ?: ""}» فایل پشتیبان تهیه کنید یا پشتیبان قبلی را بازیابی نمایید.",
+                        text = "از تمام اموال، پرسنل، واحدها، نقشه شبکه، تعمیرات و قطعات مصرفی ${BranchPresets.formatBranchTitle(activeBranch?.branchName)} فایل پشتیبان تهیه کنید یا پشتیبان قبلی را بازیابی نمایید.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -782,7 +589,7 @@ fun SettingsScreen(
     if (showClearBranchConfirm) {
         ConfirmActionDialog(
             title = "هشدار پاکسازی داده‌های شعبه",
-            message = "کلیه اموال، پرسنل، تیکت‌ها، پچ‌پنل‌ها و قطعات مصرفی شعبه «${activeBranch?.branchName ?: ""}» حذف می‌شود اما خود شعبه و واحدها باقی می‌مانند. آیا مطمئن هستید؟",
+            message = "کلیه اموال، پرسنل، تیکت‌ها، پچ‌پنل‌ها و قطعات مصرفی ${BranchPresets.formatBranchTitle(activeBranch?.branchName)} حذف می‌شود اما خود شعبه و واحدها باقی می‌مانند. آیا مطمئن هستید؟",
             confirmText = "بله، پاکسازی شعبه",
             isDestructive = true,
             onConfirm = { viewModel.clearActiveBranchData() },

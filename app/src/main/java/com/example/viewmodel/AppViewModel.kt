@@ -129,6 +129,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.Eagerly, "مسئول فناوری اطلاعات")
 
     init {
+        viewModelScope.launch(Dispatchers.IO) {
+            AppDatabase.ensureUnifiedPresetCategoriesSeeded(db)
+            repository.applyPresetsV16MigrationIfNeeded(
+                isPresetsApplied = { prefs.getBoolean("presets_v1_6_applied", false) },
+                markPresetsApplied = { prefs.edit().putBoolean("presets_v1_6_applied", true).apply() },
+                isHwApplied = { prefs.getBoolean("presets_v1_6_hw_applied", false) },
+                markHwApplied = { prefs.edit().putBoolean("presets_v1_6_hw_applied", true).apply() }
+            )
+        }
         viewModelScope.launch {
             repository.allBranches.collect { branches ->
                 _branchesLoaded.value = true
@@ -154,7 +163,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun switchBranch(branch: BranchEntity) {
         setActiveBranchId(branch.id)
-        showToast("شعبه فعال به «${branch.branchName}» تغییر یافت.")
+        showToast("شعبه فعال به «${BranchPresets.formatBranchTitle(branch.branchName)}» تغییر یافت.")
     }
 
     fun createBranch(
@@ -184,7 +193,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 seedDefaultPatchPanels = seedDefaultPatchPanel
             )
             setActiveBranchId(id)
-            showToast("شعبه «${branchName.trim()}» با پچ‌پنل‌های A تا F راه‌اندازی شد.")
+            showToast("${BranchPresets.formatBranchTitle(branchName)} با پچ‌پنل‌های A تا F راه‌اندازی شد.")
             onCreated?.invoke(id)
         }
     }
@@ -213,14 +222,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     secondarySubnetPrefix = secondarySubnetPrefix.trim()
                 )
             )
-            showToast("مشخصات شعبه «${branchName.trim()}» ذخیره شد.")
+            showToast("مشخصات ${BranchPresets.formatBranchTitle(branchName)} ذخیره شد.")
         }
     }
 
     fun deleteBranch(branch: BranchEntity) {
         viewModelScope.launch {
             repository.deleteBranch(branch)
-            showToast("شعبه «${branch.branchName}» و کلیه داده‌های آن حذف شد.")
+            showToast("${BranchPresets.formatBranchTitle(branch.branchName)} و کلیه داده‌های آن حذف شد.")
         }
     }
 
@@ -796,17 +805,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val isNew = asset.id == 0L
                 val savedId = repository.saveAsset(asset.copy(branchId = branchId))
                 val savedAsset = repository.getAssetById(savedId)
-                // Auto-learn newly typed or camera-scanned brand & model into quick-select presets (#13)
+                // Auto-learn newly typed or camera-scanned brand, model & hardware specs into quick-select presets
                 val isPcCase = asset.category == "کامپیوتر" && asset.computerType == "کیس"
+                val isServer = (asset.category == "کامپیوتر" || asset.category == "تجهیزات شبکه") && asset.computerType == "سرور"
                 if (!isPcCase) {
                     repository.ensureBrandAndModelSaved(asset.category, asset.brand, asset.model, subType = asset.computerType)
                 } else {
-                    if (asset.motherboard.isNotBlank()) {
-                        repository.insertOption(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_MOTHERBOARD, optionValue = asset.motherboard))
-                    }
                     if (asset.caseName.isNotBlank()) {
                         repository.insertOption(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_CASE_NAME, optionValue = asset.caseName))
                     }
+                }
+                if (asset.motherboard.isNotBlank()) {
+                    val mbGroup = if (isServer) BranchPresets.HW_SERVER_MOTHERBOARD else BranchPresets.HW_MOTHERBOARD
+                    repository.insertOption(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = mbGroup, optionValue = asset.motherboard))
                 }
                 showAddEditAssetDialog.value = null
                 val displayCode = savedAsset?.assetCode ?: asset.assetCode
@@ -1017,9 +1028,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun updateConfigOption(option: ConfigOptionEntity, newValue: String) {
+    fun updateConfigOption(option: ConfigOptionEntity, newValue: String, newGroup: String = option.itemGroup) {
         viewModelScope.launch {
-            repository.updateOption(option.copy(optionValue = newValue), previousValue = option.optionValue)
+            repository.updateOption(
+                option.copy(optionValue = newValue, itemGroup = newGroup),
+                previousValue = option.optionValue
+            )
             showToast("گزینه به «${newValue.trim()}» ویرایش شد.")
         }
     }
@@ -1121,7 +1135,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             ExcelExportHelper.shareExportedFile(
                 getApplication(),
                 file,
-                "گزارش جامع ۵ شیت شعبه ${branch?.branchName ?: ""}"
+                "گزارش جامع ۵ شیت ${BranchPresets.formatBranchTitle(branch?.branchName)}"
             )
         } else {
             showToast("خطا در ایجاد فایل اکسل جامع شعبه")
@@ -1132,7 +1146,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val branch = activeBranch.value
         val file = ExcelExportHelper.exportAssetsToExcel(getApplication(), branch, allAssets.value)
         if (file != null) {
-            ExcelExportHelper.shareExportedFile(getApplication(), file, "فهرست اموال ${branch?.branchName ?: ""}")
+            ExcelExportHelper.shareExportedFile(getApplication(), file, "فهرست اموال ${BranchPresets.formatBranchTitle(branch?.branchName)}")
         } else {
             showToast("خطا در ایجاد فایل اکسل")
         }
@@ -1142,7 +1156,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val branch = activeBranch.value
         val file = ExcelExportHelper.exportAssetsToExcel(getApplication(), branch, subset, title)
         if (file != null) {
-            ExcelExportHelper.shareExportedFile(getApplication(), file, "$title - ${branch?.branchName ?: ""}")
+            ExcelExportHelper.shareExportedFile(getApplication(), file, "$title - ${BranchPresets.formatBranchTitle(branch?.branchName)}")
         } else {
             showToast("خطا در ایجاد فایل خروجی")
         }
@@ -1271,7 +1285,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val payload = BranchBackupHelper.fromJsonString(json)
                 val newId = repository.importBranchSnapshot(payload)
                 setActiveBranchId(newId)
-                showToast("شعبه «${payload.branch.branchName}» با موفقیت بازیابی شد.")
+                showToast("${BranchPresets.formatBranchTitle(payload.branch.branchName)} با موفقیت بازیابی شد.")
             } catch (e: Exception) {
                 showToast("فایل پشتیبان نامعتبر است.")
             }
@@ -1283,7 +1297,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.clearBranchData(branch.id)
             _selectedNode.value = null
-            showToast("کلیه داده‌های عملیاتی ${branch.branchName} پاکسازی شد.")
+            showToast("کلیه داده‌های عملیاتی ${BranchPresets.formatBranchTitle(branch.branchName)} پاکسازی شد.")
         }
     }
 

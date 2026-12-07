@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.BuildConfig
 import com.example.ui.theme.*
 import com.example.utils.DateUtils
 import com.example.utils.UsbSyncConflictPolicy
@@ -110,12 +111,31 @@ fun UsbSyncScreen(
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "همگام‌سازی دوطرفه با نسخه ویندوز",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "همگام‌سازی دوطرفه با نسخه ویندوز",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color.White.copy(alpha = 0.2f),
+                                    modifier = Modifier.testTag("usb_sync_version_badge")
+                                ) {
+                                    Text(
+                                        text = "نسخه ${DateUtils.toPersianDigits(BuildConfig.VERSION_NAME)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
                             Text(
                                 text = "انتقال و ادغام هوشمند اطلاعات از طریق کابل USB بدون نیاز به اینترنت",
                                 style = MaterialTheme.typography.bodySmall,

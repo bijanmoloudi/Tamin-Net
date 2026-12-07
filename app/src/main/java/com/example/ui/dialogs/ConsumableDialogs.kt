@@ -107,12 +107,13 @@ fun ConsumableEditDialog(
         )
     }
 
-    // Multi-select compatible printer models for Cartridges (supports both "چاپگر | HP" and legacy "چاپگر|HP")
+    // Multi-select compatible printer & fax models for Cartridges (includes Canon MF4870dn)
     val availablePrinterModels = remember(allOptions, allAssets) {
         val fromOptions = allOptions
             .filter {
                 it.category == BranchPresets.OPT_MODEL &&
-                    (it.itemGroup.startsWith("چاپگر |") || it.itemGroup.startsWith("چاپگر|"))
+                    (it.itemGroup.startsWith("چاپگر |") || it.itemGroup.startsWith("چاپگر|") ||
+                        it.itemGroup.startsWith("فکس |") || it.itemGroup.startsWith("فکس|"))
             }
             .map { opt ->
                 val b = opt.itemGroup.substringAfter("|").trim()
@@ -123,7 +124,7 @@ fun ConsumableEditDialog(
                 }
             }
         val fromAssets = allAssets
-            .filter { it.category == "چاپگر" }
+            .filter { it.category == "چاپگر" || it.category == "فکس" }
             .mapNotNull { asset ->
                 val label = listOf(asset.brand, asset.model)
                     .filter { it.isNotBlank() }
@@ -131,9 +132,11 @@ fun ConsumableEditDialog(
                     .trim()
                 label.takeIf { it.isNotBlank() }
             }
-        val fromPresets = BranchPresets.brandsForCategory("چاپگر").flatMap { b ->
-            BranchPresets.modelsForBrand("چاپگر", b).map { m ->
-                if (m.startsWith(b, ignoreCase = true)) m else "$b $m"
+        val fromPresets = listOf("چاپگر", "فکس").flatMap { cat ->
+            BranchPresets.brandsForCategory(cat).flatMap { b ->
+                BranchPresets.modelsForBrand(cat, b).map { m ->
+                    if (m.startsWith(b, ignoreCase = true)) m else "$b $m"
+                }
             }
         }
         (fromAssets + fromOptions + fromPresets)
@@ -440,7 +443,13 @@ fun ConsumableEditDialog(
                                 items(cartridgeModelSuggestions) { suggested ->
                                     FilterChip(
                                         selected = model.equals(suggested, ignoreCase = true),
-                                        onClick = { model = suggested },
+                                        onClick = {
+                                            model = suggested
+                                            val autoCompat = BranchPresets.compatiblePrintersForCartridge(suggested)
+                                            if (autoCompat.isNotEmpty()) {
+                                                selectedCompatiblePrinters = autoCompat.toSet()
+                                            }
+                                        },
                                         label = { Text(suggested, style = MaterialTheme.typography.labelSmall) },
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = BrandTealSecondary,
@@ -452,7 +461,13 @@ fun ConsumableEditDialog(
                             Spacer(modifier = Modifier.height(8.dp))
                             OutlinedTextField(
                                 value = model,
-                                onValueChange = { model = it },
+                                onValueChange = { typed ->
+                                    model = typed
+                                    val autoCompat = BranchPresets.compatiblePrintersForCartridge(typed)
+                                    if (autoCompat.isNotEmpty()) {
+                                        selectedCompatiblePrinters = autoCompat.toSet()
+                                    }
+                                },
                                 label = { RequiredFieldLabel("مدل کارتریج") },
                                 singleLine = true,
                                 shape = RoundedCornerShape(12.dp),
@@ -746,10 +761,10 @@ fun IssueConsumableDialog(
         System.currentTimeMillis() - (daysOffset * 24L * 60L * 60L * 1000L)
     }
 
-    // Prioritize printers for cartridges, otherwise all active assets of selected employee first
+    // Prioritize printers & fax for cartridges, otherwise all active assets of selected employee first
     val suggestedAssets = remember(assets, consumable.category, selectedEmployee) {
         val base = if (consumable.category == "کارتریج") {
-            val printers = assets.filter { it.category == "چاپگر" }
+            val printers = assets.filter { it.category == "چاپگر" || it.category == "فکس" }
             if (printers.isNotEmpty()) printers else assets
         } else {
             val empId = selectedEmployee?.id

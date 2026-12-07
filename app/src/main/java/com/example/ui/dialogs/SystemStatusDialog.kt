@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.ui.components.ModernRtlDialog
 import com.example.ui.theme.*
+import com.example.utils.BranchPresets
 import com.example.utils.DateUtils
 import com.example.viewmodel.AppViewModel
 import com.example.viewmodel.ScreenTab
@@ -76,7 +77,7 @@ fun SystemStatusDialog(
                                 color = Color.White
                             )
                             Text(
-                                text = activeBranch?.branchName ?: "",
+                                text = activeBranch?.let { BranchPresets.formatBranchTitle(it.branchName) } ?: "",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = BrandTealContainer
                             )

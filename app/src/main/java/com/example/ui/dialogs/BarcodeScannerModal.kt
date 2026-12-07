@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.components.ModernRtlDialog
 import com.example.ui.theme.*
+import com.example.utils.BranchPresets
 import com.example.utils.DateUtils
 import com.example.viewmodel.AppViewModel
 
@@ -102,7 +103,7 @@ fun BarcodeScannerModal(
                                 color = Color.White
                             )
                             Text(
-                                text = "شعبه ${activeBranch?.branchName ?: ""} | اسکن با دوربین گوشی یا بارکدخوان",
+                                text = "${BranchPresets.formatBranchTitle(activeBranch?.branchName)} | اسکن با دوربین گوشی یا بارکدخوان",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = BrandTealContainer,
                                 maxLines = 1,
