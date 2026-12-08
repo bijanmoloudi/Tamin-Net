@@ -22,7 +22,8 @@ class XlsxWorkbookBuilder(
     private val columnWidths: List<Double>,
     private val landscape: Boolean = true,
     private val repeatHeaderEndRow: Int = 0,
-    private val freezeTopRows: Int = 0
+    private val freezeTopRows: Int = 0,
+    private val hidden: Boolean = false
 ) {
     companion object {
         const val STYLE_DEFAULT = 0
@@ -39,6 +40,7 @@ class XlsxWorkbookBuilder(
         const val STYLE_SUCCESS = 11
         const val STYLE_PLEDGE = 12
         const val STYLE_SIGNATURE = 13
+        const val STYLE_TEXT_CODE = 14
 
         fun colLetter(zeroBasedCol: Int): String {
             var n = zeroBasedCol + 1
@@ -150,9 +152,10 @@ class XlsxWorkbookBuilder(
             appendLine("""    <workbookView xWindow="0" yWindow="0" windowWidth="24000" windowHeight="14000"/>""")
             appendLine("""  </bookViews>""")
             appendLine("""  <sheets>""")
-            sheets.forEachIndexed { idx, _ ->
+            sheets.forEachIndexed { idx, sheet ->
                 val escapedName = xmlEscape(resolvedNames[idx])
-                appendLine("""    <sheet name="$escapedName" sheetId="${idx + 1}" r:id="rId${idx + 1}"/>""")
+                val stateAttr = if (sheet.hidden) """ state="hidden"""" else ""
+                appendLine("""    <sheet name="$escapedName" sheetId="${idx + 1}"$stateAttr r:id="rId${idx + 1}"/>""")
             }
             appendLine("""  </sheets>""")
             val printTitleEntries = sheets.mapIndexedNotNull { idx, sheet ->
@@ -205,7 +208,7 @@ class XlsxWorkbookBuilder(
   <cellStyleXfs count="1">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
   </cellStyleXfs>
-  <cellXfs count="14">
+  <cellXfs count="15">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1" readingOrder="2"/></xf>
     <xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="2"/></xf>
     <xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="2"/></xf>
@@ -220,6 +223,7 @@ class XlsxWorkbookBuilder(
     <xf numFmtId="0" fontId="7" fillId="8" borderId="4" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="2"/></xf>
     <xf numFmtId="0" fontId="8" fillId="4" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1" readingOrder="2"/></xf>
     <xf numFmtId="0" fontId="3" fillId="0" borderId="5" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="top" wrapText="1" readingOrder="2"/></xf>
+    <xf numFmtId="49" fontId="5" fillId="0" borderId="4" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="1"/></xf>
   </cellXfs>
 </styleSheet>"""
     }
@@ -237,8 +241,36 @@ class XlsxWorkbookBuilder(
         val cells: List<CellSpec>
     )
 
+    data class DataValidationSpec(
+        val sqref: String,
+        val formula1: String,
+        val allowBlank: Boolean = true,
+        val showErrorMessage: Boolean = false,
+        val promptTitle: String = "",
+        val prompt: String = ""
+    )
+
     private val rows = mutableListOf<RowSpec>()
     private val merges = mutableListOf<String>()
+    private val dataValidations = mutableListOf<DataValidationSpec>()
+
+    fun addListValidation(
+        sqref: String,
+        formula1: String,
+        promptTitle: String = "",
+        prompt: String = ""
+    ) {
+        dataValidations.add(
+            DataValidationSpec(
+                sqref = sqref,
+                formula1 = formula1,
+                allowBlank = true,
+                showErrorMessage = false,
+                promptTitle = promptTitle,
+                prompt = prompt
+            )
+        )
+    }
 
     fun currentRowCount(): Int = rows.size
 
@@ -333,6 +365,26 @@ class XlsxWorkbookBuilder(
                 appendLine("""    <mergeCell ref="$m"/>""")
             }
             appendLine("""  </mergeCells>""")
+        }
+
+        // Data validations (must appear after mergeCells and before printOptions per OOXML schema)
+        if (dataValidations.isNotEmpty()) {
+            appendLine("""  <dataValidations count="${dataValidations.size}">""")
+            dataValidations.forEach { dv ->
+                val promptAttrs = buildString {
+                    if (dv.promptTitle.isNotBlank() || dv.prompt.isNotBlank()) {
+                        append(""" showInputMessage="1"""")
+                        if (dv.promptTitle.isNotBlank()) append(""" promptTitle="${xmlEscape(dv.promptTitle)}"""")
+                        if (dv.prompt.isNotBlank()) append(""" prompt="${xmlEscape(dv.prompt)}"""")
+                    }
+                }
+                appendLine(
+                    """    <dataValidation type="list" allowBlank="${if (dv.allowBlank) 1 else 0}" showDropDown="0" showErrorMessage="${if (dv.showErrorMessage) 1 else 0}"$promptAttrs sqref="${xmlEscape(dv.sqref)}">"""
+                )
+                appendLine("""      <formula1>${xmlEscape(dv.formula1)}</formula1>""")
+                appendLine("""    </dataValidation>""")
+            }
+            appendLine("""  </dataValidations>""")
         }
 
         // Complete Print Setup (A4, Fit all columns to 1 page wide, horizontal centered, page number footer)

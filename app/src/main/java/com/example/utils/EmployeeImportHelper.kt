@@ -24,21 +24,39 @@ data class EmployeeImportResult(
  */
 object EmployeeImportHelper {
 
-    fun generateEmployeeTemplateFile(context: Context): File? {
+    fun generateEmployeeTemplateFile(
+        context: Context,
+        branchLocations: List<String> = emptyList(),
+        jobRoles: List<String> = emptyList()
+    ): File? {
         return try {
             val exportDir = File(context.cacheDir, "exports")
             if (!exportDir.exists()) exportDir.mkdirs()
             val file = File(exportDir, "TaminNet_Personnel_Template.xlsx")
-            val builder = XlsxWorkbookBuilder(
-                sheetName = "نمونه ورود پرسنل",
-                columnWidths = listOf(26.0, 16.0, 16.0, 16.0, 22.0, 24.0, 12.0),
+
+            val unitList = branchLocations
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .ifEmpty { BranchPresets.standardBranchLocations(0L).map { it.name } }
+
+            val roleList = jobRoles
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .ifEmpty { BranchPresets.jobRoleGroups.flatMap { it.second }.distinct() }
+
+            val mainSheet = XlsxWorkbookBuilder(
+                sheetName = "لیست پرسنل",
+                columnWidths = listOf(16.0, 20.0, 16.0, 16.0, 16.0, 24.0, 26.0, 13.0),
                 landscape = true,
                 repeatHeaderEndRow = 1,
                 freezeTopRows = 1
             )
-            builder.addSimpleRow(
+            mainSheet.addSimpleRow(
                 values = listOf(
-                    "نام و نام خانوادگی",
+                    "نام",
+                    "نام خانوادگی",
                     "شماره پرسنلی",
                     "کد ملی",
                     "شماره موبایل",
@@ -49,22 +67,74 @@ object EmployeeImportHelper {
                 styleForCol = { XlsxWorkbookBuilder.STYLE_TABLE_HEADER },
                 heightPt = 28.0
             )
-            builder.addSimpleRow(
+            mainSheet.addSimpleRow(
                 values = listOf(
-                    "نمونه: علی رضایی",
-                    "123456",
-                    "0012345678",
-                    "09120000000",
-                    "وصول حق بیمه",
-                    "کارشناس وصول حق بیمه",
-                    "201"
+                    "علی",
+                    "رضایی",
+                    "1001",
+                    "4430000001",
+                    "09131510000",
+                    unitList.firstOrNull().orEmpty(),
+                    roleList.firstOrNull().orEmpty(),
+                    "101"
                 ),
                 styleForCol = { col ->
-                    if (col in listOf(1, 2, 3, 6)) XlsxWorkbookBuilder.STYLE_CODE_EVEN else XlsxWorkbookBuilder.STYLE_DATA_EVEN
+                    if (col in listOf(2, 3, 4, 7)) XlsxWorkbookBuilder.STYLE_TEXT_CODE else XlsxWorkbookBuilder.STYLE_DATA_EVEN
                 },
                 heightPt = 25.0
             )
-            builder.writeToFile(file)
+            // Pre-format 20 ready-to-type rows so text formatting (@) preserves leading zeros on mobile/nationalCode
+            val emptyRow = List(8) { "" }
+            for (idx in 0 until 20) {
+                val isEven = idx % 2 == 1
+                mainSheet.addSimpleRow(
+                    values = emptyRow,
+                    styleForCol = { col ->
+                        when {
+                            col in listOf(2, 3, 4, 7) -> XlsxWorkbookBuilder.STYLE_TEXT_CODE
+                            isEven -> XlsxWorkbookBuilder.STYLE_DATA_EVEN
+                            else -> XlsxWorkbookBuilder.STYLE_DATA_ODD
+                        }
+                    },
+                    heightPt = 24.0
+                )
+            }
+            mainSheet.addListValidation(
+                sqref = "F2:F500",
+                formula1 = "Lists!\$A\$2:\$A\$${unitList.size + 1}",
+                promptTitle = "واحد سازمانی",
+                prompt = "از فهرست واحدهای شعبه انتخاب کنید یا نام واحد جدید را وارد نمایید."
+            )
+            mainSheet.addListValidation(
+                sqref = "G2:G500",
+                formula1 = "Lists!\$B\$2:\$B\$${roleList.size + 1}",
+                promptTitle = "سمت سازمانی",
+                prompt = "از فهرست سمت‌های تعریف‌شده انتخاب کنید یا سمت دلخواه وارد نمایید."
+            )
+
+            val listsSheet = XlsxWorkbookBuilder(
+                sheetName = "Lists",
+                columnWidths = listOf(28.0, 30.0),
+                landscape = false,
+                repeatHeaderEndRow = 0,
+                freezeTopRows = 0,
+                hidden = true
+            )
+            listsSheet.addSimpleRow(
+                values = listOf("واحدهای شعبه", "سمت‌های سازمانی"),
+                styleForCol = { XlsxWorkbookBuilder.STYLE_TABLE_HEADER },
+                heightPt = 24.0
+            )
+            val maxRows = maxOf(unitList.size, roleList.size)
+            for (i in 0 until maxRows) {
+                listsSheet.addSimpleRow(
+                    values = listOf(unitList.getOrNull(i).orEmpty(), roleList.getOrNull(i).orEmpty()),
+                    styleForCol = { XlsxWorkbookBuilder.STYLE_DATA_EVEN },
+                    heightPt = 22.0
+                )
+            }
+
+            XlsxWorkbookBuilder.writeMultiSheetWorkbook(file, listOf(mainSheet, listsSheet))
             file
         } catch (e: Exception) {
             e.printStackTrace()
@@ -72,15 +142,21 @@ object EmployeeImportHelper {
         }
     }
 
-    fun generateEmployeeCsvTemplateFile(context: Context): File? {
+    fun generateEmployeeCsvTemplateFile(
+        context: Context,
+        branchLocations: List<String> = emptyList(),
+        jobRoles: List<String> = emptyList()
+    ): File? {
         return try {
             val exportDir = File(context.cacheDir, "exports")
             if (!exportDir.exists()) exportDir.mkdirs()
             val file = File(exportDir, "TaminNet_Personnel_Template.csv")
+            val sampleUnit = branchLocations.firstOrNull { it.isNotBlank() }?.trim() ?: "وصول حق بیمه"
+            val sampleRole = jobRoles.firstOrNull { it.isNotBlank() }?.trim() ?: "کارشناس وصول حق بیمه"
             val csvContent = buildString {
                 append("\uFEFF") // UTF-8 BOM so Microsoft Excel opens Persian characters cleanly
-                appendLine("نام و نام خانوادگی,شماره پرسنلی,کد ملی,شماره موبایل,واحد سازمانی,سمت سازمانی,داخلی تلفن")
-                appendLine("نمونه: علی رضایی,123456,0012345678,09120000000,وصول حق بیمه,کارشناس وصول حق بیمه,201")
+                appendLine("نام,نام خانوادگی,شماره پرسنلی,کد ملی,شماره موبایل,واحد سازمانی,سمت سازمانی,داخلی تلفن")
+                appendLine("علی,رضایی,1001,4430000001,09131510000,$sampleUnit,$sampleRole,101")
             }
             file.writeText(csvContent, StandardCharsets.UTF_8)
             file
@@ -129,6 +205,18 @@ object EmployeeImportHelper {
 
         val colMap = if (hasHeader) {
             detectColumns(rows[headerRowIdx].map { normalizeHeader(it) })
+        } else if (rows.first().size >= 8) {
+            ColumnMapping(
+                fullNameIdx = -1,
+                firstNameIdx = 0,
+                lastNameIdx = 1,
+                personnelIdx = 2,
+                nationalCodeIdx = 3,
+                mobileIdx = 4,
+                locationIdx = 5,
+                roleIdx = 6,
+                extensionIdx = 7
+            )
         } else {
             ColumnMapping(
                 fullNameIdx = 0,
@@ -190,6 +278,12 @@ object EmployeeImportHelper {
             val location = cols.getOrNull(colMap.locationIdx).orEmpty().trim()
             val role = cols.getOrNull(colMap.roleIdx).orEmpty().trim()
             val ext = cleanNumericIdString(DateUtils.toEnglishDigits(cols.getOrNull(colMap.extensionIdx).orEmpty()).trim())
+
+            // Ignore untouched template sample row if user forgot to clear it
+            if (rawName == "علی رضایی" && personnel == "1001" && national == "4430000001") {
+                skippedEmpty++
+                return@forEach
+            }
 
             // 1. Check for existing DB employee (Upsert match order: personnelNumber -> nationalCode -> fullName)
             val matchedExisting = (personnel.takeIf { it.isNotBlank() }?.let { existingByPersonnel[it] })
@@ -460,24 +554,24 @@ object EmployeeImportHelper {
 
         headers.forEachIndexed { idx, h ->
             when {
-                fullNameIdx == -1 && (h.contains("نام و نام خانوادگی") || h == "نام کامل" || h == "fullname" || h == "full name") ->
-                    fullNameIdx = idx
-                lastNameIdx == -1 && (h.contains("نام خانوادگی") || h.contains("فامیل") || h.contains("lastname") || h.contains("last name")) ->
-                    lastNameIdx = idx
-                firstNameIdx == -1 && (h == "نام" || h == "firstname" || h == "first name") ->
-                    firstNameIdx = idx
                 personnelIdx == -1 && (h.contains("پرسنل") || h.contains("personnel") || h.contains("emp_id")) ->
                     personnelIdx = idx
                 nationalCodeIdx == -1 && (h.contains("ملی") || h.contains("national") || h.contains("کدملی")) ->
                     nationalCodeIdx = idx
+                extensionIdx == -1 && (h.contains("داخلی") || h.contains("ext")) ->
+                    extensionIdx = idx
                 mobileIdx == -1 && (h.contains("موبایل") || h.contains("همراه") || h.contains("تلفن") || h.contains("mobile") || h.contains("phone")) && !h.contains("داخلی") ->
                     mobileIdx = idx
-                locationIdx == -1 && (h.contains("واحد") || h.contains("اتاق") || h.contains("اداره") || h.contains("unit") || h.contains("department")) ->
+                locationIdx == -1 && (h.contains("واحد") || h.contains("بخش") || h.contains("اتاق") || h.contains("اداره") || h.contains("unit") || h.contains("department")) ->
                     locationIdx = idx
                 roleIdx == -1 && (h.contains("سمت") || h.contains("پست") || h.contains("شغل") || h.contains("role") || h.contains("title")) ->
                     roleIdx = idx
-                extensionIdx == -1 && (h.contains("داخلی") || h.contains("ext")) ->
-                    extensionIdx = idx
+                fullNameIdx == -1 && (h.contains("نام و نام خانوادگی") || h.contains("نام کامل") || h.contains("full name") || h.contains("fullname")) ->
+                    fullNameIdx = idx
+                lastNameIdx == -1 && (h.contains("نام خانوادگی") || h.contains("فامیل") || h.contains("last name") || h.contains("lastname")) ->
+                    lastNameIdx = idx
+                firstNameIdx == -1 && (h == "نام" || h == "نام کوچک" || h == "first name" || h == "firstname" || h == "name") ->
+                    firstNameIdx = idx
             }
         }
 

@@ -396,6 +396,9 @@ class AssetRepository(private val db: AppDatabase) {
     fun getLocationsByBranch(branchId: Long): Flow<List<LocationEntity>> =
         db.locationDao().getLocationsByBranch(branchId)
 
+    suspend fun getLocationsByBranchOnce(branchId: Long): List<LocationEntity> =
+        db.locationDao().getLocationsByBranchOnce(branchId)
+
     suspend fun saveLocation(location: LocationEntity): Long =
         db.locationDao().insertLocation(location)
 
@@ -980,6 +983,7 @@ class AssetRepository(private val db: AppDatabase) {
             val brandGroup = when {
                 isServer -> "کامپیوتر | سرور"
                 isCase -> "کامپیوتر | کیس"
+                assetCategory == "کامپیوتر" && cleanSubType in listOf("مینی‌کیس", "آل‌این‌وان", "تین‌کلاینت") -> "کامپیوتر | $cleanSubType"
                 assetCategory == "تجهیزات شبکه" && cleanSubType.isNotBlank() -> "$assetCategory | $cleanSubType"
                 else -> assetCategory
             }
@@ -1132,6 +1136,37 @@ class AssetRepository(private val db: AppDatabase) {
         markApplied()
     }
 
+    /**
+     * One-time v1.6 backfill for newly added client/server hardware & Avision AV332U scanner presets
+     * without overwriting user customizations. Also ensures Xeon E5-2650 / 440BX never exist under client presets.
+     */
+    suspend fun applyPresetsV16HwScannerBackfillIfNeeded(
+        isApplied: () -> Boolean,
+        markApplied: () -> Unit
+    ) {
+        if (isApplied()) return
+        val existing = db.configOptionDao().getAllOptionsOnce()
+        // Defensive cleanup: ensure server-only items never sit under client hardware groups
+        existing.filter {
+            it.category == BranchPresets.OPT_HARDWARE && (
+                (it.itemGroup == BranchPresets.HW_CPU_TYPE && it.optionValue.equals("Intel Xeon E5-2650", ignoreCase = true)) ||
+                    (it.itemGroup == BranchPresets.HW_MOTHERBOARD && it.optionValue.equals("Intel 440BX Desktop Reference Platform", ignoreCase = true))
+                )
+        }.forEach { db.configOptionDao().deleteOption(it) }
+
+        val additions = listOf(
+            ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_CPU_TYPE, optionValue = "Intel Core i5-7400"),
+            ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_CPU_SERIES, optionValue = "Gen 7"),
+            ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_MOTHERBOARD, optionValue = "ASUS PRIME B760M-A"),
+            ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_MOTHERBOARD, optionValue = "ASUS PRIME Z270-A"),
+            ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_SERVER_CPU_TYPE, optionValue = "Intel Xeon E5-2650"),
+            ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_SERVER_MOTHERBOARD, optionValue = "Intel 440BX Desktop Reference Platform"),
+            ConfigOptionEntity(category = BranchPresets.OPT_MODEL, itemGroup = "اسکنر | Avision", optionValue = "AV332U")
+        )
+        db.configOptionDao().insertOptions(additions)
+        markApplied()
+    }
+
     suspend fun resetPresetsToDefault(
         categoryFilter: String? = null,
         itemGroupFilter: String? = null,
@@ -1244,9 +1279,12 @@ class AssetRepository(private val db: AppDatabase) {
         val localAlwaysWins = policy == UsbSyncConflictPolicy.PREFER_ANDROID
 
         val existingBranches = db.branchDao().getAllBranchesOnce()
+        val incomingBaseName = BranchPresets.normalizeBranchBaseName(incoming.branch.branchName)
         val matchedBranch = existingBranches.firstOrNull {
             (incoming.branch.branchCode.isNotBlank() && it.branchCode.equals(incoming.branch.branchCode, ignoreCase = true)) ||
-                it.branchName.equals(incoming.branch.branchName, ignoreCase = true)
+                it.branchName.equals(incoming.branch.branchName, ignoreCase = true) ||
+                (incomingBaseName.isNotBlank() &&
+                    BranchPresets.normalizeBranchBaseName(it.branchName).equals(incomingBaseName, ignoreCase = true))
         }
 
         var branchAdded = 0

@@ -2255,7 +2255,7 @@ class ExampleRobolectricTest {
         val csvTemplate = EmployeeImportHelper.generateEmployeeCsvTemplateFile(context)
         assertNotNull(csvTemplate)
         assertTrue(csvTemplate!!.name.endsWith(".csv"))
-        assertTrue(csvTemplate.readText(Charsets.UTF_8).contains("نام و نام خانوادگی"))
+        assertTrue(csvTemplate.readText(Charsets.UTF_8).contains("نام,نام خانوادگی"))
     }
 
     @Test
@@ -2300,13 +2300,13 @@ class ExampleRobolectricTest {
         assertEquals(listOf("Yealink", "Fanvil"), BranchPresets.brandsForCategory("تلفن VoIP"))
         assertEquals(listOf("Canon"), BranchPresets.brandsForCategory("فکس"))
         assertEquals(listOf("MF4870dn"), BranchPresets.modelsForBrand("فکس", "Canon"))
-        assertEquals(12, BranchPresets.cpuTypes.size)
-        assertEquals(12, BranchPresets.motherboardPresets.size)
-        assertEquals(8, BranchPresets.serverCpuTypes.size)
+        assertEquals(13, BranchPresets.cpuTypes.size)
+        assertEquals(14, BranchPresets.motherboardPresets.size)
+        assertEquals(9, BranchPresets.serverCpuTypes.size)
         assertEquals(3, BranchPresets.serverCpuSeriesList.size)
         assertEquals(5, BranchPresets.serverRamSizes.size)
         assertEquals(8, BranchPresets.serverStorageOptions.size)
-        assertEquals(2, BranchPresets.serverMotherboardPresets.size)
+        assertEquals(3, BranchPresets.serverMotherboardPresets.size)
 
         // 5. Cartridge auto-compatibility mapping (including Canon 728 -> Canon MF4870dn)
         assertEquals(13, BranchPresets.defaultCartridgeModels.size)
@@ -2689,5 +2689,149 @@ class ExampleRobolectricTest {
         assertEquals("", detachedCons.currentLocationName)
         assertEquals("موجود در انبار", detachedCons.status)
         assertEquals(1, detachedCons.quantity)
+    }
+
+    @Test
+    fun `v1_6 latest desktop parity - hw presets backfill, 8-col dropdown template, normalized USB branch merge, job role and computer subType`() = runBlocking {
+        // 1. Hardware presets, server-only separation, Avision AV332U, and jobRoleGroups update
+        assertTrue(BranchPresets.cpuTypes.contains("Intel Core i5-7400"))
+        assertTrue(BranchPresets.cpuSeriesList.contains("Gen 7"))
+        assertTrue(BranchPresets.motherboardPresets.containsAll(listOf("ASUS PRIME B760M-A", "ASUS PRIME Z270-A")))
+        assertTrue(BranchPresets.serverCpuTypes.contains("Intel Xeon E5-2650"))
+        assertFalse(BranchPresets.cpuTypes.contains("Intel Xeon E5-2650"))
+        assertTrue(BranchPresets.serverMotherboardPresets.contains("Intel 440BX Desktop Reference Platform"))
+        assertFalse(BranchPresets.motherboardPresets.contains("Intel 440BX Desktop Reference Platform"))
+        assertTrue(BranchPresets.modelsForBrand("اسکنر", "Avision").contains("AV332U"))
+        val jobRoleMap = BranchPresets.jobRoleGroups.toMap()
+        assertTrue(jobRoleMap["وصول حق بیمه"].orEmpty().contains("مسئول مطالبات"))
+        assertFalse(jobRoleMap["اجرائیات"].orEmpty().contains("مسئول مطالبات"))
+
+        // 2. One-time HW/Scanner backfill + defensive cleanup of server items wrongly placed under client groups
+        db.configOptionDao().insertOption(
+            ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_CPU_TYPE, optionValue = "Intel Xeon E5-2650")
+        )
+        db.configOptionDao().insertOption(
+            ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_MOTHERBOARD, optionValue = "Intel 440BX Desktop Reference Platform")
+        )
+        var backfillFlag = false
+        repository.applyPresetsV16HwScannerBackfillIfNeeded(
+            isApplied = { backfillFlag },
+            markApplied = { backfillFlag = true }
+        )
+        assertTrue(backfillFlag)
+
+        val allOptions = db.configOptionDao().getAllOptionsOnce()
+        assertFalse(allOptions.any { it.category == BranchPresets.OPT_HARDWARE && it.itemGroup == BranchPresets.HW_CPU_TYPE && it.optionValue == "Intel Xeon E5-2650" })
+        assertFalse(allOptions.any { it.category == BranchPresets.OPT_HARDWARE && it.itemGroup == BranchPresets.HW_MOTHERBOARD && it.optionValue == "Intel 440BX Desktop Reference Platform" })
+        assertTrue(allOptions.any { it.category == BranchPresets.OPT_HARDWARE && it.itemGroup == BranchPresets.HW_SERVER_CPU_TYPE && it.optionValue == "Intel Xeon E5-2650" })
+        assertTrue(allOptions.any { it.category == BranchPresets.OPT_HARDWARE && it.itemGroup == BranchPresets.HW_SERVER_MOTHERBOARD && it.optionValue == "Intel 440BX Desktop Reference Platform" })
+        assertTrue(allOptions.any { it.category == BranchPresets.OPT_HARDWARE && it.itemGroup == BranchPresets.HW_CPU_TYPE && it.optionValue == "Intel Core i5-7400" })
+        assertTrue(allOptions.any { it.category == BranchPresets.OPT_HARDWARE && it.itemGroup == BranchPresets.HW_CPU_SERIES && it.optionValue == "Gen 7" })
+        assertTrue(allOptions.any { it.category == BranchPresets.OPT_HARDWARE && it.itemGroup == BranchPresets.HW_MOTHERBOARD && it.optionValue == "ASUS PRIME B760M-A" })
+        assertTrue(allOptions.any { it.category == BranchPresets.OPT_HARDWARE && it.itemGroup == BranchPresets.HW_MOTHERBOARD && it.optionValue == "ASUS PRIME Z270-A" })
+        assertTrue(allOptions.any { it.category == BranchPresets.OPT_MODEL && it.itemGroup == "اسکنر | Avision" && it.optionValue == "AV332U" })
+
+        // 3. ensureBrandAndModelSaved routes computer sub-types cleanly
+        repository.ensureBrandAndModelSaved(
+            assetCategory = "کامپیوتر",
+            brand = "HP",
+            model = "EliteDesk 800 G6",
+            subType = "مینی‌کیس"
+        )
+        val afterSubTypeSave = db.configOptionDao().getAllOptionsOnce()
+        assertTrue(afterSubTypeSave.any { it.category == BranchPresets.OPT_BRAND && it.itemGroup == "کامپیوتر | مینی‌کیس" && it.optionValue == "HP" })
+        assertTrue(afterSubTypeSave.any { it.category == BranchPresets.OPT_MODEL && it.itemGroup == "کامپیوتر | HP" && it.optionValue == "EliteDesk 800 G6" })
+
+        // 4. 8-column Employee XLSX template with hidden Lists sheet, text cell format, and Excel data validations
+        val liveUnits = listOf("فناوری اطلاعات", "وصول حق بیمه", "واحد ویژه اردکان")
+        val liveRoles = listOf("کارشناس فناوری اطلاعات", "مسئول مطالبات")
+        val xlsxTemplate = EmployeeImportHelper.generateEmployeeTemplateFile(
+            context = context,
+            branchLocations = liveUnits,
+            jobRoles = liveRoles
+        )
+        assertNotNull(xlsxTemplate)
+        ZipFile(xlsxTemplate!!).use { zip ->
+            val workbookXml = zip.getInputStream(zip.getEntry("xl/workbook.xml")).bufferedReader().readText()
+            val stylesXml = zip.getInputStream(zip.getEntry("xl/styles.xml")).bufferedReader().readText()
+            val sheet1Xml = zip.getInputStream(zip.getEntry("xl/worksheets/sheet1.xml")).bufferedReader().readText()
+            val sheet2Xml = zip.getInputStream(zip.getEntry("xl/worksheets/sheet2.xml")).bufferedReader().readText()
+
+            assertTrue(workbookXml.contains("name=\"Lists\"") && workbookXml.contains("state=\"hidden\""))
+            assertTrue(stylesXml.contains("numFmtId=\"49\""))
+            assertTrue(sheet1Xml.contains("<dataValidations count=\"2\">"))
+            assertTrue(sheet1Xml.contains("sqref=\"F2:F500\""))
+            assertTrue(sheet1Xml.contains("Lists!\$A\$2:\$A\$4"))
+            assertTrue(sheet1Xml.contains("sqref=\"G2:G500\""))
+            assertTrue(sheet1Xml.contains("Lists!\$B\$2:\$B\$3"))
+            assertTrue(sheet1Xml.contains("showDropDown=\"0\""))
+            assertTrue(sheet1Xml.contains("نام خانوادگی"))
+            assertTrue(sheet2Xml.contains("واحد ویژه اردکان"))
+            assertTrue(sheet2Xml.contains("مسئول مطالبات"))
+        }
+
+        // Untouched template sample row (علی رضایی / 1001 / 4430000001) is skipped cleanly on import
+        val untouchedParse = EmployeeImportHelper.parseEmployeesFromBytes(
+            branchId = 1L,
+            rawBytes = xlsxTemplate.readBytes()
+        )
+        assertEquals(0, untouchedParse.employees.size)
+        assertEquals(1, untouchedParse.skippedEmpty)
+
+        // 8-column separated first/last name CSV & legacy 7-column CSV both parse accurately (including "نام واحد" not misread as first name)
+        val new8ColCsv = buildString {
+            appendLine("نام,نام خانوادگی,شماره پرسنلی,کد ملی,شماره موبایل,نام واحد,سمت سازمانی,داخلی تلفن")
+            appendLine("علی,رضایی,1001,4430000001,09131510000,فناوری اطلاعات,کارشناس فناوری اطلاعات,101")
+            appendLine("مریم,حسینی,2045,4431234567,09132223344,وصول حق بیمه,مسئول مطالبات,208")
+        }.toByteArray(Charsets.UTF_8)
+        val parsed8Col = EmployeeImportHelper.parseEmployeesFromBytes(branchId = 1L, rawBytes = new8ColCsv)
+        assertEquals(1, parsed8Col.employees.size)
+        assertEquals(1, parsed8Col.skippedEmpty)
+        val emp8 = parsed8Col.employees.first()
+        assertEquals("مریم حسینی", emp8.fullName)
+        assertEquals("2045", emp8.personnelNumber)
+        assertEquals("4431234567", emp8.nationalCode)
+        assertEquals("09132223344", emp8.phoneNumber)
+        assertEquals("وصول حق بیمه", emp8.defaultLocation)
+        assertEquals("مسئول مطالبات", emp8.roleTitle)
+        assertEquals("208", emp8.extensionNumber)
+
+        val legacy7ColCsv = buildString {
+            appendLine("نام و نام خانوادگی,شماره پرسنلی,کد ملی,موبایل,نام واحد,سمت,داخلی")
+            appendLine("سعید اکبری,3010,4439988776,09139998877,مالی و حسابداری,حسابدار,305")
+        }.toByteArray(Charsets.UTF_8)
+        val parsed7Col = EmployeeImportHelper.parseEmployeesFromBytes(branchId = 1L, rawBytes = legacy7ColCsv)
+        assertEquals(1, parsed7Col.employees.size)
+        assertEquals("سعید اکبری", parsed7Col.employees.first().fullName)
+        assertEquals("مالی و حسابداری", parsed7Col.employees.first().defaultLocation)
+        assertEquals("حسابدار", parsed7Col.employees.first().roleTitle)
+
+        // 5. Normalized branch matching in USB Sync prevents duplicate branches ("اردکان" vs "شعبه اردکان")
+        assertEquals("اردکان", BranchPresets.normalizeBranchBaseName("شعبه اردکان"))
+        assertEquals("اردکان", BranchPresets.normalizeBranchBaseName("اردکان"))
+
+        val existingBranchId = repository.createBranch(
+            BranchEntity(branchCode = "6811", branchName = "اردکان", province = "یزد")
+        )
+        val incomingFromDesktop = BranchBackupPayload(
+            branch = BranchEntity(branchCode = "", branchName = "شعبه اردکان", province = "یزد"),
+            locations = emptyList(),
+            employees = listOf(
+                EmployeeEntity(branchId = 0L, fullName = "حسن محمدی", personnelNumber = "7701", defaultLocation = "فناوری اطلاعات")
+            ),
+            assets = emptyList(),
+            transfers = emptyList(),
+            tickets = emptyList(),
+            maintenanceLogs = emptyList(),
+            nodes = emptyList(),
+            consumables = emptyList(),
+            consumableIssues = emptyList()
+        )
+        val mergeStats = repository.mergeBranchPayload(incomingFromDesktop, preferIncomingOnConflict = true)
+        val branchesAfterMerge = db.branchDao().getAllBranchesOnce()
+        assertEquals(1, branchesAfterMerge.size)
+        assertEquals(existingBranchId, branchesAfterMerge.first().id)
+        assertEquals(1, mergeStats.employeesAdded)
+        assertTrue(db.employeeDao().getEmployeesByBranchOnce(existingBranchId).any { it.fullName == "حسن محمدی" })
     }
 }

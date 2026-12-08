@@ -50,6 +50,16 @@ object BranchPresets {
     }
 
     /**
+     * Strips leading "شعبه" prefix so "اردکان" and "شعبه اردکان" always match the same branch during sync.
+     */
+    fun normalizeBranchBaseName(branchName: String?): String {
+        return (branchName ?: "")
+            .trim()
+            .replace(Regex("""^شعبه\s*"""), "")
+            .trim()
+    }
+
+    /**
      * Formats an IP subnet prefix for clean LTR display without trailing '.' or 'x.' (e.g. "172.31.11").
      */
     fun formatIpPrefixDisplay(prefix: String?): String {
@@ -149,8 +159,8 @@ object BranchPresets {
         "فناوری اطلاعات" to listOf("مسئول واحد فناوری اطلاعات", "کارشناس فناوری اطلاعات"),
         "اداری و پشتیبانی" to listOf("مسئول واحد اداری", "کارشناس اداری"),
         "مالی و حسابداری" to listOf("مسئول واحد مالی", "کارشناس مالی"),
-        "اجرائیات" to listOf("مسئول واحد اجرائیات", "کارشناس اجرائیات", "مسئول مطالبات"),
-        "وصول حق بیمه" to listOf("مسئول واحد وصول حق بیمه", "کارشناس وصول حق بیمه"),
+        "اجرائیات" to listOf("مسئول واحد اجرائیات", "کارشناس اجرائیات"),
+        "وصول حق بیمه" to listOf("مسئول واحد وصول حق بیمه", "کارشناس وصول حق بیمه", "مسئول مطالبات"),
         "امور فنی بیمه‌شدگان" to listOf("مسئول واحد فنی بیمه‌شدگان", "کارشناس فنی بیمه‌شدگان", "مسئول تعهدات بیمه‌ای"),
         "نام‌نویسی و حساب‌های انفرادی" to listOf("مسئول واحد نام‌نویسی", "کارشناس نام‌نویسی"),
         "بازرسی کارگاهی" to listOf("مسئول واحد بازرسی", "کارشناس بازرسی")
@@ -242,6 +252,7 @@ object BranchPresets {
         "Intel Pentium G2030",
         "Intel Core i3-3210",
         "Intel Core i3-5005U",
+        "Intel Core i5-7400",
         "Intel Core i3-9100",
         "Intel Core i3-12100",
         "Intel Core i5-12400",
@@ -250,7 +261,7 @@ object BranchPresets {
         "Intel Core i5-14400"
     )
     val cpuSeriesList = listOf(
-        "J-Series (Thin Client)", "Gen 2", "Gen 3", "Gen 5", "Gen 9", "Gen 12", "Gen 13", "Gen 14"
+        "J-Series (Thin Client)", "Gen 2", "Gen 3", "Gen 5", "Gen 7", "Gen 9", "Gen 12", "Gen 13", "Gen 14"
     )
     val ramSizes = listOf("2 GB", "4 GB", "8 GB", "16 GB", "32 GB")
     val storageOptions = listOf(
@@ -261,7 +272,9 @@ object BranchPresets {
         "ASUS PRIME H610T2-CSM D4",
         "ASUS PRIME H610T5-CSM D4",
         "ASUS PRIME H310T2 R2.0",
+        "ASUS PRIME B760M-A",
         "ASUS PRIME B760M-K",
+        "ASUS PRIME Z270-A",
         "ASUS H61-PLUS",
         "ASUS P8H61/USB3 R2.0",
         "ASUS J1900I-C",
@@ -283,6 +296,7 @@ object BranchPresets {
         "Intel Xeon E5-2620",
         "Intel Xeon E5-2620 v2",
         "Intel Xeon E5-2640 v2",
+        "Intel Xeon E5-2650",
         "Intel Xeon E5-2650 v2",
         "Intel Xeon E5-2670 v2"
     )
@@ -298,7 +312,8 @@ object BranchPresets {
     )
     val serverMotherboardPresets = listOf(
         "HP ProLiant G5 System Board",
-        "HP ProLiant G8 System Board"
+        "HP ProLiant G8 System Board",
+        "Intel 440BX Desktop Reference Platform"
     )
 
     val repairTypes = listOf("سخت‌افزاری", "نرم‌افزاری", "شبکه", "سرویس دوره‌ای", "تعویض قطعه / کارتریج")
@@ -430,7 +445,7 @@ object BranchPresets {
         ),
         "اسکنر" to mapOf(
             "Kodak" to listOf("i2600", "i2620"),
-            "Avision" to listOf("AD230", "AD240", "AD250", "AD340", "AD345", "AD545", "AD570")
+            "Avision" to listOf("AD230", "AD240", "AD250", "AD340", "AD345", "AD545", "AD570", "AV332U")
         ),
         "تلفن VoIP" to mapOf(
             "Yealink" to listOf("T19", "T21E2", "T21P E2", "T30", "T31"),

@@ -158,7 +158,6 @@ fun AssetDetailAndTimelineDialog(
                                     DetailPair(if (asset.secondaryIpAddress.isNotBlank()) "آدرس IP شعبه اصلی" else "آدرس IP", asset.ipAddress, mono = true)
                                 }
                                 if (asset.secondaryIpAddress.isNotBlank()) DetailPair("آدرس IP شعبه ادغامی", asset.secondaryIpAddress, mono = true)
-                                if (asset.macAddress.isNotBlank()) DetailPair("آدرس MAC", asset.macAddress, mono = true)
                                 if (asset.notes.isNotBlank()) DetailPair("یادداشت", asset.notes)
                             }
                         }

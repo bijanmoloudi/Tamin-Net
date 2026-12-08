@@ -265,7 +265,7 @@ fun EmployeesScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "برای ثبت سریع همکاران، می‌توانید فایل نمونه اکسل یا CSV را دریافت کرده و لیست پرسنل (نام، کد پرسنلی، کد ملی، موبایل) را یکجا وارد کنید.",
+                            text = "برای ثبت سریع همکاران، فایل نمونه اکسل (شامل ستون‌های مجزای نام و نام خانوادگی و منوی انتخاب واحدها و سمت‌های شعبه) یا CSV را دریافت و یکجا وارد کنید.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

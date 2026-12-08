@@ -141,6 +141,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     isApplied = { prefs.getBoolean("presets_v1_6_parity_patch_applied", false) },
                     markApplied = { prefs.edit().putBoolean("presets_v1_6_parity_patch_applied", true).apply() }
                 )
+                repository.applyPresetsV16HwScannerBackfillIfNeeded(
+                    isApplied = { prefs.getBoolean("presets_v1_6_hw_scanner_backfill_applied", false) },
+                    markApplied = { prefs.edit().putBoolean("presets_v1_6_hw_scanner_backfill_applied", true).apply() }
+                )
             }
         }
         viewModelScope.launch {
@@ -987,9 +991,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun exportEmployeeImportTemplate() {
+        val branchId = activeBranch.value?.id
         viewModelScope.launch {
             val file = withContext(Dispatchers.IO) {
-                EmployeeImportHelper.generateEmployeeTemplateFile(getApplication())
+                val branchUnits = if (branchId != null) {
+                    repository.getLocationsByBranchOnce(branchId).map { it.name }
+                } else {
+                    emptyList()
+                }
+                val jobRoles = repository.getAllOptionsOnce()
+                    .filter { it.category == BranchPresets.OPT_JOB_ROLE }
+                    .map { it.optionValue }
+                    .distinct()
+                EmployeeImportHelper.generateEmployeeTemplateFile(
+                    context = getApplication(),
+                    branchLocations = branchUnits,
+                    jobRoles = jobRoles
+                )
             }
             if (file != null) {
                 ExcelExportHelper.shareExportedFile(getApplication(), file, "فایل نمونه ورود گروهی پرسنل تأمین نت")
@@ -1000,9 +1018,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun exportEmployeeCsvTemplate() {
+        val branchId = activeBranch.value?.id
         viewModelScope.launch {
             val file = withContext(Dispatchers.IO) {
-                EmployeeImportHelper.generateEmployeeCsvTemplateFile(getApplication())
+                val branchUnits = if (branchId != null) {
+                    repository.getLocationsByBranchOnce(branchId).map { it.name }
+                } else {
+                    emptyList()
+                }
+                val jobRoles = repository.getAllOptionsOnce()
+                    .filter { it.category == BranchPresets.OPT_JOB_ROLE }
+                    .map { it.optionValue }
+                    .distinct()
+                EmployeeImportHelper.generateEmployeeCsvTemplateFile(
+                    context = getApplication(),
+                    branchLocations = branchUnits,
+                    jobRoles = jobRoles
+                )
             }
             if (file != null) {
                 ExcelExportHelper.shareExportedFile(getApplication(), file, "فایل نمونه CSV ورود گروهی پرسنل تأمین نت")
