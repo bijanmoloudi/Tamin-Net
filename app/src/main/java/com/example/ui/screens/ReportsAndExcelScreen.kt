@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -41,6 +42,7 @@ fun ReportsAndExcelScreen(
 
     var selectedExportLocation by remember { mutableStateOf("همه واحدها") }
     var selectedIssueEmployee by remember { mutableStateOf("همه همکاران") }
+    val themeExtras = LocalThemeExtras.current
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -70,37 +72,42 @@ fun ReportsAndExcelScreen(
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = BrandNavyPrimary)
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.Transparent)
             ) {
-                Row(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        .background(Brush.linearGradient(themeExtras.headerGradient))
+                        .padding(18.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color.White.copy(alpha = 0.14f)),
-                        contentAlignment = Alignment.Center
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Icon(Icons.Rounded.Assessment, contentDescription = null, tint = BrandTealContainer, modifier = Modifier.size(26.dp))
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "مرکز گزارش‌گیری ${activeBranch?.branchName ?: ""}",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                        Text(
-                            text = "کلیه خروجی‌ها با فرمت استاندارد اکسل XLSX، چیدمان راست‌به‌چپ، فونت فارسی و تنظیمات کامل چاپ A4 تولید می‌شوند.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.85f)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.Assessment, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "مرکز گزارش‌گیری ${activeBranch?.branchName ?: ""}",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "کلیه خروجی‌ها با فرمت استاندارد اکسل XLSX، چیدمان راست‌به‌چپ، فونت فارسی و تنظیمات کامل چاپ A4 تولید می‌شوند.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.85f)
+                            )
+                        }
                     }
                 }
             }
@@ -120,9 +127,9 @@ fun ReportsAndExcelScreen(
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = BrandTealSecondary.copy(alpha = 0.08f)),
-                border = BorderStroke(1.5.dp, BrandTealSecondary.copy(alpha = 0.45f))
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)),
+                border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f))
             ) {
                 Column(
                     modifier = Modifier
@@ -138,13 +145,13 @@ fun ReportsAndExcelScreen(
                             modifier = Modifier
                                 .size(46.dp)
                                 .clip(RoundedCornerShape(13.dp))
-                                .background(BrandTealSecondary),
+                                .background(MaterialTheme.colorScheme.secondary),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 Icons.Rounded.TableView,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = MaterialTheme.colorScheme.onSecondary,
                                 modifier = Modifier.size(24.dp)
                             )
                         }
@@ -153,7 +160,7 @@ fun ReportsAndExcelScreen(
                                 text = "گزارش جامع شعبه (۵ شیت در یک فایل اکسل)",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = BrandNavyPrimary
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = "شامل ۵ کاربرگ مجزا: خلاصه مدیریتی، فهرست اموال، تعمیرات و تیکت‌ها، نقشه شبکه و پچ‌پنل، و انبار مصرفی و تحویل‌ها — همگام با نسخه ویندوز",
@@ -169,7 +176,10 @@ fun ReportsAndExcelScreen(
                             .heightIn(min = 48.dp)
                             .testTag("report_full_branch_workbook"),
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = BrandTealSecondary)
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.secondary,
+                            contentColor = MaterialTheme.colorScheme.onSecondary
+                        )
                     ) {
                         Icon(Icons.Rounded.FileDownload, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
@@ -188,7 +198,7 @@ fun ReportsAndExcelScreen(
                     title = "فهرست کامل اموال و تجهیزات",
                     subtitle = "${DateUtils.formatNumber(allAssets.size)} تجهیز ثبت‌شده در این شعبه شامل IP، نود، مشخصات فنی و تحویل‌گیرنده",
                     icon = Icons.Rounded.Devices,
-                    accent = BrandNavyPrimary,
+                    accent = MaterialTheme.colorScheme.primary,
                     tag = "report_all_assets",
                     onClick = { viewModel.exportAllAssetsToExcel() }
                 ),
@@ -196,7 +206,7 @@ fun ReportsAndExcelScreen(
                     title = "گزارش تعمیرات، خرابی‌ها و هزینه‌ها",
                     subtitle = "${DateUtils.formatNumber(allTickets.size)} تیکت ثبت‌شده شامل شرح ایراد، مرکز سرویس و جمع هزینه‌ها",
                     icon = Icons.Rounded.BuildCircle,
-                    accent = StatusWarning,
+                    accent = themeExtras.warning,
                     tag = "report_maintenance",
                     onClick = { viewModel.exportMaintenanceLog() }
                 ),
@@ -204,7 +214,7 @@ fun ReportsAndExcelScreen(
                     title = "نقشه شبکه، پچ‌پنل و پورت‌ها",
                     subtitle = "${DateUtils.formatNumber(allNodes.size)} پورت شبکه شامل نام رک، تجهیز متصل، همکار و آدرس IP هر نود",
                     icon = Icons.Rounded.Lan,
-                    accent = BrandTealSecondary,
+                    accent = MaterialTheme.colorScheme.secondary,
                     tag = "report_network",
                     onClick = { viewModel.exportNetworkMap() }
                 ),
@@ -212,7 +222,7 @@ fun ReportsAndExcelScreen(
                     title = "انبارداری قطعات مصرفی و سریال‌ها",
                     subtitle = "${DateUtils.formatNumber(allConsumables.size)} قلم سریال‌دار شامل برند، مدل، نوع اتصال، وضعیت و تحویل‌گیرنده فعلی",
                     icon = Icons.Rounded.Inventory,
-                    accent = AccentPurple,
+                    accent = themeExtras.purple,
                     tag = "report_consumables",
                     onClick = { viewModel.exportConsumablesReport() }
                 ),
@@ -220,7 +230,7 @@ fun ReportsAndExcelScreen(
                     title = "سوابق تحویل و جابجایی قطعات مصرفی",
                     subtitle = "${DateUtils.formatNumber(allConsumableIssues.size)} نوبت تحویل و جابجایی کارتریج، ماوس، کیبورد و قطعات با تاریخ و سریال",
                     icon = Icons.Rounded.HowToReg,
-                    accent = StatusSuccess,
+                    accent = themeExtras.success,
                     tag = "report_consumable_issues",
                     onClick = { viewModel.exportConsumableIssuesReport() }
                 )
@@ -296,7 +306,10 @@ fun ReportsAndExcelScreen(
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp),
                             shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = BrandTealSecondary)
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.secondary,
+                                contentColor = MaterialTheme.colorScheme.onSecondary
+                            )
                         ) {
                             Icon(Icons.Rounded.FileDownload, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
@@ -362,7 +375,10 @@ fun ReportsAndExcelScreen(
                                 .heightIn(min = 48.dp)
                                 .testTag("report_consumable_issues_by_employee"),
                             shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = StatusSuccess)
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = themeExtras.success,
+                                contentColor = Color.White
+                            )
                         ) {
                             Icon(Icons.Rounded.FileDownload, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
@@ -413,7 +429,10 @@ fun ReportsAndExcelScreen(
                                 .heightIn(min = 48.dp)
                                 .testTag("export_json_backup_btn"),
                             shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = BrandNavyPrimary)
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            )
                         ) {
                             Icon(Icons.Rounded.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
@@ -458,8 +477,8 @@ private fun ReportActionCard(
     Card(
         modifier = modifier,
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -493,18 +512,21 @@ private fun ReportActionCard(
                 }
             }
 
-            Button(
+            FilledTonalButton(
                 onClick = spec.onClick,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 44.dp)
                     .testTag(spec.tag),
                 shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = spec.accent)
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = spec.accent.copy(alpha = 0.14f),
+                    contentColor = spec.accent
+                )
             ) {
                 Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("تولید و اشتراک‌گذاری اکسل")
+                Text("تولید و اشتراک‌گذاری اکسل", fontWeight = FontWeight.Bold)
             }
         }
     }

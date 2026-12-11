@@ -17,6 +17,7 @@ data class BranchEntity(
     val itOfficerName: String = "",
     val subnetPrefix: String = "172.31.",
     val secondarySubnetPrefix: String = "",
+    val secondaryBranchCode: String = "",
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -67,7 +68,8 @@ data class LocationEntity(
     val building: String = "ساختمان مرکزی",
     val roomCode: String = "",
     val isStorage: Boolean = false,
-    val isDefault: Boolean = false
+    val isDefault: Boolean = false,
+    val locationType: String = "personnel" // "personnel" (واحد پرسنلی) | "technical" (اتاق فنی) | "storage" (انبار)
 )
 
 typealias AssetEntity = Assets

@@ -1,210 +1,286 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.Image
-import androidx.compose.ui.res.painterResource
-import com.example.BuildConfig
-import com.example.R
-import com.example.ui.theme.*
+import com.example.ui.theme.LocalThemeExtras
 import com.example.utils.BranchPresets
 import com.example.utils.DateUtils
 import com.example.viewmodel.ScreenTab
 
+/**
+ * Slim, high-efficiency Compact Modern Top Bar (UniFi / Linear aesthetic).
+ * Uses `|` as metadata separator and keeps height minimal (~50dp) so data screens get maximum space.
+ */
 @Composable
 fun AppHeader(
     currentTab: ScreenTab,
     branchName: String,
     branchCode: String = "",
     alertCount: Int = 0,
+    isDarkMode: Boolean = false,
+    onToggleDarkMode: (() -> Unit)? = null,
     onBackClick: (() -> Unit)? = null,
     onBranchClick: () -> Unit,
     onSearchClick: () -> Unit,
     onNotificationClick: () -> Unit
 ) {
-    val themeExtras = LocalThemeExtras.current
+    val extras = LocalThemeExtras.current
+    val formattedBranch = if (branchName == "انتخاب شعبه" || branchName.isBlank()) {
+        "انتخاب شعبه"
+    } else {
+        BranchPresets.formatBranchTitle(branchName)
+    }
+
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(elevation = 6.dp, spotColor = Color(0x33002444)),
-        color = themeExtras.palette.headerStart
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.background,
+        tonalElevation = 0.dp
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.horizontalGradient(
-                        colors = themeExtras.headerGradient
-                    )
-                )
-                .statusBarsPadding()
-        ) {
+        Column(modifier = Modifier.statusBarsPadding()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .heightIn(min = 52.dp)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Start section: Back or Brand Icon + Title + Interactive Branch Pill
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    if (onBackClick != null) {
-                        IconButton(
-                            onClick = onBackClick,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White.copy(alpha = 0.14f))
-                                .testTag("header_back_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "بازگشت",
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    } else {
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_nettamin_icon_art),
-                            contentDescription = "تأمین نت",
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(13.dp))
-                        )
-                    }
-
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = if (onBackClick != null) currentTab.title else "تأمین نت",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                fontSize = 18.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-
-                            // Tappable Branch Switcher Pill
+                    when {
+                        onBackClick != null -> {
                             Surface(
-                                color = Color.White.copy(alpha = 0.18f),
-                                shape = RoundedCornerShape(10.dp),
+                                onClick = onBackClick,
+                                shape = RoundedCornerShape(11.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = if (extras.isDark) BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant) else null,
+                                shadowElevation = if (extras.isDark) 0.dp else 1.dp,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable { onBranchClick() }
-                                    .testTag("header_branch_pill")
+                                    .size(38.dp)
+                                    .testTag("header_back_btn")
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Text(
-                                        text = if (branchName == "انتخاب شعبه") branchName else BranchPresets.formatBranchTitle(branchName),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = Icons.Default.KeyboardArrowDown,
-                                        contentDescription = "تغییر شعبه",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(14.dp)
+                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = "بازگشت",
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(1.dp)
+                            ) {
+                                Text(
+                                    text = currentTab.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (branchName.isNotBlank()) {
+                                    Text(
+                                        text = if (branchCode.isNotBlank()) {
+                                            "$formattedBranch | ${DateUtils.toPersianDigits(branchCode)}"
+                                        } else {
+                                            formattedBranch
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .clickable { onBranchClick() }
+                                            .testTag("header_branch_pill")
                                     )
                                 }
                             }
                         }
 
-                        Text(
-                            text = if (branchCode.isNotBlank()) {
-                                "کد شعبه: ${DateUtils.toPersianDigits(branchCode)} | نسخه ${DateUtils.toPersianDigits(BuildConfig.VERSION_NAME)}"
-                            } else {
-                                "مدیریت دارایی‌ها و شبکه | نسخه ${DateUtils.toPersianDigits(BuildConfig.VERSION_NAME)}"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            fontSize = 11.sp,
-                            color = Color.White.copy(alpha = 0.82f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("header_version_subtitle")
-                        )
+                        currentTab == ScreenTab.Dashboard -> {
+                            Surface(
+                                onClick = onBranchClick,
+                                shape = RoundedCornerShape(13.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = if (extras.isDark) BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant) else null,
+                                shadowElevation = if (extras.isDark) 0.dp else 1.dp,
+                                modifier = Modifier.testTag("header_branch_pill")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LocationOn,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = formattedBranch,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                                        contentDescription = "تغییر شعبه",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        else -> {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(start = 2.dp),
+                                verticalArrangement = Arrangement.spacedBy(1.dp)
+                            ) {
+                                Text(
+                                    text = currentTab.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 18.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { onBranchClick() }
+                                        .testTag("header_branch_pill")
+                                ) {
+                                    Text(
+                                        text = if (branchCode.isNotBlank()) {
+                                            "$formattedBranch | ${DateUtils.toPersianDigits(branchCode)}"
+                                        } else {
+                                            formattedBranch
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                                        contentDescription = "تغییر شعبه",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
-                // End Action Buttons: Pure Icons ONLY (no box or border around Search & Alarm)
+                // Compact minimalist trailing controls
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    IconButton(
+                    if (onToggleDarkMode != null) {
+                        Surface(
+                            onClick = onToggleDarkMode,
+                            shape = RoundedCornerShape(11.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = if (extras.isDark) BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant) else null,
+                            shadowElevation = if (extras.isDark) 0.dp else 1.dp,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .testTag("header_dark_mode_btn")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (isDarkMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                    contentDescription = if (isDarkMode) "تغییر به حالت روز" else "تغییر به حالت شب",
+                                    tint = if (isDarkMode) extras.warning else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
                         onClick = onSearchClick,
+                        shape = RoundedCornerShape(11.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = if (extras.isDark) BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant) else null,
+                        shadowElevation = if (extras.isDark) 0.dp else 1.dp,
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(38.dp)
                             .testTag("header_search_btn")
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = "جستجو و اسکن کد اموال",
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.QrCodeScanner,
+                                contentDescription = "اسکن و جستجوی سریع اموال",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
                     }
 
                     Box(contentAlignment = Alignment.Center) {
-                        IconButton(
+                        Surface(
                             onClick = onNotificationClick,
+                            shape = RoundedCornerShape(11.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = if (extras.isDark) BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant) else null,
+                            shadowElevation = if (extras.isDark) 0.dp else 1.dp,
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(38.dp)
                                 .testTag("header_notif_btn")
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Notifications,
-                                contentDescription = "مرکز پایش و هشدارهای شعبه",
-                                tint = Color.White,
-                                modifier = Modifier.size(24.dp)
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Notifications,
+                                    contentDescription = "مرکز پایش و هشدارهای شعبه",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
                         }
                         if (alertCount > 0) {
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
-                                    .offset(x = (-6).dp, y = 6.dp)
-                                    .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
+                                    .offset(x = (-1).dp, y = 1.dp)
+                                    .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
                                     .clip(CircleShape)
-                                    .background(Color(0xFFEF4444))
-                                    .padding(horizontal = 4.dp),
+                                    .background(extras.error)
+                                    .padding(horizontal = 3.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(

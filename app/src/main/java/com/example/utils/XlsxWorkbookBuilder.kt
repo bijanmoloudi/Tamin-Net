@@ -5,17 +5,22 @@ import java.io.FileOutputStream
 import java.nio.charset.StandardCharsets
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.math.ceil
+import kotlin.math.round
 
 /**
  * Pure-Kotlin OOXML (.xlsx) Excel Workbook Generator engineered specifically for official Persian RTL reports.
  *
  * Features built into every generated .xlsx file:
  * - Native Excel Right-to-Left worksheet layout (`rightToLeft="1"`)
- * - Persian official typography (`B Nazanin` for Persian text, `Tahoma` bold for LTR asset codes/IPs/serials)
- * - Branded Tamin Cobalt title banner, teal subtitle bar, styled headers, alternating zebra rows, status colors & crisp borders
+ * - Official Persian + Bilingual typography:
+ *   - `B Titr` (`family="2"`, `charset="178"`) for title banners, section headers, column headers, and signatures
+ *   - `B Nazanin` (`family="2"`, `charset="178"`) for Persian table body cells
+ *   - `Calibri` (`family="2"`, no charset) for English/LTR codes, IP addresses, Hostnames, and serial numbers
+ * - Automatic Inline RichText (`<is><r><rPr>...`) splitting for mixed Persian + English cells
+ * - Automatic wrapped row height calculation (`ht`) based on text length and spanned column widths
  * - Complete print-ready A4 page setup (`paperSize="9"`, Landscape/Portrait, `fitToPage="1"`, `fitToWidth="1"`, `fitToHeight="0"`,
- *   horizontal centering, balanced margins, repeating print title rows `_xlnm.Print_Titles`, and Persian page number footer)
- * - Zero third-party library bloat (uses standard JVM ZipOutputStream)
+ *   horizontal centering, standard margins `0.35"` / `0.55"`, repeating print title rows `_xlnm.Print_Titles`, and Persian footer)
  */
 class XlsxWorkbookBuilder(
     private val sheetName: String,
@@ -42,6 +47,31 @@ class XlsxWorkbookBuilder(
         const val STYLE_SIGNATURE = 13
         const val STYLE_TEXT_CODE = 14
 
+        private val PERSIAN_REGEX = Regex("""[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]""")
+        private val LATIN_CHAR_REGEX = Regex("""[A-Za-z]""")
+        private val LATIN_RUN_REGEX = Regex("""[A-Za-z][A-Za-z0-9._/\-+]*([ \t]+[A-Za-z0-9][A-Za-z0-9._/\-+]*)*""")
+
+        private data class StyleFontMeta(
+            val persianFont: String,
+            val sizePt: Int,
+            val colorRgb: String,
+            val bold: Boolean,
+            val isCodeStyle: Boolean = false
+        )
+
+        private fun fontMetaForStyle(styleId: Int): StyleFontMeta = when (styleId) {
+            STYLE_TITLE_BANNER -> StyleFontMeta("B Titr", 15, "FFFFFFFF", bold = true)
+            STYLE_SUB_BANNER -> StyleFontMeta("B Titr", 12, "FF053D70", bold = true)
+            STYLE_META_LABEL, STYLE_SIGNATURE -> StyleFontMeta("B Titr", 11, "FF053D70", bold = true)
+            STYLE_TABLE_HEADER -> StyleFontMeta("B Titr", 11, "FFFFFFFF", bold = true)
+            STYLE_CODE_EVEN, STYLE_CODE_ODD, STYLE_TEXT_CODE ->
+                StyleFontMeta("B Nazanin", 10, "FF053D70", bold = true, isCodeStyle = true)
+            STYLE_ALERT -> StyleFontMeta("B Nazanin", 11, "FFB91C1C", bold = true)
+            STYLE_SUCCESS -> StyleFontMeta("B Nazanin", 11, "FF047857", bold = true)
+            STYLE_PLEDGE -> StyleFontMeta("B Nazanin", 11, "FF1E293B", bold = true)
+            else -> StyleFontMeta("B Nazanin", 11, "FF0F172A", bold = false)
+        }
+
         fun colLetter(zeroBasedCol: Int): String {
             var n = zeroBasedCol + 1
             val sb = StringBuilder()
@@ -64,7 +94,6 @@ class XlsxWorkbookBuilder(
                     '\'' -> sb.append("&apos;")
                     '\r' -> Unit
                     else -> {
-                        // Strip invalid XML 1.0 control chars except \t and \n
                         if (ch == '\t' || ch == '\n' || ch.code >= 0x20) {
                             sb.append(ch)
                         }
@@ -73,6 +102,102 @@ class XlsxWorkbookBuilder(
             }
             return sb.toString()
         }
+
+        private fun buildRunXml(
+            segment: String,
+            fontName: String,
+            sizePt: Int,
+            colorRgb: String,
+            bold: Boolean,
+            includeArabicCharset: Boolean
+        ): String {
+            val boldTag = if (bold) "<b/>" else ""
+            val charsetTag = if (includeArabicCharset) """<charset val="178"/>""" else ""
+            return """<r><rPr>$boldTag<sz val="$sizePt"/><color rgb="$colorRgb"/><rFont val="$fontName"/><family val="2"/>$charsetTag</rPr><t xml:space="preserve">${xmlEscape(segment)}</t></r>"""
+        }
+
+        internal fun buildInlineStringXml(text: String, styleId: Int): String {
+            val hasPersian = PERSIAN_REGEX.containsMatchIn(text)
+            val hasLatin = LATIN_CHAR_REGEX.containsMatchIn(text)
+            val meta = fontMetaForStyle(styleId)
+
+            // Mixed Persian + English cell -> split into native RichText runs
+            if (hasPersian && hasLatin) {
+                val sb = StringBuilder("<is>")
+                var cursor = 0
+                for (match in LATIN_RUN_REGEX.findAll(text)) {
+                    if (match.range.first > cursor) {
+                        val persianSeg = text.substring(cursor, match.range.first)
+                        sb.append(
+                            buildRunXml(
+                                segment = persianSeg,
+                                fontName = meta.persianFont,
+                                sizePt = meta.sizePt,
+                                colorRgb = meta.colorRgb,
+                                bold = meta.bold,
+                                includeArabicCharset = true
+                            )
+                        )
+                    }
+                    sb.append(
+                        buildRunXml(
+                            segment = match.value,
+                            fontName = "Calibri",
+                            sizePt = meta.sizePt,
+                            colorRgb = meta.colorRgb,
+                            bold = meta.bold,
+                            includeArabicCharset = false
+                        )
+                    )
+                    cursor = match.range.last + 1
+                }
+                if (cursor < text.length) {
+                    sb.append(
+                        buildRunXml(
+                            segment = text.substring(cursor),
+                            fontName = meta.persianFont,
+                            sizePt = meta.sizePt,
+                            colorRgb = meta.colorRgb,
+                            bold = meta.bold,
+                            includeArabicCharset = true
+                        )
+                    )
+                }
+                sb.append("</is>")
+                return sb.toString()
+            }
+
+            // Pure Latin text inside a Persian-styled column -> render cleanly in Calibri
+            if (!hasPersian && hasLatin && !meta.isCodeStyle) {
+                return "<is>${
+                    buildRunXml(
+                        segment = text,
+                        fontName = "Calibri",
+                        sizePt = meta.sizePt,
+                        colorRgb = meta.colorRgb,
+                        bold = meta.bold,
+                        includeArabicCharset = false
+                    )
+                }</is>"
+            }
+
+            // Pure Persian text inside a code-styled column -> render in B Nazanin with Arabic charset
+            if (hasPersian && !hasLatin && meta.isCodeStyle) {
+                return "<is>${
+                    buildRunXml(
+                        segment = text,
+                        fontName = meta.persianFont,
+                        sizePt = meta.sizePt,
+                        colorRgb = meta.colorRgb,
+                        bold = meta.bold,
+                        includeArabicCharset = true
+                    )
+                }</is>"
+            }
+
+            return """<is><t xml:space="preserve">${xmlEscape(text)}</t></is>"""
+        }
+
         fun sanitizeSheetName(raw: String, fallbackIndex: Int = 1): String {
             return raw
                 .replace(Regex("""[\\/*?:\[\]]"""), " ")
@@ -175,15 +300,15 @@ class XlsxWorkbookBuilder(
         private fun buildStylesXml(): String = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <fonts count="9">
-    <font><sz val="11"/><color rgb="FF0F172A"/><name val="B Nazanin"/><charset val="178"/></font>
-    <font><b/><sz val="15"/><color rgb="FFFFFFFF"/><name val="B Nazanin"/><charset val="178"/></font>
-    <font><b/><sz val="12"/><color rgb="FF053D70"/><name val="B Nazanin"/><charset val="178"/></font>
-    <font><b/><sz val="11"/><color rgb="FF053D70"/><name val="B Nazanin"/><charset val="178"/></font>
-    <font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="B Nazanin"/><charset val="178"/></font>
-    <font><b/><sz val="10"/><color rgb="FF053D70"/><name val="Tahoma"/></font>
-    <font><b/><sz val="11"/><color rgb="FFB91C1C"/><name val="B Nazanin"/><charset val="178"/></font>
-    <font><b/><sz val="11"/><color rgb="FF047857"/><name val="B Nazanin"/><charset val="178"/></font>
-    <font><b/><sz val="11"/><color rgb="FF1E293B"/><name val="B Nazanin"/><charset val="178"/></font>
+    <font><sz val="11"/><color rgb="FF0F172A"/><name val="B Nazanin"/><family val="2"/><charset val="178"/></font>
+    <font><b/><sz val="15"/><color rgb="FFFFFFFF"/><name val="B Titr"/><family val="2"/><charset val="178"/></font>
+    <font><b/><sz val="12"/><color rgb="FF053D70"/><name val="B Titr"/><family val="2"/><charset val="178"/></font>
+    <font><b/><sz val="11"/><color rgb="FF053D70"/><name val="B Titr"/><family val="2"/><charset val="178"/></font>
+    <font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="B Titr"/><family val="2"/><charset val="178"/></font>
+    <font><b/><sz val="10"/><color rgb="FF053D70"/><name val="Calibri"/><family val="2"/></font>
+    <font><b/><sz val="11"/><color rgb="FFB91C1C"/><name val="B Nazanin"/><family val="2"/><charset val="178"/></font>
+    <font><b/><sz val="11"/><color rgb="FF047857"/><name val="B Nazanin"/><family val="2"/><charset val="178"/></font>
+    <font><b/><sz val="11"/><color rgb="FF1E293B"/><name val="B Nazanin"/><family val="2"/><charset val="178"/></font>
   </fonts>
   <fills count="9">
     <fill><patternFill patternType="none"/></fill>
@@ -287,7 +412,21 @@ class XlsxWorkbookBuilder(
         rows.add(RowSpec(rowNum, heightPt, emptyList()))
     }
 
-    fun addRow(heightPt: Double = 24.0, cells: List<CellSpec>) {
+    private fun estimateWrappedLines(cell: CellSpec): Int {
+        if (cell.text.isEmpty()) return 1
+        val spanWidth = (cell.colIndex..(cell.colIndex + cell.mergeAcross)).sumOf { idx ->
+            columnWidths.getOrElse(idx) { 14.0 }
+        }
+        val charsPerLine = ((spanWidth - 2.0) * 0.92).coerceAtLeast(6.0)
+        var totalLines = 0
+        cell.text.split('\n').forEach { segment ->
+            val len = segment.length
+            totalLines += if (len == 0) 1 else ceil(len / charsPerLine).toInt().coerceAtLeast(1)
+        }
+        return totalLines.coerceAtLeast(1)
+    }
+
+    fun addRow(heightPt: Double = 24.0, cells: List<CellSpec>, autoHeight: Boolean = true) {
         val rowNum = rows.size + 1
         val expanded = mutableListOf<CellSpec>()
         cells.forEach { cell ->
@@ -302,15 +441,23 @@ class XlsxWorkbookBuilder(
                 }
             }
         }
-        rows.add(RowSpec(rowNum, heightPt, expanded.sortedBy { it.colIndex }))
+        val finalHeight = if (autoHeight && cells.isNotEmpty()) {
+            val maxLines = cells.maxOfOrNull { estimateWrappedLines(it) } ?: 1
+            val computed = maxOf(heightPt, if (maxLines <= 1) 27.0 else maxLines * 17.5 + 10.0)
+            round(computed * 10.0) / 10.0
+        } else {
+            heightPt
+        }
+        rows.add(RowSpec(rowNum, finalHeight, expanded.sortedBy { it.colIndex }))
     }
 
-    fun addSimpleRow(values: List<String>, styleForCol: (Int) -> Int, heightPt: Double = 24.0) {
+    fun addSimpleRow(values: List<String>, styleForCol: (Int) -> Int, heightPt: Double = 24.0, autoHeight: Boolean = true) {
         addRow(
             heightPt = heightPt,
             cells = values.mapIndexed { idx, value ->
                 CellSpec(colIndex = idx, text = value, styleId = styleForCol(idx))
-            }
+            },
+            autoHeight = autoHeight
         )
     }
 
@@ -332,7 +479,7 @@ class XlsxWorkbookBuilder(
             appendLine("""    <sheetView$tabSelectedAttr rightToLeft="1" workbookViewId="0"/>""")
         }
         appendLine("""  </sheetViews>""")
-        appendLine("""  <sheetFormatPr defaultRowHeight="22"/>""")
+        appendLine("""  <sheetFormatPr defaultRowHeight="27"/>""")
 
         // Columns
         appendLine("""  <cols>""")
@@ -351,7 +498,7 @@ class XlsxWorkbookBuilder(
                 if (cell.text.isEmpty()) {
                     appendLine("""      <c r="$ref" s="${cell.styleId}"/>""")
                 } else {
-                    appendLine("""      <c r="$ref" s="${cell.styleId}" t="inlineStr"><is><t xml:space="preserve">${xmlEscape(cell.text)}</t></is></c>""")
+                    appendLine("""      <c r="$ref" s="${cell.styleId}" t="inlineStr">${buildInlineStringXml(cell.text, cell.styleId)}</c>""")
                 }
             }
             appendLine("""    </row>""")
@@ -387,10 +534,10 @@ class XlsxWorkbookBuilder(
             appendLine("""  </dataValidations>""")
         }
 
-        // Complete Print Setup (A4, Fit all columns to 1 page wide, horizontal centered, page number footer)
+        // Complete Print Setup (A4, Fit all columns to 1 page wide, horizontal centered, standard margins, page footer)
         val orientation = if (landscape) "landscape" else "portrait"
         appendLine("""  <printOptions horizontalCentered="1" gridLines="0"/>""")
-        appendLine("""  <pageMargins left="0.35" right="0.35" top="0.45" bottom="0.55" header="0.25" footer="0.25"/>""")
+        appendLine("""  <pageMargins left="0.35" right="0.35" top="0.55" bottom="0.55" header="0.25" footer="0.25"/>""")
         appendLine("""  <pageSetup paperSize="9" orientation="$orientation" fitToWidth="1" fitToHeight="0"/>""")
         appendLine("""  <headerFooter>""")
         appendLine("""    <oddFooter>&amp;Lسامانه مدیریت اموال تأمین نت&amp;Cصفحه &amp;P از &amp;N&amp;Rچاپ رسمی شعبه</oddFooter>""")

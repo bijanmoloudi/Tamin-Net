@@ -20,23 +20,34 @@ object ExcelExportHelper {
         return File(exportDir, fileName)
     }
 
-    fun formatAssetSpecsForExport(asset: AssetEntity): String {
-        val isComputeOrServer = asset.category == "کامپیوتر" ||
-            asset.category == "تبلت و لپ‌تاپ" ||
-            (asset.category == "تجهیزات شبکه" && asset.computerType == "سرور")
-        if (isComputeOrServer) {
+    fun formatAssetSpecsForExport(
+        asset: AssetEntity,
+        employeesById: Map<Long, EmployeeEntity> = emptyMap()
+    ): String {
+        val normCategory = BranchPresets.normalizeCategoryKey(asset.category)
+        if (normCategory == "کامپیوتر") {
             return listOfNotNull(
-                asset.caseName.takeIf { it.isNotBlank() }?.let { "کیس: $it" },
+                asset.caseName.takeIf { it.isNotBlank() }?.let { "برند کیس: $it" },
                 asset.motherboard.takeIf { it.isNotBlank() }?.let { "مادربورد: $it" },
                 listOf(asset.cpuType, asset.cpuSeries).filter { it.isNotBlank() }.joinToString(" ").takeIf { it.isNotBlank() }?.let { "CPU: $it" },
                 asset.ramSize.takeIf { it.isNotBlank() }?.let { "RAM: $it" },
                 asset.storageDetails.takeIf { it.isNotBlank() }?.let { "حافظه: $it" }
             ).joinToString(" | ")
         }
-        return when (asset.category) {
+        return when (normCategory) {
             "مانیتور" -> asset.screenSize.takeIf { it.isNotBlank() }?.let { "سایز: $it" }.orEmpty()
-            "UPS" -> asset.powerRating.takeIf { it.isNotBlank() }?.let { "توان: $it" }.orEmpty()
-            "تلفن VoIP" -> asset.voipExtension.takeIf { it.isNotBlank() }?.let { "داخلی: $it" }.orEmpty()
+            "نظارتی" -> asset.screenSize.takeIf { it.isNotBlank() }?.let { "سایز: $it" } ?: asset.computerType
+            "ذخیره‌ساز" -> listOfNotNull(
+                asset.computerType.takeIf { it.isNotBlank() },
+                asset.storageDetails.takeIf { it.isNotBlank() }?.let { "ظرفیت: $it" }
+            ).joinToString(" | ")
+            "یو‌پی‌اس" -> asset.powerRating.takeIf { it.isNotBlank() }?.let { "توان: $it" }.orEmpty()
+            "تلفن" -> if (BranchPresets.isVoipPhone(asset.category, asset.computerType)) {
+                BranchPresets.resolveEffectiveVoipExtension(asset, employeesById)
+                    .takeIf { it.isNotBlank() }?.let { "داخلی: $it" }.orEmpty()
+            } else {
+                asset.computerType
+            }
             else -> asset.computerType
         }
     }
@@ -44,6 +55,7 @@ object ExcelExportHelper {
     private fun buildAssetsSheet(
         branch: BranchEntity?,
         assets: List<AssetEntity>,
+        employees: List<EmployeeEntity> = emptyList(),
         reportTitle: String = "فهرست اموال و دارایی‌های شعبه",
         sheetName: String = "فهرست اموال",
         includeSignatures: Boolean = true
@@ -51,15 +63,16 @@ object ExcelExportHelper {
         val orgTitle = branch?.orgTitle?.ifBlank { "سازمان تأمین اجتماعی" } ?: "سازمان تأمین اجتماعی"
         val branchTitle = branch?.branchName ?: "شعبه"
         val branchCode = DateUtils.toPersianDigits(branch?.branchCode.orEmpty().ifBlank { "---" })
-        val itOfficer = branch?.itOfficerName?.ifBlank { "مسئول فناوری اطلاعات" } ?: "مسئول فناوری اطلاعات"
+        val itOfficer = BranchPresets.resolveItOfficerName(branch?.itOfficerName, employees).ifBlank { "مسئول فناوری اطلاعات" }
         val todayShamsi = DateUtils.formatShamsiDate(System.currentTimeMillis())
+        val employeesById = employees.associateBy { it.id }
 
         val hasDualIp = !branch?.secondarySubnetPrefix.isNullOrBlank() || assets.any { it.secondaryIpAddress.isNotBlank() }
 
         val colWidths = if (hasDualIp) {
-            listOf(6.0, 14.0, 13.0, 13.0, 12.5, 15.0, 15.0, 25.0, 16.5, 10.0, 14.5, 14.5, 10.0, 17.0, 17.0, 13.0, 13.0, 20.0)
+            listOf(6.0, 14.0, 13.0, 13.0, 12.5, 15.0, 15.0, 24.0, 16.0, 10.0, 15.0, 15.0, 14.5, 10.0, 17.0, 17.0, 13.0, 13.0, 20.0)
         } else {
-            listOf(6.5, 15.0, 13.5, 13.5, 13.5, 16.0, 16.0, 27.0, 17.5, 11.0, 15.0, 11.0, 18.0, 18.0, 14.0, 13.5, 22.0)
+            listOf(6.5, 15.0, 13.5, 13.5, 13.5, 16.0, 16.0, 26.0, 17.0, 10.5, 16.0, 16.0, 11.0, 18.0, 18.0, 14.0, 13.5, 22.0)
         }
 
         val builder = XlsxWorkbookBuilder(
@@ -82,14 +95,14 @@ object ExcelExportHelper {
 
         val headers = if (hasDualIp) {
             listOf(
-                "ردیف", "کد اموال / شناسه", "وضعیت برچسب", "دسته‌بندی", "زیرنوع", "برند / نام کیس", "مدل / مادربورد",
-                "مشخصات فنی", "شماره سریال", "نود شبکه", "آدرس IP شعبه اصلی", "آدرس IP شعبه ادغامی", "داخلی VoIP",
+                "ردیف", "کد اموال / شناسه", "وضعیت برچسب", "دسته‌بندی", "زیرنوع", "برند / برند کیس", "مدل / مادربورد",
+                "مشخصات فنی", "شماره سریال", "نود شبکه", "نام سیستم (Hostname)", "آدرس IP شعبه اصلی", "آدرس IP شعبه ادغامی", "داخلی VoIP",
                 "تحویل‌گیرنده", "محل استقرار", "وضعیت", "تاریخ تحویل", "توضیحات"
             )
         } else {
             listOf(
-                "ردیف", "کد اموال / شناسه", "وضعیت برچسب", "دسته‌بندی", "زیرنوع", "برند / نام کیس", "مدل / مادربورد",
-                "مشخصات فنی", "شماره سریال", "نود شبکه", "آدرس IP", "داخلی VoIP",
+                "ردیف", "کد اموال / شناسه", "وضعیت برچسب", "دسته‌بندی", "زیرنوع", "برند / برند کیس", "مدل / مادربورد",
+                "مشخصات فنی", "شماره سریال", "نود شبکه", "نام سیستم (Hostname)", "آدرس IP", "داخلی VoIP",
                 "تحویل‌گیرنده", "محل استقرار", "وضعیت", "تاریخ تحویل", "توضیحات"
             )
         }
@@ -98,20 +111,28 @@ object ExcelExportHelper {
         if (assets.isEmpty()) {
             builder.addMergedBannerRow("هیچ تجهیزی برای نمایش در این گزارش ثبت نشده است.", XlsxWorkbookBuilder.STYLE_DATA_EVEN, 28.0)
         } else {
-            val codeCols = if (hasDualIp) listOf(1, 8, 9, 10, 11, 12) else listOf(1, 8, 9, 10, 11)
+            val codeCols = if (hasDualIp) listOf(1, 8, 9, 10, 11, 12, 13) else listOf(1, 8, 9, 10, 11, 12)
             val tagCol = 2
-            val statusCol = if (hasDualIp) 15 else 14
+            val statusCol = if (hasDualIp) 16 else 15
             assets.forEachIndexed { idx, asset ->
                 val isOdd = idx % 2 == 1
                 val isPcCase = asset.category == "کامپیوتر" && asset.computerType == "کیس"
                 val displayBrand = if (isPcCase) asset.caseName.ifBlank { "کیس اسمبل‌شده" } else asset.brand
                 val displayModel = if (isPcCase) asset.motherboard else asset.model
-                val specs = formatAssetSpecsForExport(asset).ifBlank { "---" }
+                val specs = formatAssetSpecsForExport(asset, employeesById).ifBlank { "---" }
                 val assignedDateText = if (asset.assignedDate > 0L) DateUtils.formatShamsiDate(asset.assignedDate) else "---"
-                val secondaryIpDisplay = if (BranchPresets.supportsDualIp(asset.category, asset.computerType)) {
+                val primaryIpDisplay = BranchPresets.formatIpDisplay(asset.ipAddress, asset.ipMode).ifBlank {
+                    if (BranchPresets.isVoipPhone(asset.category, asset.computerType) && asset.isNetworkEnabled) "DHCP" else "---"
+                }
+                val secondaryIpDisplay = if (BranchPresets.supportsDualIp(asset.category, asset.computerType) && !BranchPresets.isDhcpMode(asset.ipMode, asset.ipAddress)) {
                     asset.secondaryIpAddress.ifBlank { "---" }
                 } else {
                     "---"
+                }
+                val voipExtDisplay = if (BranchPresets.isVoipPhone(asset.category, asset.computerType)) {
+                    BranchPresets.resolveEffectiveVoipExtension(asset, employeesById).ifBlank { "---" }
+                } else {
+                    asset.voipExtension.ifBlank { "---" }
                 }
 
                 val values = buildList {
@@ -125,9 +146,10 @@ object ExcelExportHelper {
                     add(specs)
                     add(asset.serialNumber.ifBlank { "---" })
                     add(asset.networkNode.ifBlank { "---" })
-                    add(asset.ipAddress.ifBlank { "---" })
+                    add(asset.hostName.ifBlank { "---" })
+                    add(primaryIpDisplay)
                     if (hasDualIp) add(secondaryIpDisplay)
-                    add(asset.voipExtension.ifBlank { "---" })
+                    add(voipExtDisplay)
                     add(asset.currentEmployeeName.ifBlank { "انبار / بدون تخصیص" })
                     add(asset.currentLocationName.ifBlank { "---" })
                     add(asset.status)
@@ -159,13 +181,13 @@ object ExcelExportHelper {
                         0,
                         "تهیه و تنظیم (فناوری اطلاعات)\n$itOfficer\nتاریخ: $todayShamsi",
                         XlsxWorkbookBuilder.STYLE_SIGNATURE,
-                        mergeAcross = if (hasDualIp) 8 else 7
+                        mergeAcross = 8
                     ),
                     XlsxWorkbookBuilder.CellSpec(
-                        if (hasDualIp) 9 else 8,
+                        9,
                         "تأیید و امضای ریاست / معاونت شعبه\n$branchTitle\nمهر و امضاء",
                         XlsxWorkbookBuilder.STYLE_SIGNATURE,
-                        mergeAcross = 8
+                        mergeAcross = if (hasDualIp) 9 else 8
                     )
                 )
             )
@@ -176,12 +198,13 @@ object ExcelExportHelper {
     private fun buildMaintenanceSheet(
         branch: BranchEntity?,
         tickets: List<MaintenanceTicketEntity>,
+        employees: List<EmployeeEntity> = emptyList(),
         sheetName: String = "تعمیرات و تیکت‌ها"
     ): XlsxWorkbookBuilder {
         val orgTitle = branch?.orgTitle?.ifBlank { "سازمان تأمین اجتماعی" } ?: "سازمان تأمین اجتماعی"
         val branchTitle = branch?.branchName ?: "شعبه"
         val branchCode = DateUtils.toPersianDigits(branch?.branchCode.orEmpty().ifBlank { "---" })
-        val itOfficer = branch?.itOfficerName?.ifBlank { "مسئول فناوری اطلاعات" } ?: "مسئول فناوری اطلاعات"
+        val itOfficer = BranchPresets.resolveItOfficerName(branch?.itOfficerName, employees).ifBlank { "مسئول فناوری اطلاعات" }
         val todayShamsi = DateUtils.formatShamsiDate(System.currentTimeMillis())
         val totalCost = tickets.sumOf { it.costAmount }
 
@@ -260,6 +283,8 @@ object ExcelExportHelper {
     private fun buildNetworkSheet(
         branch: BranchEntity?,
         nodes: List<NetworkNodeEntity>,
+        assets: List<AssetEntity> = emptyList(),
+        employees: List<EmployeeEntity> = emptyList(),
         sheetName: String = "نقشه شبکه و پچ‌پنل"
     ): XlsxWorkbookBuilder {
         val orgTitle = branch?.orgTitle?.ifBlank { "سازمان تأمین اجتماعی" } ?: "سازمان تأمین اجتماعی"
@@ -268,12 +293,14 @@ object ExcelExportHelper {
         val todayShamsi = DateUtils.formatShamsiDate(System.currentTimeMillis())
         val activeCount = nodes.count { it.status == "active" }
         val faultyCount = nodes.count { it.status == "faulty" }
+        val assetsByNode = assets.filter { it.networkNode.isNotBlank() }.groupBy { it.networkNode.trim().uppercase() }
+        val employeesById = employees.associateBy { it.id }
 
         val hasDualIp = !branch?.secondarySubnetPrefix.isNullOrBlank() || nodes.any { it.secondaryIpAddress.isNotBlank() }
         val nodeColWidths = if (hasDualIp) {
-            listOf(6.0, 11.0, 10.0, 10.0, 14.0, 24.0, 15.0, 15.0, 20.0, 18.0)
+            listOf(6.0, 10.5, 9.5, 9.5, 13.5, 28.0, 15.5, 15.0, 14.5, 19.0, 17.0)
         } else {
-            listOf(8.0, 12.0, 11.0, 11.0, 16.0, 26.0, 17.0, 22.0, 20.0)
+            listOf(7.0, 11.5, 10.5, 10.5, 15.0, 30.0, 16.5, 16.5, 21.0, 19.0)
         }
 
         val builder = XlsxWorkbookBuilder(
@@ -284,7 +311,7 @@ object ExcelExportHelper {
             freezeTopRows = 4
         )
 
-        builder.addMergedBannerRow("$orgTitle | نقشه نودهای شبکه، پچ‌پنل و آدرس‌های IP استاتیک", XlsxWorkbookBuilder.STYLE_TITLE_BANNER, 34.0)
+        builder.addMergedBannerRow("$orgTitle | نقشه نودهای شبکه، پچ‌پنل و آدرس‌های IP (استاتیک / DHCP)", XlsxWorkbookBuilder.STYLE_TITLE_BANNER, 34.0)
         builder.addMergedBannerRow(
             "شعبه: $branchTitle  |  کد شعبه: $branchCode  |  تاریخ گزارش: $todayShamsi  |  پورت‌های فعال: ${DateUtils.formatNumber(activeCount)} از ${DateUtils.formatNumber(nodes.size)}  |  خراب: ${DateUtils.formatNumber(faultyCount)}",
             XlsxWorkbookBuilder.STYLE_SUB_BANNER,
@@ -293,9 +320,9 @@ object ExcelExportHelper {
         builder.addBlankRow(8.0)
 
         val nodeHeaders = if (hasDualIp) {
-            listOf("ردیف", "کد نود", "پچ‌پنل", "شماره پورت", "وضعیت پورت", "دستگاه متصل", "آدرس IP شعبه اصلی", "آدرس IP شعبه ادغامی", "کاربر / واحد", "موقعیت رک")
+            listOf("ردیف", "کد نود", "پچ‌پنل", "شماره پورت", "وضعیت پورت", "دستگاه متصل (دیتا / VoIP)", "نام سیستم (Hostname)", "آدرس IP شعبه اصلی", "آدرس IP شعبه ادغامی", "کاربر / واحد", "موقعیت رک")
         } else {
-            listOf("ردیف", "کد نود", "پچ‌پنل", "شماره پورت", "وضعیت پورت", "دستگاه متصل", "آدرس IP", "کاربر / واحد", "موقعیت رک")
+            listOf("ردیف", "کد نود", "پچ‌پنل", "شماره پورت", "وضعیت پورت", "دستگاه متصل (دیتا / VoIP)", "نام سیستم (Hostname)", "آدرس IP", "کاربر / واحد", "موقعیت رک")
         }
         builder.addSimpleRow(
             values = nodeHeaders,
@@ -306,7 +333,7 @@ object ExcelExportHelper {
         if (nodes.isEmpty()) {
             builder.addMergedBannerRow("هیچ نود شبکه‌ای در این شعبه ثبت نشده است.", XlsxWorkbookBuilder.STYLE_DATA_EVEN, 28.0)
         } else {
-            val nodeCodeCols = if (hasDualIp) listOf(1, 2, 6, 7) else listOf(1, 2, 6)
+            val nodeCodeCols = if (hasDualIp) listOf(1, 2, 6, 7, 8) else listOf(1, 2, 6, 7)
             nodes.forEachIndexed { idx, n ->
                 val isOdd = idx % 2 == 1
                 val statusLabel = when (n.status) {
@@ -315,15 +342,37 @@ object ExcelExportHelper {
                     "faulty" -> "خراب / قطع"
                     else -> "آزاد"
                 }
+                val linked = assetsByNode[n.nodeCode.trim().uppercase()].orEmpty()
+                val primaryData = linked.firstOrNull { !BranchPresets.isVoipPhone(it.category, it.computerType) }
+                val voipPartner = linked.firstOrNull { BranchPresets.isVoipPhone(it.category, it.computerType) }
+                val deviceTitleDisplay = buildString {
+                    append(n.connectedDeviceTitle.ifBlank { "---" })
+                    if (primaryData != null && voipPartner != null) {
+                        val voipModel = "${voipPartner.brand} ${voipPartner.model}".trim().ifBlank { voipPartner.category }
+                        val voipExt = BranchPresets.resolveEffectiveVoipExtension(voipPartner, employeesById)
+                        val voipIp = BranchPresets.formatIpDisplay(voipPartner.ipAddress, voipPartner.ipMode).ifBlank { "DHCP" }
+                        append("  +  VoIP: $voipModel")
+                        if (voipExt.isNotBlank()) append(" (داخلی $voipExt)")
+                        append(" [$voipIp]")
+                    } else if (n.secondaryConnectedDeviceTitle.isNotBlank()) {
+                        val secondaryIp = BranchPresets.formatIpDisplay(n.secondaryAssetIpAddress).ifBlank { "DHCP" }
+                        append("  +  ${n.secondaryConnectedDeviceTitle} [$secondaryIp]")
+                    }
+                }
+                val effectiveHostName = n.hostName.ifBlank { primaryData?.hostName.orEmpty() }.ifBlank { "---" }
+                val primaryIpDisplay = BranchPresets.formatIpDisplay(n.ipAddress).ifBlank { "---" }
+                val secondaryIpDisplay = if (BranchPresets.isDhcpIp(n.ipAddress)) "---" else n.secondaryIpAddress.ifBlank { "---" }
+
                 val rowValues = buildList {
                     add(DateUtils.formatNumber(idx + 1))
                     add(n.nodeCode)
                     add(n.patchPanel)
                     add(DateUtils.formatNumber(n.portNumber))
                     add(statusLabel)
-                    add(n.connectedDeviceTitle.ifBlank { "---" })
-                    add(n.ipAddress.ifBlank { "---" })
-                    if (hasDualIp) add(n.secondaryIpAddress.ifBlank { "---" })
+                    add(deviceTitleDisplay)
+                    add(effectiveHostName)
+                    add(primaryIpDisplay)
+                    if (hasDualIp) add(secondaryIpDisplay)
                     add(n.locationOrUser.ifBlank { "---" })
                     add(n.rackLocation.ifBlank { "---" })
                 }
@@ -502,7 +551,7 @@ object ExcelExportHelper {
         val branchTitle = branch?.branchName ?: "شعبه"
         val branchCode = DateUtils.toPersianDigits(branch?.branchCode.orEmpty().ifBlank { "---" })
         val provinceCity = listOf(branch?.province.orEmpty(), branch?.city.orEmpty()).filter { it.isNotBlank() }.joinToString(" / ").ifBlank { "---" }
-        val itOfficer = branch?.itOfficerName?.ifBlank { "مسئول فناوری اطلاعات" } ?: "مسئول فناوری اطلاعات"
+        val itOfficer = BranchPresets.resolveItOfficerName(branch?.itOfficerName, employees).ifBlank { "مسئول فناوری اطلاعات" }
         val todayShamsi = DateUtils.formatShamsiDate(System.currentTimeMillis())
 
         val assignedAssets = assets.count { it.status.startsWith("فعال") }
@@ -664,11 +713,11 @@ object ExcelExportHelper {
             )
             val sheets = listOf(
                 buildExecutiveSummarySheet(branch, assets, employees, tickets, nodes, consumables, issues),
-                buildAssetsSheet(branch, assets, sheetName = "فهرست اموال"),
-                buildMaintenanceSheet(branch, tickets, sheetName = "تعمیرات و تیکت‌ها"),
-                buildNetworkSheet(branch, nodes, sheetName = "نقشه شبکه و پچ‌پنل"),
+                buildAssetsSheet(branch, assets, employees = employees, sheetName = "فهرست اموال"),
+                buildMaintenanceSheet(branch, tickets, employees = employees, sheetName = "تعمیرات و تیکت‌ها"),
+                buildNetworkSheet(branch, nodes, assets = assets, employees = employees, sheetName = "نقشه شبکه و پچ‌پنل"),
                 buildConsumablesSheet(branch, consumables, issues, sheetName = "انبار قطعات مصرفی", includeIssuesSection = false),
-                buildConsumableIssuesSheet(branch, issues, sheetName = "سوابق تحویل مصرفی")
+                buildConsumableIssuesSheet(branch, issues, employees = employees, sheetName = "سوابق تحویل مصرفی")
             )
             XlsxWorkbookBuilder.writeMultiSheetWorkbook(file, sheets)
             file
@@ -685,11 +734,12 @@ object ExcelExportHelper {
         context: Context,
         branch: BranchEntity?,
         assets: List<AssetEntity>,
-        reportTitle: String = "فهرست اموال و دارایی‌های شعبه"
+        reportTitle: String = "فهرست اموال و دارایی‌های شعبه",
+        employees: List<EmployeeEntity> = emptyList()
     ): File? {
         return try {
             val file = prepareFile(context, "TaminNet_Assets_${branch?.branchCode ?: "Branch"}")
-            val builder = buildAssetsSheet(branch, assets, reportTitle = reportTitle, sheetName = "فهرست اموال شعبه")
+            val builder = buildAssetsSheet(branch, assets, employees = employees, reportTitle = reportTitle, sheetName = "فهرست اموال شعبه")
             builder.writeToFile(file)
             file
         } catch (e: Exception) {
@@ -705,7 +755,8 @@ object ExcelExportHelper {
         context: Context,
         branch: BranchEntity?,
         employee: EmployeeEntity,
-        assets: List<AssetEntity>
+        assets: List<AssetEntity>,
+        employees: List<EmployeeEntity> = listOf(employee)
     ): File? {
         return try {
             val safeId = employee.personnelNumber.ifBlank { employee.id.toString() }
@@ -713,7 +764,7 @@ object ExcelExportHelper {
             val orgTitle = branch?.orgTitle?.ifBlank { "سازمان تأمین اجتماعی" } ?: "سازمان تأمین اجتماعی"
             val branchTitle = branch?.branchName ?: "شعبه"
             val branchCode = DateUtils.toPersianDigits(branch?.branchCode.orEmpty().ifBlank { "---" })
-            val itOfficer = branch?.itOfficerName?.ifBlank { "مسئول فناوری اطلاعات" } ?: "مسئول فناوری اطلاعات"
+            val itOfficer = BranchPresets.resolveItOfficerName(branch?.itOfficerName, employees).ifBlank { "مسئول فناوری اطلاعات" }
             val todayShamsi = DateUtils.formatShamsiDate(System.currentTimeMillis())
 
             val builder = XlsxWorkbookBuilder(
@@ -753,7 +804,7 @@ object ExcelExportHelper {
             builder.addBlankRow(8.0)
 
             builder.addSimpleRow(
-                values = listOf("ردیف", "کد اموال", "نوع تجهیز", "برند و مدل / کیس", "مشخصات فنی", "شماره سریال", "نود شبکه", "آدرس IP", "وضعیت"),
+                values = listOf("ردیف", "کد اموال", "نوع تجهیز", "برند و مدل / برند کیس", "مشخصات فنی", "شماره سریال", "نود شبکه", "آدرس IP", "وضعیت"),
                 styleForCol = { XlsxWorkbookBuilder.STYLE_TABLE_HEADER },
                 heightPt = 28.0
             )
@@ -761,6 +812,7 @@ object ExcelExportHelper {
             if (assets.isEmpty()) {
                 builder.addMergedBannerRow("هیچ تجهیزی در حال حاضر به نام این همکار ثبت نشده است.", XlsxWorkbookBuilder.STYLE_DATA_EVEN, 28.0)
             } else {
+                val empMap = mapOf(employee.id to employee)
                 assets.forEachIndexed { idx, asset ->
                     val isOdd = idx % 2 == 1
                     val isPcCase = asset.category == "کامپیوتر" && asset.computerType == "کیس"
@@ -772,10 +824,11 @@ object ExcelExportHelper {
                     } else {
                         "${asset.brand} ${asset.model}".trim().ifBlank { "---" }
                     }
-                    val specs = formatAssetSpecsForExport(asset).ifBlank { "---" }
+                    val specs = formatAssetSpecsForExport(asset, empMap).ifBlank { "---" }
                     val categoryLabel = if (asset.computerType.isNotBlank()) "${asset.category} | ${asset.computerType}" else asset.category
 
-                    val effectiveSecondaryIp = if (BranchPresets.supportsDualIp(asset.category, asset.computerType)) {
+                    val formattedPrimaryIp = BranchPresets.formatIpDisplay(asset.ipAddress, asset.ipMode)
+                    val effectiveSecondaryIp = if (BranchPresets.supportsDualIp(asset.category, asset.computerType) && !BranchPresets.isDhcpMode(asset.ipMode, asset.ipAddress)) {
                         asset.secondaryIpAddress
                     } else {
                         ""
@@ -789,7 +842,7 @@ object ExcelExportHelper {
                             specs,
                             asset.serialNumber.ifBlank { "---" },
                             asset.networkNode.ifBlank { "---" },
-                            listOf(asset.ipAddress, effectiveSecondaryIp)
+                            listOf(formattedPrimaryIp, effectiveSecondaryIp)
                                 .filter { it.isNotBlank() }
                                 .joinToString(" / ")
                                 .ifBlank { "---" },
@@ -856,11 +909,13 @@ object ExcelExportHelper {
     fun exportNetworkNodesToExcel(
         context: Context,
         branch: BranchEntity?,
-        nodes: List<NetworkNodeEntity>
+        nodes: List<NetworkNodeEntity>,
+        assets: List<AssetEntity> = emptyList(),
+        employees: List<EmployeeEntity> = emptyList()
     ): File? {
         return try {
             val file = prepareFile(context, "TaminNet_Network_${branch?.branchCode ?: "Branch"}")
-            val builder = buildNetworkSheet(branch, nodes, sheetName = "نقشه شبکه و پچ‌پنل")
+            val builder = buildNetworkSheet(branch, nodes, assets = assets, employees = employees, sheetName = "نقشه شبکه و پچ‌پنل")
             builder.writeToFile(file)
             file
         } catch (e: Exception) {
@@ -892,13 +947,14 @@ object ExcelExportHelper {
     private fun buildConsumableIssuesSheet(
         branch: BranchEntity?,
         issues: List<ConsumableIssueEntity>,
+        employees: List<EmployeeEntity> = emptyList(),
         reportTitle: String = "گزارش سوابق تحویل و گردش سریال قطعات مصرفی",
         sheetName: String = "سوابق تحویل اقلام مصرفی"
     ): XlsxWorkbookBuilder {
         val orgTitle = branch?.orgTitle?.ifBlank { "سازمان تأمین اجتماعی" } ?: "سازمان تأمین اجتماعی"
         val branchTitle = branch?.branchName ?: "شعبه"
         val branchCode = DateUtils.toPersianDigits(branch?.branchCode.orEmpty().ifBlank { "---" })
-        val itOfficer = branch?.itOfficerName?.ifBlank { "مسئول فناوری اطلاعات" } ?: "مسئول فناوری اطلاعات"
+        val itOfficer = BranchPresets.resolveItOfficerName(branch?.itOfficerName, employees).ifBlank { "مسئول فناوری اطلاعات" }
         val todayShamsi = DateUtils.formatShamsiDate(System.currentTimeMillis())
 
         val builder = XlsxWorkbookBuilder(
@@ -975,11 +1031,108 @@ object ExcelExportHelper {
         context: Context,
         branch: BranchEntity?,
         issues: List<ConsumableIssueEntity>,
-        reportTitle: String = "گزارش سوابق تحویل و گردش سریال قطعات مصرفی"
+        reportTitle: String = "گزارش سوابق تحویل و گردش سریال قطعات مصرفی",
+        employees: List<EmployeeEntity> = emptyList()
     ): File? {
         return try {
             val file = prepareFile(context, "TaminNet_ConsumableIssues_${branch?.branchCode ?: "Branch"}")
-            val builder = buildConsumableIssuesSheet(branch, issues, reportTitle = reportTitle)
+            val builder = buildConsumableIssuesSheet(branch, issues, employees = employees, reportTitle = reportTitle)
+            builder.writeToFile(file)
+            file
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+    /**
+     * 7. Filtered / Full Branch Employees Directory Report (.xlsx, RTL, A4 Landscape, Print-Ready)
+     */
+    fun exportEmployeesListToExcel(
+        context: Context,
+        branch: BranchEntity?,
+        employees: List<EmployeeEntity>,
+        assets: List<AssetEntity> = emptyList(),
+        reportTitle: String = "فهرست پرسنل و همکاران شعبه"
+    ): File? {
+        return try {
+            val file = prepareFile(context, "TaminNet_Employees_${branch?.branchCode ?: "Branch"}")
+            val orgTitle = branch?.orgTitle?.ifBlank { "سازمان تأمین اجتماعی" } ?: "سازمان تأمین اجتماعی"
+            val branchTitle = branch?.branchName ?: "شعبه"
+            val branchCode = DateUtils.toPersianDigits(branch?.branchCode.orEmpty().ifBlank { "---" })
+            val itOfficer = BranchPresets.resolveItOfficerName(branch?.itOfficerName, employees).ifBlank { "مسئول فناوری اطلاعات" }
+            val todayShamsi = DateUtils.formatShamsiDate(System.currentTimeMillis())
+            val assetsByEmployee = assets.filter { it.currentEmployeeId != null }.groupBy { it.currentEmployeeId }
+
+            val builder = XlsxWorkbookBuilder(
+                sheetName = "فهرست پرسنل شعبه",
+                columnWidths = listOf(6.5, 22.0, 14.0, 15.0, 15.0, 18.0, 20.0, 11.0, 12.0, 30.0),
+                landscape = true,
+                repeatHeaderEndRow = 4,
+                freezeTopRows = 4
+            )
+
+            builder.addMergedBannerRow("$orgTitle | $reportTitle", XlsxWorkbookBuilder.STYLE_TITLE_BANNER, 34.0)
+            builder.addMergedBannerRow(
+                "شعبه: $branchTitle  |  کد شعبه: $branchCode  |  مسئول فناوری اطلاعات: $itOfficer  |  تاریخ گزارش: $todayShamsi  |  تعداد کل: ${DateUtils.formatNumber(employees.size)} نفر",
+                XlsxWorkbookBuilder.STYLE_SUB_BANNER,
+                25.0
+            )
+            builder.addBlankRow(8.0)
+
+            builder.addSimpleRow(
+                values = listOf(
+                    "ردیف", "نام و نام خانوادگی", "شماره پرسنلی", "کد ملی", "تلفن همراه",
+                    "واحد سازمانی", "سمت سازمانی", "داخلی تلفن", "تعداد تجهیزات", "خلاصه تجهیزات تحویلی"
+                ),
+                styleForCol = { XlsxWorkbookBuilder.STYLE_TABLE_HEADER },
+                heightPt = 28.0
+            )
+
+            if (employees.isEmpty()) {
+                builder.addMergedBannerRow("هیچ همکاری برای نمایش در این گزارش یافت نشد.", XlsxWorkbookBuilder.STYLE_DATA_EVEN, 28.0)
+            } else {
+                employees.forEachIndexed { idx, emp ->
+                    val isOdd = idx % 2 == 1
+                    val empAssets = assetsByEmployee[emp.id].orEmpty()
+                    val assetSummary = empAssets.joinToString(" | ") { a ->
+                        val title = a.computerType.ifBlank { a.category }
+                        "$title (${a.assetCode})"
+                    }.ifBlank { "---" }
+
+                    builder.addSimpleRow(
+                        values = listOf(
+                            DateUtils.formatNumber(idx + 1),
+                            emp.fullName,
+                            emp.personnelNumber.ifBlank { "---" },
+                            emp.nationalCode.ifBlank { "---" },
+                            emp.phoneNumber.ifBlank { "---" },
+                            emp.defaultLocation.ifBlank { "---" },
+                            emp.roleTitle.ifBlank { "---" },
+                            emp.extensionNumber.ifBlank { "---" },
+                            DateUtils.formatNumber(empAssets.size),
+                            assetSummary
+                        ),
+                        styleForCol = { col ->
+                            when {
+                                col in listOf(2, 3, 4, 7) -> if (isOdd) XlsxWorkbookBuilder.STYLE_CODE_ODD else XlsxWorkbookBuilder.STYLE_CODE_EVEN
+                                col == 8 && empAssets.isNotEmpty() -> XlsxWorkbookBuilder.STYLE_SUCCESS
+                                else -> if (isOdd) XlsxWorkbookBuilder.STYLE_DATA_ODD else XlsxWorkbookBuilder.STYLE_DATA_EVEN
+                            }
+                        },
+                        heightPt = 25.0
+                    )
+                }
+            }
+
+            builder.addBlankRow(10.0)
+            builder.addRow(
+                heightPt = 58.0,
+                cells = listOf(
+                    XlsxWorkbookBuilder.CellSpec(0, "تهیه و تنظیم (فناوری اطلاعات)\n$itOfficer\nتاریخ: $todayShamsi", XlsxWorkbookBuilder.STYLE_SIGNATURE, mergeAcross = 4),
+                    XlsxWorkbookBuilder.CellSpec(5, "تأیید و امضای ریاست / معاونت شعبه\n$branchTitle\nمهر و امضاء", XlsxWorkbookBuilder.STYLE_SIGNATURE, mergeAcross = 4)
+                )
+            )
             builder.writeToFile(file)
             file
         } catch (e: Exception) {

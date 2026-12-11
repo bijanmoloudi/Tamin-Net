@@ -5,6 +5,8 @@ import androidx.compose.material.icons.filled.AccountBalance as FilledAccountBal
 import androidx.compose.material.icons.filled.AddBusiness as FilledAddBusiness
 import androidx.compose.material.icons.filled.Assessment as FilledAssessment
 import androidx.compose.material.icons.filled.BuildCircle as FilledBuildCircle
+import androidx.compose.material.icons.filled.Dashboard as FilledDashboard
+import androidx.compose.material.icons.filled.GridView as FilledGridView
 import androidx.compose.material.icons.filled.Inventory as FilledInventory
 import androidx.compose.material.icons.filled.Lan as FilledLan
 import androidx.compose.material.icons.filled.People as FilledPeople
@@ -17,6 +19,9 @@ val Icons.Rounded.AccountBalance: ImageVector get() = Icons.Filled.FilledAccount
 val Icons.Rounded.AddBusiness: ImageVector get() = Icons.Filled.FilledAddBusiness
 val Icons.Rounded.Assessment: ImageVector get() = Icons.Filled.FilledAssessment
 val Icons.Rounded.BuildCircle: ImageVector get() = Icons.Filled.FilledBuildCircle
+val Icons.Rounded.Dashboard: ImageVector get() = Icons.Filled.FilledDashboard
+val Icons.Rounded.GridView: ImageVector get() = Icons.Filled.FilledGridView
+val Icons.Rounded.Apps: ImageVector get() = Icons.Filled.FilledGridView
 val Icons.Rounded.Groups: ImageVector get() = Icons.Filled.FilledPeople
 val Icons.Rounded.Inventory: ImageVector get() = Icons.Filled.FilledInventory
 val Icons.Rounded.Inventory2: ImageVector get() = Icons.Filled.FilledInventory

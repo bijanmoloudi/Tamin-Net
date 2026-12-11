@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -10,7 +9,9 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -26,19 +27,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entities.AssetEntity
-import com.example.ui.components.ConfirmActionDialog
+import com.example.data.local.entities.EmployeeEntity
+import com.example.ui.components.*
 import com.example.ui.theme.*
 import com.example.utils.BranchPresets
 import com.example.utils.DateUtils
 import com.example.viewmodel.AppViewModel
 import com.example.viewmodel.AssetSortOption
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AssetCatalogScreen(
     viewModel: AppViewModel,
     isTablet: Boolean = false
 ) {
     val allAssets by viewModel.allAssets.collectAsState()
+    val allEmployees by viewModel.allEmployees.collectAsState()
     val filteredAssets by viewModel.filteredAssets.collectAsState()
     val allLocations by viewModel.allLocations.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
@@ -48,8 +52,11 @@ fun AssetCatalogScreen(
     val selectedTag by viewModel.selectedTagFilter.collectAsState()
     val sortOption by viewModel.sortOption.collectAsState()
 
-    var showSortMenu by remember { mutableStateOf(false) }
-    var showLocationMenu by remember { mutableStateOf(false) }
+    val extras = LocalThemeExtras.current
+    val employeesById = remember(allEmployees) { allEmployees.associateBy { it.id } }
+
+    var showFilterSheet by remember { mutableStateOf(false) }
+    var showOverflowSheet by remember { mutableStateOf(false) }
     var assetToDelete by remember { mutableStateOf<AssetEntity?>(null) }
 
     val statusFilters = remember(allAssets) {
@@ -64,20 +71,76 @@ fun AssetCatalogScreen(
 
     val labeledCount = remember(allAssets) { allAssets.count { it.hasAssetTag } }
     val unlabeledCount = remember(allAssets) { allAssets.count { !it.hasAssetTag } }
-
     val categories = remember { listOf("همه") + BranchPresets.assetCategories }
+
+    val secondaryFilterCount = listOf(
+        selectedCategory != "همه",
+        selectedLocation != "همه",
+        selectedTag != "همه",
+        sortOption != AssetSortOption.NEWEST
+    ).count { it }
+
+    val hasActiveAssetFilter = selectedLocation != "همه" ||
+        selectedCategory != "همه" ||
+        selectedStatus != "همه" ||
+        selectedTag != "همه" ||
+        searchQuery.isNotBlank()
+
+    fun duplicateAsset(asset: AssetEntity) {
+        viewModel.showAddEditAssetDialog.value = asset.copy(
+            id = 0L,
+            assetCode = if (asset.hasAssetTag) viewModel.createEmptyAssetDraft(category = asset.category).assetCode else "",
+            hasAssetTag = asset.hasAssetTag,
+            serialNumber = "",
+            networkNode = "",
+            hostName = "",
+            ipMode = BranchPresets.defaultIpModeForAsset(asset.category, asset.computerType),
+            ipAddress = if (BranchPresets.defaultIpModeForAsset(asset.category, asset.computerType) == BranchPresets.IP_MODE_DHCP) BranchPresets.DHCP_IP_VALUE else "",
+            secondaryIpAddress = "",
+            macAddress = "",
+            voipExtension = "",
+            isNetworkEnabled = BranchPresets.isNetworkDefaultCategory(asset.category, asset.computerType),
+            status = "موجود در انبار",
+            currentEmployeeId = null,
+            currentEmployeeName = ""
+        )
+    }
+
+    fun assignAndRegister(asset: AssetEntity) {
+        if (asset.currentEmployeeId == null && asset.currentEmployeeName.isBlank()) {
+            viewModel.showToast("برای این تجهیز همکار تحویل‌گیرنده‌ای ثبت نشده است.")
+        } else {
+            val resolvedLoc = asset.currentLocationName.ifBlank {
+                employeesById[asset.currentEmployeeId]?.defaultLocation.orEmpty()
+            }
+            viewModel.showAddEditAssetDialog.value = viewModel.createEmptyAssetDraft().copy(
+                currentEmployeeId = asset.currentEmployeeId,
+                currentEmployeeName = asset.currentEmployeeName,
+                currentLocationName = resolvedLoc,
+                status = "فعال - تحویل"
+            )
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         floatingActionButton = {
-            ExtendedFloatingActionButton(
+            FloatingActionButton(
                 onClick = { viewModel.showAddEditAssetDialog.value = viewModel.createEmptyAssetDraft() },
-                icon = { Icon(Icons.Rounded.Add, contentDescription = "ثبت تجهیز جدید") },
-                text = { Text("ثبت تجهیز") },
-                containerColor = BrandNavyPrimary,
-                contentColor = Color.White,
-                modifier = Modifier.testTag("fab_add_asset")
-            )
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = RoundedCornerShape(16.dp),
+                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
+                modifier = Modifier
+                    .size(54.dp)
+                    .testTag("fab_add_asset")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = "ثبت تجهیز جدید",
+                    modifier = Modifier.size(26.dp)
+                )
+            }
         }
     ) { innerPadding ->
         Column(
@@ -86,329 +149,185 @@ fun AssetCatalogScreen(
                 .padding(innerPadding)
                 .testTag("asset_catalog_screen")
         ) {
-            // Search & Quick Controls Bar
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 2.dp
+            // Slim canvas-integrated Search + Capsule Status Strip (~92dp total)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = if (isTablet) 24.dp else 14.dp)
+                    .padding(top = 6.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = if (isTablet) 24.dp else 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { viewModel.setSearchQuery(it) },
+                ModernSearchBarRow(
+                    query = searchQuery,
+                    onQueryChange = { viewModel.setSearchQuery(it) },
+                    placeholder = "جستجو کد اموال، سریال، IP، همکار...",
+                    searchTestTag = "asset_search_input",
+                    onScanClick = { viewModel.showBarcodeScanModal.value = true },
+                    activeFilterCount = secondaryFilterCount,
+                    onFilterClick = { showFilterSheet = true },
+                    filterTestTag = "asset_location_filter_btn",
+                    overflowContent = {
+                        Surface(
+                            onClick = { showOverflowSheet = true },
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier
-                                .weight(1f)
-                                .testTag("asset_search_input"),
-                            placeholder = {
+                                .size(44.dp)
+                                .testTag("asset_export_excel_btn")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = "گزینه‌ها و خروجی اکسل",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                )
+
+                // Sleek capsule status pills
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    items(statusFilters) { (label, count) ->
+                        val selected = selectedStatus == label
+                        val dotColor = when (label) {
+                            "تحویل‌شده" -> extras.success
+                            "در انبار" -> extras.info
+                            "در تعمیر" -> extras.warning
+                            "اسقاط" -> extras.error
+                            else -> MaterialTheme.colorScheme.primary
+                        }
+                        Surface(
+                            onClick = { viewModel.setStatusFilter(label) },
+                            shape = RoundedCornerShape(11.dp),
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                            shadowElevation = if (!extras.isDark && !selected) 0.5.dp else 0.dp
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                if (label != "همه") {
+                                    StatusDot(
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else dotColor,
+                                        size = 6.dp
+                                    )
+                                }
                                 Text(
-                                    "جستجو کد اموال، سریال، IP، همکار یا واحد...",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    text = "$label (${DateUtils.formatNumber(count)})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    maxLines = 1
                                 )
-                            },
-                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                            trailingIcon = {
-                                if (searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { viewModel.setSearchQuery("") }) {
-                                        Icon(Icons.Rounded.Close, contentDescription = "پاک کردن جستجو")
-                                    }
-                                }
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp)
-                        )
-
-                        // Location Filter Dropdown Button
-                        Box {
-                            FilledTonalIconButton(
-                                onClick = { showLocationMenu = true },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("asset_location_filter_btn"),
-                                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                    containerColor = if (selectedLocation != "همه") MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
-                                )
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MeetingRoom,
-                                    contentDescription = "فیلتر واحد استقرار",
-                                    tint = if (selectedLocation != "همه") MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = showLocationMenu,
-                                onDismissRequest = { showLocationMenu = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("همه واحدها") },
-                                    onClick = {
-                                        viewModel.setLocationFilter("همه")
-                                        showLocationMenu = false
-                                    }
-                                )
-                                allLocations.forEach { loc ->
-                                    DropdownMenuItem(
-                                        text = { Text(loc.name) },
-                                        onClick = {
-                                            viewModel.setLocationFilter(loc.name)
-                                            showLocationMenu = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        // Sort Menu Button (Real working sort!)
-                        Box {
-                            FilledTonalIconButton(
-                                onClick = { showSortMenu = true },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("asset_sort_btn"),
-                                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                                )
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Sort,
-                                    contentDescription = "مرتب‌سازی",
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = showSortMenu,
-                                onDismissRequest = { showSortMenu = false }
-                            ) {
-                                AssetSortOption.entries.forEach { option ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                if (option == sortOption) {
-                                                    Icon(
-                                                        Icons.Rounded.Check,
-                                                        contentDescription = null,
-                                                        tint = BrandTealSecondary,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                }
-                                                Text(option.label)
-                                            }
-                                        },
-                                        onClick = {
-                                            viewModel.setSortOption(option)
-                                            showSortMenu = false
-                                        }
-                                    )
-                                }
                             }
                         }
                     }
+                }
 
-                    // Status filter chips with accurate branch totals
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(statusFilters) { (label, count) ->
-                            val selected = selectedStatus == label
-                            FilterChip(
-                                selected = selected,
-                                onClick = { viewModel.setStatusFilter(label) },
-                                label = {
-                                    Text(
-                                        "$label (${DateUtils.formatNumber(count)})",
-                                        style = MaterialTheme.typography.labelMedium
-                                    )
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = BrandNavyPrimary,
-                                    selectedLabelColor = Color.White
-                                )
-                            )
-                        }
-                    }
-
-                    // Category chips
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(categories) { cat ->
-                            val selected = selectedCategory == cat
-                            FilterChip(
-                                selected = selected,
-                                onClick = { viewModel.setCategoryFilter(cat) },
-                                label = {
-                                    Text(
-                                        cat,
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = BrandTealSecondary,
-                                    selectedLabelColor = Color.White
-                                )
-                            )
-                        }
-                    }
-
-                    // Asset Tag Filter Chips (دارای برچسب / فاقد برچسب)
+                // Compact active filter indicator ONLY when secondary filters are applied
+                if (secondaryFilterCount > 0) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        FilterChip(
-                            selected = selectedTag == "دارای برچسب",
-                            onClick = {
-                                viewModel.setTagFilter(if (selectedTag == "دارای برچسب") "همه" else "دارای برچسب")
-                            },
-                            label = {
-                                Text(
-                                    "دارای برچسب (${DateUtils.formatNumber(labeledCount)})",
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = BrandNavyPrimary,
-                                selectedLabelColor = Color.White
-                            ),
-                            modifier = Modifier.testTag("filter_tag_labeled")
+                        val parts = buildList {
+                            add("${DateUtils.formatNumber(filteredAssets.size)} تجهیز")
+                            if (selectedCategory != "همه") add(selectedCategory)
+                            if (selectedTag != "همه") add(selectedTag)
+                            if (selectedLocation != "همه") add(selectedLocation)
+                            if (sortOption != AssetSortOption.NEWEST) add(sortOption.label)
+                        }
+                        Text(
+                            text = parts.joinToString(" | "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
-                        FilterChip(
-                            selected = selectedTag == "فاقد برچسب",
+                        TextButton(
                             onClick = {
-                                viewModel.setTagFilter(if (selectedTag == "فاقد برچسب") "همه" else "فاقد برچسب")
+                                viewModel.setCategoryFilter("همه")
+                                viewModel.setLocationFilter("همه")
+                                viewModel.setTagFilter("همه")
+                                viewModel.setSortOption(AssetSortOption.NEWEST)
                             },
-                            label = {
-                                Text(
-                                    "فاقد برچسب (${DateUtils.formatNumber(unlabeledCount)})",
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = StatusWarning,
-                                selectedLabelColor = Color.White
-                            ),
-                            modifier = Modifier.testTag("filter_tag_unlabeled")
-                        )
-                    }
-
-                    // Active filter summary strip
-                    if (selectedLocation != "همه" || selectedTag != "همه" || sortOption != AssetSortOption.NEWEST) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            modifier = Modifier.height(26.dp)
                         ) {
-                            Text(
-                                text = buildString {
-                                    append("نمایش ${DateUtils.formatNumber(filteredAssets.size)} تجهیز")
-                                    if (selectedTag != "همه") append(" | $selectedTag")
-                                    if (selectedLocation != "همه") append(" | واحد: $selectedLocation")
-                                    append(" | مرتب‌سازی: ${sortOption.label}")
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            if (selectedLocation != "همه" || selectedCategory != "همه" || selectedStatus != "همه" || selectedTag != "همه" || searchQuery.isNotEmpty()) {
-                                TextButton(
-                                    onClick = {
-                                        viewModel.setSearchQuery("")
-                                        viewModel.setCategoryFilter("همه")
-                                        viewModel.setStatusFilter("همه")
-                                        viewModel.setLocationFilter("همه")
-                                        viewModel.setTagFilter("همه")
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                                ) {
-                                    Text("حذف فیلترها", style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
+                            Text("حذف فیلترها", style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
             }
 
-            // Asset List / Tablet Grid or Empty State
+            // Asset List / Tablet Grid / Empty State
             if (filteredAssets.isEmpty()) {
                 Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(24.dp),
+                    modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (allAssets.isEmpty()) Icons.Rounded.Devices else Icons.Rounded.FilterAltOff,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.outline,
-                            modifier = Modifier.size(56.dp)
-                        )
-                        Text(
-                            text = if (allAssets.isEmpty()) "هنوز تجهیزی در این شعبه ثبت نشده است" else "تجهیزی با این فیلتر یافت نشد",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = if (allAssets.isEmpty()) {
-                                "با دکمه «ثبت تجهیز» می‌توانید کامپیوتر، چاپگر، اسکنر، UPS و سایر اموال این شعبه را ثبت کنید."
+                    ModernEmptyState(
+                        icon = if (allAssets.isEmpty()) Icons.Rounded.Devices else Icons.Rounded.FilterAltOff,
+                        title = if (allAssets.isEmpty()) "هنوز تجهیزی ثبت نشده است" else "تجهیزی با این فیلتر یافت نشد",
+                        subtitle = if (allAssets.isEmpty()) {
+                            "کامپیوتر، مانیتور، چاپگر، اسکنر، تلفن VoIP و سایر اموال شعبه را ثبت کنید."
+                        } else {
+                            "عبارت جستجو یا فیلترهای انتخابی را تغییر دهید."
+                        },
+                        actionLabel = if (hasActiveAssetFilter) "پاک کردن فیلترها" else "ثبت اولین تجهیز",
+                        onAction = {
+                            if (hasActiveAssetFilter) {
+                                viewModel.setSearchQuery("")
+                                viewModel.setCategoryFilter("همه")
+                                viewModel.setStatusFilter("همه")
+                                viewModel.setLocationFilter("همه")
+                                viewModel.setTagFilter("همه")
                             } else {
-                                "عبارت جستجو یا فیلترهای انتخابی را تغییر دهید."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                                viewModel.showAddEditAssetDialog.value = viewModel.createEmptyAssetDraft()
+                            }
+                        }
+                    )
                 }
             } else if (isTablet) {
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 340.dp),
+                    columns = GridCells.Adaptive(minSize = 360.dp),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         start = 24.dp,
                         end = 24.dp,
-                        top = 16.dp,
+                        top = 4.dp,
                         bottom = 88.dp
                     ),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(filteredAssets, key = { it.id }) { asset ->
-                        AssetCatalogCard(
+                        CompactAssetRowCard(
                             asset = asset,
+                            employeesById = employeesById,
                             onOpenDetails = { viewModel.showAssetDetailDialog.value = asset },
                             onEdit = { viewModel.showAddEditAssetDialog.value = asset },
                             onTransfer = { viewModel.showTransferDialog.value = asset },
                             onRepair = { viewModel.showAddTicketDialog.value = asset },
-                            onDuplicate = {
-                                viewModel.showAddEditAssetDialog.value = asset.copy(
-                                    id = 0L,
-                                    assetCode = if (asset.hasAssetTag) viewModel.createEmptyAssetDraft(category = asset.category).assetCode else "",
-                                    hasAssetTag = asset.hasAssetTag,
-                                    serialNumber = "",
-                                    networkNode = "",
-                                    ipAddress = "",
-                                    secondaryIpAddress = "",
-                                    macAddress = "",
-                                    voipExtension = "",
-                                    isNetworkEnabled = asset.category in listOf("کامپیوتر", "چاپگر", "تلفن VoIP", "تجهیزات شبکه", "تبلت و لپ‌تاپ"),
-                                    status = "موجود در انبار",
-                                    currentEmployeeId = null,
-                                    currentEmployeeName = ""
-                                )
-                            },
+                            onDuplicate = { duplicateAsset(asset) },
+                            onAssignAndRegister = { assignAndRegister(asset) },
                             onDelete = { assetToDelete = asset }
                         )
                     }
@@ -417,42 +336,225 @@ fun AssetCatalogScreen(
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 14.dp,
+                        start = 14.dp,
+                        end = 14.dp,
+                        top = 2.dp,
                         bottom = 88.dp
                     ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     items(filteredAssets, key = { it.id }) { asset ->
-                        AssetCatalogCard(
+                        CompactAssetRowCard(
                             asset = asset,
+                            employeesById = employeesById,
                             onOpenDetails = { viewModel.showAssetDetailDialog.value = asset },
                             onEdit = { viewModel.showAddEditAssetDialog.value = asset },
                             onTransfer = { viewModel.showTransferDialog.value = asset },
                             onRepair = { viewModel.showAddTicketDialog.value = asset },
-                            onDuplicate = {
-                                viewModel.showAddEditAssetDialog.value = asset.copy(
-                                    id = 0L,
-                                    assetCode = if (asset.hasAssetTag) viewModel.createEmptyAssetDraft(category = asset.category).assetCode else "",
-                                    hasAssetTag = asset.hasAssetTag,
-                                    serialNumber = "",
-                                    networkNode = "",
-                                    ipAddress = "",
-                                    secondaryIpAddress = "",
-                                    macAddress = "",
-                                    voipExtension = "",
-                                    isNetworkEnabled = asset.category in listOf("کامپیوتر", "چاپگر", "تلفن VoIP", "تجهیزات شبکه", "تبلت و لپ‌تاپ"),
-                                    status = "موجود در انبار",
-                                    currentEmployeeId = null,
-                                    currentEmployeeName = ""
-                                )
-                            },
+                            onDuplicate = { duplicateAsset(asset) },
+                            onAssignAndRegister = { assignAndRegister(asset) },
                             onDelete = { assetToDelete = asset }
                         )
                     }
                 }
             }
+        }
+    }
+
+    // Native Filter & Sort BottomSheet
+    if (showFilterSheet) {
+        ModernBottomSheet(
+            onDismissRequest = { showFilterSheet = false },
+            title = "فیلتر و مرتب‌سازی تجهیزات",
+            subtitle = "نمایش ${DateUtils.formatNumber(filteredAssets.size)} از ${DateUtils.formatNumber(allAssets.size)} تجهیز",
+            headerAction = if (secondaryFilterCount > 0) {
+                {
+                    TextButton(
+                        onClick = {
+                            viewModel.setCategoryFilter("همه")
+                            viewModel.setLocationFilter("همه")
+                            viewModel.setTagFilter("همه")
+                            viewModel.setSortOption(AssetSortOption.NEWEST)
+                        }
+                    ) {
+                        Text("بازنشانی", fontWeight = FontWeight.Bold)
+                    }
+                }
+            } else null
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 540.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                // 1. Asset Tag 3-Way Segmented Control
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "وضعیت برچسب اموال",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    val tagKeys = listOf("همه", "دارای برچسب", "فاقد برچسب")
+                    val tagLabels = listOf(
+                        "همه",
+                        "با برچسب (${DateUtils.formatNumber(labeledCount)})",
+                        "بی‌برچسب (${DateUtils.formatNumber(unlabeledCount)})"
+                    )
+                    ModernSegmentedControl(
+                        options = tagLabels,
+                        selectedIndex = tagKeys.indexOf(selectedTag).coerceAtLeast(0),
+                        onSelect = { idx -> viewModel.setTagFilter(tagKeys[idx]) },
+                        testTagPrefix = "filter_tag"
+                    )
+                }
+
+                // 2. Category Wrap Chips
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "دسته‌بندی تجهیزات",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        categories.forEach { cat ->
+                            val selected = selectedCategory == cat
+                            FilterChip(
+                                selected = selected,
+                                onClick = { viewModel.setCategoryFilter(cat) },
+                                label = { Text(cat, style = MaterialTheme.typography.labelMedium) },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onSecondary
+                                )
+                            )
+                        }
+                    }
+                }
+
+                // 3. Location Chips
+                if (allLocations.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "واحد / اتاق استقرار",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            item {
+                                FilterChip(
+                                    selected = selectedLocation == "همه",
+                                    onClick = { viewModel.setLocationFilter("همه") },
+                                    label = { Text("همه واحدها") },
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                            }
+                            items(allLocations, key = { it.id }) { loc ->
+                                FilterChip(
+                                    selected = selectedLocation == loc.name,
+                                    onClick = { viewModel.setLocationFilter(loc.name) },
+                                    label = { Text(loc.name) },
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 4. Sort Options
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "مرتب‌سازی",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AssetSortOption.entries.forEach { option ->
+                            FilterChip(
+                                selected = sortOption == option,
+                                onClick = { viewModel.setSortOption(option) },
+                                label = { Text(option.label, style = MaterialTheme.typography.labelMedium) },
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = { showFilterSheet = false },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Text(
+                        text = "نمایش ${DateUtils.formatNumber(filteredAssets.size)} تجهیز",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+
+    // Overflow Tools BottomSheet (Excel export, Barcode scan)
+    if (showOverflowSheet) {
+        ModernBottomSheet(
+            onDismissRequest = { showOverflowSheet = false },
+            title = "ابزارهای لیست تجهیزات"
+        ) {
+            Spacer(modifier = Modifier.height(6.dp))
+            ModernSheetActionRow(
+                label = if (hasActiveAssetFilter) {
+                    "خروجی اکسل فیلترشده (${DateUtils.formatNumber(filteredAssets.size)} تجهیز)"
+                } else {
+                    "خروجی اکسل کل تجهیزات (${DateUtils.formatNumber(allAssets.size)})"
+                },
+                subtitle = "ذخیره فایل گزارش استاندارد .xlsx",
+                icon = Icons.Rounded.FileDownload,
+                tint = extras.success,
+                onClick = {
+                    showOverflowSheet = false
+                    if (filteredAssets.isEmpty()) {
+                        viewModel.showToast("تجهیزی برای خروجی وجود ندارد.")
+                    } else if (hasActiveAssetFilter) {
+                        viewModel.exportAssetsSubsetToExcel(
+                            subset = filteredAssets,
+                            title = "تجهیزات فیلترشده (${DateUtils.formatNumber(filteredAssets.size)})"
+                        )
+                    } else {
+                        viewModel.exportAllAssetsToExcel()
+                    }
+                }
+            )
+            ModernSheetActionRow(
+                label = "اسکن بارکد و برچسب اموال",
+                subtitle = "یافتن سریع تجهیز با دوربین",
+                icon = Icons.Rounded.QrCodeScanner,
+                tint = MaterialTheme.colorScheme.secondary,
+                onClick = {
+                    showOverflowSheet = false
+                    viewModel.showBarcodeScanModal.value = true
+                }
+            )
+            ModernSheetActionRow(
+                label = "فیلتر و مرتب‌سازی پیشرفته",
+                subtitle = "دسته‌بندی | واحد استقرار | وضعیت برچسب",
+                icon = Icons.Rounded.Tune,
+                tint = MaterialTheme.colorScheme.primary,
+                onClick = {
+                    showOverflowSheet = false
+                    showFilterSheet = true
+                }
+            )
         }
     }
 
@@ -468,303 +570,219 @@ fun AssetCatalogScreen(
     }
 }
 
+/**
+ * High-density 2-line borderless asset row (UniFi / Linear Mobile style) allowing 5-6 items
+ * per phone viewport with instant scannability and clean `|` metadata separators.
+ */
 @Composable
-private fun AssetCatalogCard(
+private fun CompactAssetRowCard(
     asset: AssetEntity,
+    employeesById: Map<Long, EmployeeEntity> = emptyMap(),
     onOpenDetails: () -> Unit,
     onEdit: () -> Unit,
     onTransfer: () -> Unit,
     onRepair: () -> Unit,
     onDuplicate: () -> Unit,
+    onAssignAndRegister: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val (statusColor, statusBg) = when {
-        asset.status.startsWith("فعال") -> StatusSuccess to StatusSuccess.copy(alpha = 0.14f)
-        asset.status.contains("انبار") -> StatusInfo to StatusInfo.copy(alpha = 0.14f)
-        asset.status.contains("تعمیر") -> StatusWarning to StatusWarning.copy(alpha = 0.14f)
-        else -> StatusError to StatusError.copy(alpha = 0.14f)
+    val extras = LocalThemeExtras.current
+    val statusColor = when {
+        asset.status.startsWith("فعال") -> extras.success
+        asset.status.contains("انبار") -> extras.info
+        asset.status.contains("تعمیر") -> extras.warning
+        else -> extras.error
     }
 
-    val categoryIcon: ImageVector = when (asset.category) {
-        "کامپیوتر" -> Icons.Rounded.Computer
+    val normCat = BranchPresets.normalizeCategoryKey(asset.category)
+    val categoryIcon: ImageVector = when (normCat) {
+        "کامپیوتر" -> when (asset.computerType) {
+            "لپ‌تاپ" -> Icons.Rounded.LaptopMac
+            "سرور" -> Icons.Rounded.Dns
+            else -> Icons.Rounded.Computer
+        }
         "مانیتور" -> Icons.Rounded.Monitor
         "چاپگر" -> Icons.Rounded.Print
         "اسکنر" -> Icons.Rounded.DocumentScanner
-        "تلفن VoIP" -> Icons.Rounded.Call
         "فکس" -> Icons.Rounded.Print
-        "UPS" -> Icons.Rounded.BatteryChargingFull
-        "تجهیزات شبکه" -> Icons.Rounded.Router
-        "تبلت و لپ‌تاپ" -> Icons.Rounded.LaptopMac
+        "تلفن" -> Icons.Rounded.Call
+        "موبایل و تبلت" -> Icons.Rounded.Devices
+        "ذخیره‌ساز" -> Icons.Rounded.Memory
+        "نظارتی" -> if (asset.computerType == "تلویزیون") Icons.Rounded.Monitor else Icons.Rounded.CameraAlt
+        "شبکه" -> Icons.Rounded.Router
+        "یو‌پی‌اس" -> Icons.Rounded.BatteryChargingFull
         else -> Icons.Rounded.DevicesOther
     }
 
-    Card(
+    val displayTitle = remember(asset) { BranchPresets.buildAssetDisplayTitle(asset) }
+
+    // Concise, information-dense second line separated strictly by ` | `
+    val metaLine = remember(asset, employeesById) {
+        buildList {
+            add(asset.currentEmployeeName.ifBlank { "انبار IT" })
+            if (asset.currentLocationName.isNotBlank()) {
+                add(asset.currentLocationName)
+            }
+            val formattedIp = BranchPresets.formatIpDisplay(asset.ipAddress, asset.ipMode)
+            if (formattedIp.isNotBlank()) {
+                add(BranchPresets.isolateLtr(formattedIp))
+            } else if (BranchPresets.isVoipPhone(asset.category, asset.computerType) && asset.isNetworkEnabled) {
+                add("DHCP")
+            }
+            if (asset.networkNode.isNotBlank()) {
+                add("نود ${BranchPresets.isolateLtr(asset.networkNode)}")
+            }
+            val effectiveVoipExt = if (BranchPresets.isVoipPhone(asset.category, asset.computerType)) {
+                BranchPresets.resolveEffectiveVoipExtension(asset, employeesById)
+            } else ""
+            if (effectiveVoipExt.isNotBlank()) {
+                add("داخلی ${DateUtils.toPersianDigits(effectiveVoipExt)}")
+            }
+            if ((normCat == "کامپیوتر" || normCat == "موبایل و تبلت") && asset.ramSize.isNotBlank()) {
+                add("RAM ${BranchPresets.isolateLtr(asset.ramSize)}")
+            }
+            if ((normCat == "مانیتور" || (normCat == "نظارتی" && asset.computerType == "تلویزیون")) && asset.screenSize.isNotBlank()) {
+                add(BranchPresets.isolateLtr(asset.screenSize))
+            }
+        }.joinToString(" | ")
+    }
+
+    ModernCard(
+        onClick = onOpenDetails,
+        cornerRadius = 15.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onOpenDetails)
-            .testTag("asset_card_${asset.assetCode}"),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            .testTag("asset_card_${asset.assetCode}")
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 11.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Header: Icon + Code + Title + Status Pill
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            // Compact tinted category squircle
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(statusColor.copy(alpha = if (extras.isDark) 0.16f else 0.11f)),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = categoryIcon,
-                        contentDescription = asset.category,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
+                Icon(
+                    imageVector = categoryIcon,
+                    contentDescription = asset.category,
+                    tint = statusColor,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
 
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (!asset.hasAssetTag) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = StatusWarning.copy(alpha = 0.14f)
-                            ) {
-                                Text(
-                                    text = "فاقد برچسب",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = StatusWarning,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                        Text(
-                            text = asset.assetCode,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            color = if (asset.hasAssetTag) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "| ${asset.category}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    val isPcCase = asset.category == "کامپیوتر" && asset.computerType == "کیس"
-                    val displayTitle = if (isPcCase) {
-                        buildString {
-                            append("کیس")
-                            if (asset.caseName.isNotBlank()) append(" ${asset.caseName}")
-                            if (asset.motherboard.isNotBlank()) append(" | ${asset.motherboard}")
-                        }
-                    } else {
-                        buildString {
-                            append(asset.brand)
-                            if (asset.model.isNotBlank()) append(" ${asset.model}")
-                            if (asset.computerType.isNotBlank()) append(" | ${asset.computerType}")
-                        }.ifBlank { asset.category }
-                    }
+            // 2-line high-density body
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                // Line 1: StatusDot + Bold Title + | + Monospace Asset Code
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    StatusDot(color = statusColor, size = 7.dp)
                     Text(
                         text = displayTitle,
                         style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = statusBg
-                ) {
                     Text(
-                        text = asset.status,
+                        text = "|",
                         style = MaterialTheme.typography.labelSmall,
-                        color = statusColor,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        color = MaterialTheme.colorScheme.outlineVariant
                     )
-                }
-            }
-
-            // Strictly category-gated hardware/network spec chips
-            val isServer = (asset.category == "کامپیوتر" || asset.category == "تجهیزات شبکه") && asset.computerType == "سرور"
-            val isComputeCategory = asset.category == "کامپیوتر" || asset.category == "تبلت و لپ‌تاپ" || isServer
-            val specChips = buildList {
-                if (isComputeCategory) {
-                    if ((asset.category == "کامپیوتر" || isServer) && asset.motherboard.isNotBlank()) {
-                        add("MB: ${asset.motherboard}")
-                    }
-                    if (asset.cpuType.isNotBlank()) add("${asset.cpuType} ${asset.cpuSeries}".trim())
-                    if (asset.ramSize.isNotBlank()) add("RAM ${asset.ramSize}")
-                    if (asset.storageDetails.isNotBlank()) add(asset.storageDetails)
-                }
-                if (asset.category == "مانیتور" && asset.screenSize.isNotBlank()) {
-                    add(asset.screenSize)
-                }
-                if (asset.category == "UPS" && asset.powerRating.isNotBlank()) {
-                    add(asset.powerRating)
-                }
-                if (asset.category == "تلفن VoIP" && asset.voipExtension.isNotBlank()) {
-                    add("داخلی ${DateUtils.toPersianDigits(asset.voipExtension)}")
-                }
-                if (asset.networkNode.isNotBlank()) add("نود ${asset.networkNode}")
-                if (asset.ipAddress.isNotBlank()) add(asset.ipAddress)
-                if (asset.secondaryIpAddress.isNotBlank()) add("ادغامی: ${asset.secondaryIpAddress}")
-            }
-            if (specChips.isNotEmpty()) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(specChips) { spec ->
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                        ) {
-                            Text(
-                                text = spec,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
+                    if (!asset.hasAssetTag) {
+                        Text(
+                            text = "بی‌برچسب",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = extras.warning,
+                            maxLines = 1
+                        )
+                    } else {
+                        Text(
+                            text = asset.assetCode,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1
+                        )
                     }
                 }
+
+                // Line 2: Scannable pipe-separated metadata strip
+                Text(
+                    text = metaLine,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
-            // Custodian & Location Strip
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Person,
-                        contentDescription = null,
+            // Compact trailing ⋮ Bottom Sheet action button
+            PersianActionMenuButton(
+                sheetTitle = "عملیات ${asset.assetCode}",
+                compactIconOnly = true,
+                testTagName = "asset_actions_${asset.assetCode}",
+                actions = listOf(
+                    PersianActionItem(
+                        label = "مشاهده جزئیات و سوابق",
+                        icon = Icons.Rounded.Info,
                         tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(16.dp)
+                        onClick = onOpenDetails
+                    ),
+                    PersianActionItem(
+                        label = "ویرایش مشخصات",
+                        icon = Icons.Rounded.Edit,
+                        tint = MaterialTheme.colorScheme.primary,
+                        onClick = onEdit
+                    ),
+                    PersianActionItem(
+                        label = "انتقال / تغییر تحویل‌گیرنده",
+                        icon = Icons.Rounded.SwapHoriz,
+                        tint = extras.info,
+                        onClick = onTransfer
+                    ),
+                    PersianActionItem(
+                        label = "ثبت تعمیر / خرابی",
+                        icon = Icons.Rounded.Build,
+                        tint = extras.warning,
+                        onClick = onRepair
+                    ),
+                    PersianActionItem(
+                        label = "کپی و ثبت تجهیز مشابه",
+                        icon = Icons.Rounded.ContentCopy,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        onClick = onDuplicate
+                    ),
+                    PersianActionItem(
+                        label = "تخصیص و ثبت تجهیز جدید به همین همکار",
+                        icon = Icons.Rounded.PersonAdd,
+                        tint = MaterialTheme.colorScheme.primary,
+                        onClick = onAssignAndRegister
+                    ),
+                    PersianActionItem(
+                        label = "حذف دارایی",
+                        icon = Icons.Rounded.DeleteOutline,
+                        isDestructive = true,
+                        onClick = onDelete
                     )
-                    Text(
-                        text = asset.currentEmployeeName.ifBlank { "انبار فناوری اطلاعات" },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.LocationOn,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Text(
-                        text = asset.currentLocationName,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            // Action Footer
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(
-                        onClick = onTransfer,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text("انتقال", style = MaterialTheme.typography.labelMedium)
-                    }
-                    TextButton(
-                        onClick = onRepair,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        colors = ButtonDefaults.textButtonColors(contentColor = StatusWarning)
-                    ) {
-                        Icon(Icons.Rounded.Build, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text("خرابی", style = MaterialTheme.typography.labelMedium)
-                    }
-                    TextButton(
-                        onClick = onOpenDetails,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        colors = ButtonDefaults.textButtonColors(contentColor = BrandTealSecondary)
-                    ) {
-                        Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text("سوابق", style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onDuplicate, modifier = Modifier.size(38.dp)) {
-                        Icon(
-                            Icons.Rounded.ContentCopy,
-                            contentDescription = "تکثیر سریع تجهیز (ثبت نمونه مشابه)",
-                            tint = BrandTealSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    IconButton(onClick = onEdit, modifier = Modifier.size(38.dp)) {
-                        Icon(
-                            Icons.Rounded.Edit,
-                            contentDescription = "ویرایش تجهیز",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = onDelete,
-                        modifier = Modifier
-                            .size(38.dp)
-                            .testTag("delete_asset_${asset.assetCode}")
-                    ) {
-                        Icon(
-                            Icons.Rounded.DeleteOutline,
-                            contentDescription = "حذف تجهیز",
-                            tint = StatusError,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
+                )
+            )
         }
     }
 }

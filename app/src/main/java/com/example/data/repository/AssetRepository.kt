@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.Flow
 import java.util.Locale
 
 class DuplicateRecordException(message: String) : IllegalArgumentException(message)
+class NetworkBindingValidationException(message: String) : IllegalArgumentException(message)
+class ProtectedPresetException(message: String) : IllegalStateException(message)
 
 class AssetRepository(private val db: AppDatabase) {
 
@@ -123,22 +125,59 @@ class AssetRepository(private val db: AppDatabase) {
             throw DuplicateRecordException("کد اموال «$resolvedCode» قبلاً در این شعبه ثبت شده است.")
         }
 
-        val resolvedSecondaryIp = if (BranchPresets.supportsDualIp(asset.category, asset.computerType)) {
+        val (normalizedCategory, normalizedSubType) = BranchPresets.normalizeCategoryAndSubType(asset.category, asset.computerType)
+        val rawIp = BranchPresets.normalizeIpValue(asset.ipAddress)
+        val resolvedIpMode = when {
+            asset.ipMode.trim().equals(BranchPresets.IP_MODE_DHCP, ignoreCase = true) -> BranchPresets.IP_MODE_DHCP
+            BranchPresets.isDhcpIp(rawIp) -> BranchPresets.IP_MODE_DHCP
+            else -> BranchPresets.IP_MODE_STATIC
+        }
+        val resolvedPrimaryIp = if (resolvedIpMode == BranchPresets.IP_MODE_DHCP) {
+            val optIp = BranchPresets.extractPlainIpForCopy(rawIp)
+            if (optIp.isNotBlank()) BranchPresets.composeDhcpIp(optIp) else BranchPresets.DHCP_IP_VALUE
+        } else {
+            rawIp
+        }
+        val resolvedSecondaryIp = if (
+            BranchPresets.supportsDualIp(normalizedCategory, normalizedSubType) &&
+            resolvedIpMode != BranchPresets.IP_MODE_DHCP
+        ) {
             asset.secondaryIpAddress.trim()
         } else {
             ""
         }
-        val resolvedPrimaryIp = asset.ipAddress.trim()
-        val resolvedNode = asset.networkNode.trim()
+        val resolvedHostName = if (BranchPresets.supportsHostName(normalizedCategory, normalizedSubType)) {
+            BranchPresets.normalizeHostName(asset.hostName)
+        } else {
+            ""
+        }
+        val resolvedNode = asset.networkNode.trim().uppercase(Locale.US)
         val resolvedNetworkEnabled = asset.isNetworkEnabled ||
             resolvedPrimaryIp.isNotBlank() ||
             resolvedSecondaryIp.isNotBlank() ||
-            resolvedNode.isNotBlank()
+            resolvedNode.isNotBlank() ||
+            resolvedHostName.isNotBlank()
+
+        if (resolvedNode.isNotBlank() && !BranchPresets.canAssetConnectToNetworkNode(
+                status = asset.status,
+                employeeId = asset.currentEmployeeId,
+                employeeName = asset.currentEmployeeName,
+                locationName = asset.currentLocationName
+            )
+        ) {
+            throw NetworkBindingValidationException(
+                "برای اتصال تجهیز به نود شبکه ($resolvedNode)، انتخاب همکار تحویل‌گیرنده (یا اتاق فنی) و وضعیت غیرانبار/غیراسقاط الزامی است."
+            )
+        }
 
         val normalizedAsset = asset.copy(
             assetCode = resolvedCode,
             hasAssetTag = resolvedHasTag,
+            category = normalizedCategory,
+            computerType = normalizedSubType,
             networkNode = resolvedNode,
+            ipMode = resolvedIpMode,
+            hostName = resolvedHostName,
             ipAddress = resolvedPrimaryIp,
             secondaryIpAddress = resolvedSecondaryIp,
             isNetworkEnabled = resolvedNetworkEnabled,
@@ -168,7 +207,7 @@ class AssetRepository(private val db: AppDatabase) {
             normalizedAsset.id
         }
 
-        // Sync network node binding cleanly
+        // Sync network node binding cleanly (with Voice+Data Pass-Through support)
         syncNetworkNodeForAsset(
             branchId = normalizedAsset.branchId,
             assetId = savedId,
@@ -180,8 +219,17 @@ class AssetRepository(private val db: AppDatabase) {
     }
 
     suspend fun deleteAsset(asset: AssetEntity) {
-        freeNodeForAsset(asset.branchId, asset.id, asset.networkNode)
+        val nodeBeforeDelete = db.networkNodeDao().getNodeByAssetId(asset.branchId, asset.id)
         db.assetDao().deleteAsset(asset)
+        val affectedCodes = buildSet {
+            if (asset.networkNode.isNotBlank()) add(asset.networkNode.trim().uppercase(Locale.US))
+            if (nodeBeforeDelete != null && nodeBeforeDelete.nodeCode.isNotBlank()) {
+                add(nodeBeforeDelete.nodeCode.trim().uppercase(Locale.US))
+            }
+        }
+        affectedCodes.forEach { code ->
+            reconcileNetworkNode(asset.branchId, code)
+        }
     }
 
     suspend fun transferAsset(
@@ -200,10 +248,14 @@ class AssetRepository(private val db: AppDatabase) {
         val oldLocation = asset.currentLocationName
         val oldNode = asset.networkNode
 
-        val isReturningToStorage = newEmployeeId == null
+        val isReturningToStorage = newEmployeeId == null && newEmployeeName.trim().isBlank()
         val targetNode = if (isReturningToStorage) "" else newNetworkNode.trim().uppercase(Locale.US)
-        val targetIp = if (isReturningToStorage) "" else newIpAddress.trim()
-        val targetSecondaryIp = if (isReturningToStorage || !BranchPresets.supportsDualIp(asset.category, asset.computerType)) {
+        val targetIp = if (isReturningToStorage) "" else BranchPresets.normalizeIpValue(newIpAddress)
+        val targetSecondaryIp = if (
+            isReturningToStorage ||
+            BranchPresets.isDhcpIp(targetIp) ||
+            !BranchPresets.supportsDualIp(asset.category, asset.computerType)
+        ) {
             ""
         } else {
             newSecondaryIpAddress.trim()
@@ -218,7 +270,7 @@ class AssetRepository(private val db: AppDatabase) {
             ipAddress = targetIp,
             secondaryIpAddress = targetSecondaryIp,
             isNetworkEnabled = targetNode.isNotBlank() || targetIp.isNotBlank() || targetSecondaryIp.isNotBlank(),
-            status = if (newEmployeeId != null) "فعال - تحویل" else "موجود در انبار",
+            status = if (!isReturningToStorage) "فعال - تحویل" else "موجود در انبار",
             assignedDate = now,
             updatedAt = now
         )
@@ -248,6 +300,109 @@ class AssetRepository(private val db: AppDatabase) {
         )
     }
 
+    private fun canCoexistOnSameNode(first: AssetEntity, second: AssetEntity): Boolean {
+        val firstIsVoip = BranchPresets.isVoipPhone(first.category, first.computerType)
+        val secondIsVoip = BranchPresets.isVoipPhone(second.category, second.computerType)
+        if (firstIsVoip == secondIsVoip) return false
+        val dataAsset = if (firstIsVoip) second else first
+        return BranchPresets.supportsVoipPassThrough(dataAsset.category)
+    }
+
+    private fun buildNodeDeviceTitle(asset: AssetEntity): String {
+        return if (asset.category == "کامپیوتر" && asset.computerType == "کیس") {
+            listOfNotNull(
+                "کیس",
+                asset.caseName.takeIf { it.isNotBlank() },
+                asset.cpuType.takeIf { it.isNotBlank() }
+            ).joinToString(" ")
+        } else if (BranchPresets.isVoipPhone(asset.category, asset.computerType)) {
+            listOfNotNull(
+                "تلفن VoIP",
+                asset.brand.takeIf { it.isNotBlank() },
+                asset.model.takeIf { it.isNotBlank() }
+            ).joinToString(" ")
+        } else {
+            "${asset.category} ${asset.brand} ${asset.model}".trim()
+        }
+    }
+
+    private fun buildNodeUserOrLoc(asset: AssetEntity): String = buildString {
+        if (asset.currentEmployeeName.isNotBlank()) append(asset.currentEmployeeName)
+        if (asset.currentLocationName.isNotBlank()) {
+            if (isNotEmpty()) append(" | ")
+            append(asset.currentLocationName)
+        }
+    }
+
+    suspend fun reconcileNetworkNode(branchId: Long, nodeCode: String) {
+        val cleanCode = nodeCode.trim().uppercase(Locale.US)
+        if (cleanCode.isBlank()) return
+        val targetNode = db.networkNodeDao().getNodeByCode(branchId, cleanCode) ?: return
+
+        val linkedAssets = db.assetDao().getAssetsByBranchOnce(branchId)
+            .filter { it.networkNode.trim().equals(cleanCode, ignoreCase = true) }
+
+        if (linkedAssets.isEmpty()) {
+            val shouldReset = targetNode.connectedAssetId != null ||
+                targetNode.secondaryConnectedAssetId != null ||
+                targetNode.status == "active"
+            if (shouldReset) {
+                db.networkNodeDao().updateNode(
+                    targetNode.copy(
+                        status = "idle",
+                        connectedAssetId = null,
+                        connectedDeviceTitle = "",
+                        hostName = "",
+                        ipAddress = "",
+                        secondaryIpAddress = "",
+                        locationOrUser = "",
+                        secondaryConnectedAssetId = null,
+                        secondaryConnectedDeviceTitle = "",
+                        secondaryAssetIpAddress = ""
+                    )
+                )
+            }
+            return
+        }
+
+        val voipAsset = linkedAssets.firstOrNull { BranchPresets.isVoipPhone(it.category, it.computerType) }
+        val primaryAsset = linkedAssets.firstOrNull { !BranchPresets.isVoipPhone(it.category, it.computerType) }
+        val displayAsset = primaryAsset ?: voipAsset!!
+        val secondaryVoip = if (primaryAsset != null && voipAsset != null) voipAsset else null
+
+        val normalizedIp = BranchPresets.normalizeIpValue(displayAsset.ipAddress)
+        val normalizedSecondary = if (
+            BranchPresets.supportsDualIp(displayAsset.category, displayAsset.computerType) &&
+            !BranchPresets.isDhcpMode(displayAsset.ipMode, normalizedIp)
+        ) {
+            displayAsset.secondaryIpAddress.trim()
+        } else {
+            ""
+        }
+
+        val secondaryVoipIp = secondaryVoip?.let { v ->
+            val rawV = BranchPresets.normalizeIpValue(v.ipAddress)
+            if (BranchPresets.isDhcpMode(v.ipMode, rawV)) {
+                BranchPresets.composeDhcpIp(BranchPresets.extractPlainIpForCopy(rawV))
+            } else rawV
+        }.orEmpty()
+
+        db.networkNodeDao().updateNode(
+            targetNode.copy(
+                status = "active",
+                connectedAssetId = displayAsset.id,
+                connectedDeviceTitle = buildNodeDeviceTitle(displayAsset),
+                hostName = displayAsset.hostName,
+                ipAddress = normalizedIp,
+                secondaryIpAddress = normalizedSecondary,
+                locationOrUser = buildNodeUserOrLoc(displayAsset),
+                secondaryConnectedAssetId = secondaryVoip?.id,
+                secondaryConnectedDeviceTitle = secondaryVoip?.let { buildNodeDeviceTitle(it) }.orEmpty(),
+                secondaryAssetIpAddress = secondaryVoipIp
+            )
+        )
+    }
+
     private suspend fun syncNetworkNodeForAsset(
         branchId: Long,
         assetId: Long,
@@ -258,70 +413,26 @@ class AssetRepository(private val db: AppDatabase) {
         val normalizedNew = newAsset.networkNode.trim().uppercase(Locale.US)
 
         if (normalizedOld.isNotBlank() && normalizedOld != normalizedNew) {
-            val oldNode = db.networkNodeDao().getNodeByCode(branchId, normalizedOld)
-            if (oldNode != null && (oldNode.connectedAssetId == assetId || oldNode.connectedAssetId == null)) {
-                db.networkNodeDao().updateNode(
-                    oldNode.copy(
-                        status = "idle",
-                        connectedAssetId = null,
-                        connectedDeviceTitle = "",
-                        ipAddress = "",
-                        secondaryIpAddress = "",
-                        locationOrUser = ""
-                    )
-                )
-            }
+            reconcileNetworkNode(branchId, normalizedOld)
         }
 
         if (normalizedNew.isNotBlank()) {
-            val targetNode = db.networkNodeDao().getNodeByCode(branchId, normalizedNew)
-            if (targetNode != null) {
-                val userOrLoc = buildString {
-                    if (newAsset.currentEmployeeName.isNotBlank()) append(newAsset.currentEmployeeName)
-                    if (newAsset.currentLocationName.isNotBlank()) {
-                        if (isNotEmpty()) append(" | ")
-                        append(newAsset.currentLocationName)
-                    }
+            // Detach any incompatible assets previously occupying this same node
+            val othersOnNode = db.assetDao().getAssetsByBranchOnce(branchId)
+                .filter { it.id != assetId && it.networkNode.trim().equals(normalizedNew, ignoreCase = true) }
+            val now = System.currentTimeMillis()
+            othersOnNode.forEach { other ->
+                if (!canCoexistOnSameNode(newAsset, other)) {
+                    db.assetDao().updateAsset(other.copy(networkNode = "", updatedAt = now))
                 }
-                val deviceTitle = if (newAsset.category == "کامپیوتر" && newAsset.computerType == "کیس") {
-                    listOfNotNull(
-                        "کیس",
-                        newAsset.caseName.takeIf { it.isNotBlank() },
-                        newAsset.cpuType.takeIf { it.isNotBlank() }
-                    ).joinToString(" ")
-                } else {
-                    "${newAsset.category} ${newAsset.brand} ${newAsset.model}".trim()
-                }
-                db.networkNodeDao().updateNode(
-                    targetNode.copy(
-                        status = "active",
-                        connectedAssetId = assetId,
-                        connectedDeviceTitle = deviceTitle,
-                        ipAddress = newAsset.ipAddress,
-                        secondaryIpAddress = newAsset.secondaryIpAddress,
-                        locationOrUser = userOrLoc
-                    )
-                )
             }
-        }
-    }
-
-    private suspend fun freeNodeForAsset(branchId: Long, assetId: Long, nodeCode: String) {
-        val byAsset = db.networkNodeDao().getNodeByAssetId(branchId, assetId)
-        val target = byAsset ?: if (nodeCode.isNotBlank()) {
-            db.networkNodeDao().getNodeByCode(branchId, nodeCode.trim().uppercase(Locale.US))
-        } else null
-        if (target != null) {
-            db.networkNodeDao().updateNode(
-                target.copy(
-                    status = "idle",
-                    connectedAssetId = null,
-                    connectedDeviceTitle = "",
-                    ipAddress = "",
-                    secondaryIpAddress = "",
-                    locationOrUser = ""
-                )
-            )
+            reconcileNetworkNode(branchId, normalizedNew)
+        } else if (normalizedOld.isBlank()) {
+            // Also check if a node still pointed to this assetId by ID even though oldNodeCode was empty
+            val stale = db.networkNodeDao().getNodeByAssetId(branchId, assetId)
+            if (stale != null) {
+                reconcileNetworkNode(branchId, stale.nodeCode)
+            }
         }
     }
 
@@ -387,9 +498,19 @@ class AssetRepository(private val db: AppDatabase) {
         db.employeeDao().getEmployeesByBranchOnce(branchId)
 
     suspend fun deleteEmployee(employee: EmployeeEntity) {
+        val affectedNodes = db.assetDao().getAssetsByBranchOnce(employee.branchId)
+            .filter { it.currentEmployeeId == employee.id && it.networkNode.isNotBlank() }
+            .map { it.networkNode.trim().uppercase(Locale.US) }
+            .distinct()
+        db.assetDao().getAssetsByBranchOnce(employee.branchId)
+            .filter { it.currentEmployeeId == employee.id && it.networkNode.isNotBlank() }
+            .forEach { asset ->
+                db.assetDao().updateAsset(asset.copy(networkNode = "", updatedAt = System.currentTimeMillis()))
+            }
         db.assetDao().detachEmployeeFromAssets(employee.branchId, employee.id)
         db.consumableDao().detachEmployeeFromConsumables(employee.branchId, employee.id)
         db.employeeDao().deleteEmployee(employee)
+        affectedNodes.forEach { code -> reconcileNetworkNode(employee.branchId, code) }
     }
 
     // ==================== LOCATIONS ====================
@@ -669,18 +790,16 @@ class AssetRepository(private val db: AppDatabase) {
         if (allNodes.any { it.patchPanel.equals(cleanNew, ignoreCase = true) }) return false
         val panelNodes = allNodes.filter { it.patchPanel.equals(cleanOld, ignoreCase = true) }
         if (panelNodes.isEmpty()) return false
-        val assetsById = db.assetDao().getAssetsByBranchOnce(branchId).associateBy { it.id }
+        val branchAssets = db.assetDao().getAssetsByBranchOnce(branchId)
         panelNodes.forEach { n ->
             val portStr = String.format(Locale.US, "%02d", n.portNumber)
             val newCode = "$cleanNew$portStr"
             db.networkNodeDao().updateNode(n.copy(patchPanel = cleanNew, nodeCode = newCode))
-            n.connectedAssetId?.let { aid ->
-                assetsById[aid]?.let { asset ->
-                    if (asset.networkNode.equals(n.nodeCode, ignoreCase = true)) {
-                        db.assetDao().updateAsset(asset.copy(networkNode = newCode))
-                    }
+            branchAssets
+                .filter { it.networkNode.trim().equals(n.nodeCode, ignoreCase = true) }
+                .forEach { asset ->
+                    db.assetDao().updateAsset(asset.copy(networkNode = newCode))
                 }
-            }
         }
         return true
     }
@@ -688,52 +807,148 @@ class AssetRepository(private val db: AppDatabase) {
     suspend fun deletePatchPanel(branchId: Long, panelName: String) {
         val panelNodes = db.networkNodeDao().getAllNodesByBranchOnce(branchId)
             .filter { it.patchPanel.equals(panelName, ignoreCase = true) }
-        panelNodes.forEach { n ->
-            n.connectedAssetId?.let { aid ->
-                val asset = db.assetDao().getAssetById(aid)
-                if (asset != null && asset.networkNode.equals(n.nodeCode, ignoreCase = true)) {
-                    db.assetDao().updateAsset(asset.copy(networkNode = ""))
-                }
+        val nodeCodes = panelNodes.map { it.nodeCode.trim().uppercase(Locale.US) }.toSet()
+        db.assetDao().getAssetsByBranchOnce(branchId)
+            .filter { it.networkNode.trim().uppercase(Locale.US) in nodeCodes }
+            .forEach { asset ->
+                db.assetDao().updateAsset(asset.copy(networkNode = ""))
             }
-        }
         db.networkNodeDao().deletePanel(branchId, panelName)
     }
 
-    suspend fun updateNode(node: NetworkNodeEntity) {
-        val previousNode = db.networkNodeDao().getNodeByCode(node.branchId, node.nodeCode)
-        val oldAssetId = previousNode?.connectedAssetId
+    suspend fun updateNode(
+        node: NetworkNodeEntity,
+        voipAssetId: Long? = null,
+        syncVoipPassThrough: Boolean = false
+    ) {
+        val cleanNodeCode = node.nodeCode.trim().uppercase(Locale.US)
+        val normalizedIp = BranchPresets.normalizeIpValue(node.ipAddress)
+        val normalizedSecondary = if (BranchPresets.isDhcpIp(normalizedIp)) "" else node.secondaryIpAddress.trim()
+        val normalizedHostName = BranchPresets.normalizeHostName(node.hostName)
+        val now = System.currentTimeMillis()
 
-        db.networkNodeDao().updateNode(node)
-
-        // If previously linked to a different asset (or now unlinked), clear stale nodeCode on old asset
-        if (oldAssetId != null && (oldAssetId != node.connectedAssetId || node.status == "idle")) {
-            val oldAsset = db.assetDao().getAssetById(oldAssetId)
-            if (oldAsset != null && oldAsset.networkNode.equals(node.nodeCode, ignoreCase = true)) {
-                db.assetDao().updateAsset(oldAsset.copy(networkNode = "", updatedAt = System.currentTimeMillis()))
+        if (node.status != "idle") {
+            node.connectedAssetId?.let { assetId ->
+                val primary = db.assetDao().getAssetById(assetId)
+                if (primary != null && !BranchPresets.canAssetConnectToNetworkNode(primary)) {
+                    throw NetworkBindingValidationException(
+                        "تجهیز «${primary.assetCode}» فاقد همکار تحویل‌گیرنده یا موجود در انبار/اسقاطی است و نمی‌تواند به نود شبکه متصل شود."
+                    )
+                }
+            }
+            voipAssetId?.let { vId ->
+                val voip = db.assetDao().getAssetById(vId)
+                if (voip != null && !BranchPresets.canAssetConnectToNetworkNode(voip)) {
+                    throw NetworkBindingValidationException(
+                        "تلفن VoIP «${voip.assetCode}» فاقد همکار تحویل‌گیرنده یا موجود در انبار/اسقاطی است و نمی‌تواند به نود شبکه متصل شود."
+                    )
+                }
             }
         }
 
-        // If linked to an asset, reflect node code & primary/secondary IPs back onto the asset
-        node.connectedAssetId?.let { assetId ->
-            val asset = db.assetDao().getAssetById(assetId)
-            if (asset != null) {
-                val canDualIp = BranchPresets.supportsDualIp(asset.category, asset.computerType)
-                val nextSecondaryIp = when {
-                    !canDualIp -> ""
-                    node.status == "idle" -> asset.secondaryIpAddress
-                    else -> node.secondaryIpAddress
+        if (node.status == "idle") {
+            // Detach all assets (primary + pass-through VoIP) from this node
+            db.assetDao().getAssetsByBranchOnce(node.branchId)
+                .filter { it.networkNode.trim().equals(cleanNodeCode, ignoreCase = true) }
+                .forEach { asset ->
+                    db.assetDao().updateAsset(asset.copy(networkNode = "", updatedAt = now))
                 }
-                val nextIp = if (node.status == "idle") asset.ipAddress else node.ipAddress.ifBlank { asset.ipAddress }
+            db.networkNodeDao().updateNode(
+                node.copy(
+                    status = "idle",
+                    connectedAssetId = null,
+                    connectedDeviceTitle = "",
+                    hostName = "",
+                    ipAddress = "",
+                    secondaryIpAddress = "",
+                    locationOrUser = "",
+                    secondaryConnectedAssetId = null,
+                    secondaryConnectedDeviceTitle = "",
+                    secondaryAssetIpAddress = ""
+                )
+            )
+            return
+        }
+
+        val cleanedNode = node.copy(
+            ipAddress = normalizedIp,
+            secondaryIpAddress = normalizedSecondary,
+            hostName = normalizedHostName
+        )
+        db.networkNodeDao().updateNode(cleanedNode)
+
+        val branchAssets = db.assetDao().getAssetsByBranchOnce(node.branchId)
+        val currentlyOnNode = branchAssets.filter { it.networkNode.trim().equals(cleanNodeCode, ignoreCase = true) }
+
+        val primaryAsset = node.connectedAssetId?.let { db.assetDao().getAssetById(it) }
+        val primaryIsVoip = primaryAsset != null && BranchPresets.isVoipPhone(primaryAsset.category, primaryAsset.computerType)
+        val primarySupportsPassThrough = primaryAsset != null && BranchPresets.supportsVoipPassThrough(primaryAsset.category)
+
+        // Detach stale primary/non-compatible assets from this node
+        currentlyOnNode.forEach { existing ->
+            val keepAsPrimary = existing.id == node.connectedAssetId
+            val isVoip = BranchPresets.isVoipPhone(existing.category, existing.computerType)
+            val keepAsPassThrough = isVoip && primarySupportsPassThrough && (
+                if (syncVoipPassThrough) existing.id == voipAssetId else true
+            )
+            if (!keepAsPrimary && !keepAsPassThrough) {
+                db.assetDao().updateAsset(existing.copy(networkNode = "", updatedAt = now))
+            }
+        }
+
+        // Sync primary connected asset
+        if (primaryAsset != null) {
+            val oldPrimaryNode = primaryAsset.networkNode.trim().uppercase(Locale.US)
+            val canDualIp = BranchPresets.supportsDualIp(primaryAsset.category, primaryAsset.computerType)
+            val canHost = BranchPresets.supportsHostName(primaryAsset.category, primaryAsset.computerType)
+            val nextIp = normalizedIp.ifBlank { primaryAsset.ipAddress }
+            val nextIpMode = if (BranchPresets.isDhcpIp(nextIp)) BranchPresets.IP_MODE_DHCP else BranchPresets.IP_MODE_STATIC
+            val nextSecondaryIp = when {
+                !canDualIp || nextIpMode == BranchPresets.IP_MODE_DHCP -> ""
+                else -> normalizedSecondary
+            }
+            val nextHostName = if (canHost) normalizedHostName else ""
+            db.assetDao().updateAsset(
+                primaryAsset.copy(
+                    networkNode = cleanNodeCode,
+                    ipMode = nextIpMode,
+                    hostName = nextHostName,
+                    ipAddress = nextIp,
+                    secondaryIpAddress = nextSecondaryIp,
+                    isNetworkEnabled = true,
+                    updatedAt = now
+                )
+            )
+            if (oldPrimaryNode.isNotBlank() && oldPrimaryNode != cleanNodeCode) {
+                reconcileNetworkNode(node.branchId, oldPrimaryNode)
+            }
+        }
+
+        // Sync optional pass-through VoIP phone when primary asset supports Voice+Data pass-through
+        if (voipAssetId != null && primarySupportsPassThrough && !primaryIsVoip) {
+            val voipAsset = db.assetDao().getAssetById(voipAssetId)
+            if (voipAsset != null && BranchPresets.isVoipPhone(voipAsset.category, voipAsset.computerType)) {
+                val oldVoipNode = voipAsset.networkNode.trim().uppercase(Locale.US)
+                val voipIp = BranchPresets.normalizeIpValue(voipAsset.ipAddress).ifBlank { BranchPresets.DHCP_IP_VALUE }
+                val voipIpMode = if (BranchPresets.isDhcpIp(voipIp)) BranchPresets.IP_MODE_DHCP else BranchPresets.IP_MODE_STATIC
                 db.assetDao().updateAsset(
-                    asset.copy(
-                        networkNode = if (node.status == "idle") "" else node.nodeCode,
-                        ipAddress = nextIp,
-                        secondaryIpAddress = nextSecondaryIp,
-                        isNetworkEnabled = node.status != "idle" || nextIp.isNotBlank() || nextSecondaryIp.isNotBlank(),
-                        updatedAt = System.currentTimeMillis()
+                    voipAsset.copy(
+                        networkNode = cleanNodeCode,
+                        ipMode = voipIpMode,
+                        ipAddress = voipIp,
+                        isNetworkEnabled = true,
+                        updatedAt = now
                     )
                 )
+                if (oldVoipNode.isNotBlank() && oldVoipNode != cleanNodeCode) {
+                    reconcileNetworkNode(node.branchId, oldVoipNode)
+                }
             }
+        }
+
+        // Reconcile node secondary Pass-Through metadata when primary asset is present
+        if (primaryAsset != null || voipAssetId != null) {
+            reconcileNetworkNode(node.branchId, cleanNodeCode)
         }
     }
 
@@ -957,16 +1172,42 @@ class AssetRepository(private val db: AppDatabase) {
     suspend fun updateOption(option: ConfigOptionEntity, previousValue: String? = null) {
         val cleanVal = option.optionValue.trim()
         if (cleanVal.isBlank()) return
+        val existingRow = if (option.id != 0L) {
+            db.configOptionDao().getAllOptionsOnce().find { it.id == option.id }
+        } else null
+        val oldVal = previousValue?.trim()?.takeIf { it.isNotBlank() }
+            ?: existingRow?.optionValue?.trim().orEmpty()
+        if (option.category == BranchPresets.OPT_CONSUMABLE_CAT) {
+            if (BranchPresets.isProtectedConsumableCategory(oldVal) ||
+                BranchPresets.isProtectedConsumableCategory(cleanVal)
+            ) {
+                throw ProtectedPresetException("دسته پیش‌فرض قابل ویرایش یا حذف نیست")
+            }
+        }
         val normalizedGroup = normalizeOptionGroup(option.category, option.itemGroup)
         db.configOptionDao().updateOption(option.copy(itemGroup = normalizedGroup, optionValue = cleanVal))
-        val oldVal = previousValue?.trim().orEmpty()
         if (option.category == BranchPresets.OPT_JOB_ROLE && oldVal.isNotBlank() && oldVal != cleanVal) {
             db.employeeDao().updateRoleTitleForAll(oldVal, cleanVal)
         }
+        if (option.category == BranchPresets.OPT_CONSUMABLE_CAT && oldVal.isNotBlank() && oldVal != cleanVal) {
+            db.configOptionDao().updateItemGroup(BranchPresets.OPT_BRAND, oldVal, cleanVal)
+            db.consumableDao().updateCategoryForAll(oldVal, cleanVal)
+            db.consumableIssueDao().updateCategoryForAll(oldVal, cleanVal)
+        }
     }
 
-    suspend fun deleteOption(option: ConfigOptionEntity) =
+    suspend fun deleteOption(option: ConfigOptionEntity) {
+        val storedValue = if (option.id != 0L) {
+            db.configOptionDao().getAllOptionsOnce().find { it.id == option.id }?.optionValue
+        } else null
+        if (option.category == BranchPresets.OPT_CONSUMABLE_CAT &&
+            (BranchPresets.isProtectedConsumableCategory(option.optionValue) ||
+                BranchPresets.isProtectedConsumableCategory(storedValue.orEmpty()))
+        ) {
+            throw ProtectedPresetException("دسته پیش‌فرض قابل ویرایش یا حذف نیست")
+        }
         db.configOptionDao().deleteOption(option)
+    }
 
     suspend fun ensureBrandAndModelSaved(
         assetCategory: String,
@@ -974,18 +1215,18 @@ class AssetRepository(private val db: AppDatabase) {
         model: String,
         subType: String = ""
     ) {
+        val (normCat, cleanSubType) = BranchPresets.normalizeCategoryAndSubType(assetCategory, subType)
         val cleanBrand = brand.trim()
         val cleanModel = model.trim()
-        val cleanSubType = subType.trim()
         if (cleanBrand.isNotBlank() && !cleanBrand.equals("نامشخص", ignoreCase = true) && !cleanBrand.equals("Other", ignoreCase = true)) {
-            val isServer = (assetCategory == "کامپیوتر" || assetCategory == "تجهیزات شبکه") && cleanSubType == "سرور"
-            val isCase = assetCategory == "کامپیوتر" && cleanSubType == "کیس"
+            val isServer = normCat == "کامپیوتر" && cleanSubType == "سرور"
+            val isCase = normCat == "کامپیوتر" && cleanSubType == "کیس"
             val brandGroup = when {
                 isServer -> "کامپیوتر | سرور"
                 isCase -> "کامپیوتر | کیس"
-                assetCategory == "کامپیوتر" && cleanSubType in listOf("مینی‌کیس", "آل‌این‌وان", "تین‌کلاینت") -> "کامپیوتر | $cleanSubType"
-                assetCategory == "تجهیزات شبکه" && cleanSubType.isNotBlank() -> "$assetCategory | $cleanSubType"
-                else -> assetCategory
+                normCat == "کامپیوتر" && cleanSubType in listOf("مینی‌کیس", "آل‌این‌وان", "تین‌کلاینت", "لپ‌تاپ") -> "کامپیوتر | $cleanSubType"
+                normCat in listOf("تلفن", "ذخیره‌ساز", "نظارتی", "شبکه") && cleanSubType.isNotBlank() -> "$normCat | $cleanSubType"
+                else -> normCat
             }
             insertOption(
                 ConfigOptionEntity(
@@ -994,11 +1235,11 @@ class AssetRepository(private val db: AppDatabase) {
                     optionValue = cleanBrand
                 )
             )
-            if (!isServer && !isCase && brandGroup != assetCategory) {
+            if (!isServer && !isCase && brandGroup != normCat) {
                 insertOption(
                     ConfigOptionEntity(
                         category = BranchPresets.OPT_BRAND,
-                        itemGroup = assetCategory,
+                        itemGroup = normCat,
                         optionValue = cleanBrand
                     )
                 )
@@ -1006,8 +1247,8 @@ class AssetRepository(private val db: AppDatabase) {
             if (cleanModel.isNotBlank()) {
                 val modelGroup = when {
                     isServer -> "سرور | $cleanBrand"
-                    assetCategory == "تجهیزات شبکه" && cleanSubType.isNotBlank() -> "$cleanSubType | $cleanBrand"
-                    else -> "$assetCategory | $cleanBrand"
+                    normCat in listOf("شبکه", "ذخیره‌ساز") && cleanSubType.isNotBlank() -> "$cleanSubType | $cleanBrand"
+                    else -> "$normCat | $cleanBrand"
                 }
                 insertOption(
                     ConfigOptionEntity(
@@ -1021,10 +1262,7 @@ class AssetRepository(private val db: AppDatabase) {
     }
 
     /**
-     * One-time v1.6 presets migration (matching Desktop v1.6 keys `presets_v1_6_applied` & `presets_v1_6_hw_applied`):
-     * - Refreshes standard brand/model/cartridge presets to v1.6 exact values
-     * - Ensures exact 4 standard racks and removes legacy "رک سرور" ONLY if no NetworkNode references it
-     * - Refreshes client & server hardware presets cleanly
+     * One-time v1.6 presets migration (matching Desktop v1.6 keys `presets_v1_6_applied` & `presets_v1_6_hw_applied`).
      */
     suspend fun applyPresetsV16MigrationIfNeeded(
         isPresetsApplied: () -> Boolean,
@@ -1043,14 +1281,18 @@ class AssetRepository(private val db: AppDatabase) {
                 "کامپیوتر | آل‌این‌وان",
                 "کامپیوتر | سرور",
                 "کامپیوتر | کیس",
+                "کامپیوتر | لپ‌تاپ",
                 "اسکنر",
-                "تلفن VoIP",
+                "تلفن",
+                "تلفن | VoIP",
                 "فکس",
-                "تجهیزات شبکه | سرور"
+                "یو‌پی‌اس"
             )
             targetBrandGroups.forEach { grp ->
                 db.configOptionDao().deleteOptionsByCategoryAndGroup(BranchPresets.OPT_BRAND, grp)
             }
+            db.configOptionDao().deleteOptionsByCategoryAndGroup(BranchPresets.OPT_BRAND, "تجهیزات شبکه | سرور")
+            db.configOptionDao().deleteOptionsByCategoryAndGroup(BranchPresets.OPT_BRAND, "شبکه | سرور")
 
             val targetModelPrefixes = listOf(
                 "چاپگر | %",
@@ -1058,8 +1300,9 @@ class AssetRepository(private val db: AppDatabase) {
                 "کامپیوتر | %",
                 "سرور | %",
                 "اسکنر | %",
-                "تلفن VoIP | %",
-                "فکس | %"
+                "تلفن | %",
+                "فکس | %",
+                "یو‌پی‌اس | %"
             )
             targetModelPrefixes.forEach { prefix ->
                 db.configOptionDao().deleteOptionsByCategoryAndGroupLike(BranchPresets.OPT_MODEL, prefix)
@@ -1081,8 +1324,9 @@ class AssetRepository(private val db: AppDatabase) {
                             opt.itemGroup.startsWith("کامپیوتر | ") ||
                             opt.itemGroup.startsWith("سرور | ") ||
                             opt.itemGroup.startsWith("اسکنر | ") ||
-                            opt.itemGroup.startsWith("تلفن VoIP | ") ||
-                            opt.itemGroup.startsWith("فکس | ")
+                            opt.itemGroup.startsWith("تلفن | ") ||
+                            opt.itemGroup.startsWith("فکس | ") ||
+                            opt.itemGroup.startsWith("یو‌پی‌اس | ")
                         )) ||
                     opt.category == BranchPresets.OPT_RACK
             }
@@ -1100,11 +1344,10 @@ class AssetRepository(private val db: AppDatabase) {
                 BranchPresets.HW_STORAGE,
                 BranchPresets.HW_MOTHERBOARD,
                 BranchPresets.HW_CASE_NAME,
-                BranchPresets.HW_SERVER_CPU_TYPE,
-                BranchPresets.HW_SERVER_CPU_SERIES,
-                BranchPresets.HW_SERVER_RAM_SIZE,
-                BranchPresets.HW_SERVER_STORAGE,
-                BranchPresets.HW_SERVER_MOTHERBOARD
+                BranchPresets.HW_MONITOR_SIZE,
+                BranchPresets.HW_TV_SIZE,
+                BranchPresets.HW_EXTERNAL_CAPACITY,
+                BranchPresets.HW_UPS_RATING
             )
             targetHwGroups.forEach { grp ->
                 db.configOptionDao().deleteOptionsByCategoryAndGroup(BranchPresets.OPT_HARDWARE, grp)
@@ -1119,10 +1362,6 @@ class AssetRepository(private val db: AppDatabase) {
         }
     }
 
-    /**
-     * One-time v1.6.0 parity backfill for newly added standard presets (monitor size 17" & کیس | Green -> Ava Plus)
-     * without disturbing user customizations.
-     */
     suspend fun applyPresetsV16ParityPatchIfNeeded(
         isApplied: () -> Boolean,
         markApplied: () -> Unit
@@ -1137,30 +1376,45 @@ class AssetRepository(private val db: AppDatabase) {
     }
 
     /**
-     * One-time v1.6 backfill for newly added client/server hardware & Avision AV332U scanner presets
-     * without overwriting user customizations. Also ensures Xeon E5-2650 / 440BX never exist under client presets.
+     * One-time v1.6 backfill for newly added unified hardware & Avision AV332U scanner presets
+     * without overwriting user customizations.
      */
     suspend fun applyPresetsV16HwScannerBackfillIfNeeded(
         isApplied: () -> Boolean,
         markApplied: () -> Unit
     ) {
         if (isApplied()) return
+        val legacyServerMap = mapOf(
+            "SERVER_CPU_TYPE" to BranchPresets.HW_CPU_TYPE,
+            "SERVER_CPU_SERIES" to BranchPresets.HW_CPU_SERIES,
+            "SERVER_RAM_SIZE" to BranchPresets.HW_RAM_SIZE,
+            "SERVER_STORAGE" to BranchPresets.HW_STORAGE,
+            "SERVER_MOTHERBOARD" to BranchPresets.HW_MOTHERBOARD
+        )
         val existing = db.configOptionDao().getAllOptionsOnce()
-        // Defensive cleanup: ensure server-only items never sit under client hardware groups
-        existing.filter {
-            it.category == BranchPresets.OPT_HARDWARE && (
-                (it.itemGroup == BranchPresets.HW_CPU_TYPE && it.optionValue.equals("Intel Xeon E5-2650", ignoreCase = true)) ||
-                    (it.itemGroup == BranchPresets.HW_MOTHERBOARD && it.optionValue.equals("Intel 440BX Desktop Reference Platform", ignoreCase = true))
+        val migratedLegacy = mutableListOf<ConfigOptionEntity>()
+        existing.filter { it.category == BranchPresets.OPT_HARDWARE && it.itemGroup in legacyServerMap.keys }
+            .forEach { oldOpt ->
+                val targetGroup = legacyServerMap[oldOpt.itemGroup] ?: return@forEach
+                migratedLegacy.add(
+                    ConfigOptionEntity(
+                        category = BranchPresets.OPT_HARDWARE,
+                        itemGroup = targetGroup,
+                        optionValue = oldOpt.optionValue
+                    )
                 )
-        }.forEach { db.configOptionDao().deleteOption(it) }
-
+                db.configOptionDao().deleteOption(oldOpt)
+            }
+        if (migratedLegacy.isNotEmpty()) {
+            db.configOptionDao().insertOptions(migratedLegacy)
+        }
         val additions = listOf(
             ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_CPU_TYPE, optionValue = "Intel Core i5-7400"),
             ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_CPU_SERIES, optionValue = "Gen 7"),
             ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_MOTHERBOARD, optionValue = "ASUS PRIME B760M-A"),
             ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_MOTHERBOARD, optionValue = "ASUS PRIME Z270-A"),
-            ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_SERVER_CPU_TYPE, optionValue = "Intel Xeon E5-2650"),
-            ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_SERVER_MOTHERBOARD, optionValue = "Intel 440BX Desktop Reference Platform"),
+            ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_CPU_TYPE, optionValue = "Intel Xeon E5-2650"),
+            ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_MOTHERBOARD, optionValue = "Intel 440BX Desktop Reference Platform"),
             ConfigOptionEntity(category = BranchPresets.OPT_MODEL, itemGroup = "اسکنر | Avision", optionValue = "AV332U")
         )
         db.configOptionDao().insertOptions(additions)
@@ -1306,7 +1560,8 @@ class AssetRepository(private val db: AppDatabase) {
                         orgTitle = incoming.branch.orgTitle.ifBlank { matchedBranch.orgTitle },
                         itOfficerName = incoming.branch.itOfficerName.ifBlank { matchedBranch.itOfficerName },
                         subnetPrefix = incoming.branch.subnetPrefix.ifBlank { matchedBranch.subnetPrefix },
-                        secondarySubnetPrefix = incoming.branch.secondarySubnetPrefix
+                        secondarySubnetPrefix = incoming.branch.secondarySubnetPrefix,
+                        secondaryBranchCode = incoming.branch.secondaryBranchCode
                     )
                 )
             } else if (!localAlwaysWins) {
@@ -1317,7 +1572,8 @@ class AssetRepository(private val db: AppDatabase) {
                     orgTitle = matchedBranch.orgTitle.ifBlank { incoming.branch.orgTitle },
                     itOfficerName = matchedBranch.itOfficerName.ifBlank { incoming.branch.itOfficerName },
                     subnetPrefix = matchedBranch.subnetPrefix.ifBlank { incoming.branch.subnetPrefix },
-                    secondarySubnetPrefix = matchedBranch.secondarySubnetPrefix.ifBlank { incoming.branch.secondarySubnetPrefix }
+                    secondarySubnetPrefix = matchedBranch.secondarySubnetPrefix.ifBlank { incoming.branch.secondarySubnetPrefix },
+                    secondaryBranchCode = matchedBranch.secondaryBranchCode.ifBlank { incoming.branch.secondaryBranchCode }
                 )
                 if (mergedBranch != matchedBranch) {
                     db.branchDao().updateBranch(mergedBranch)
@@ -1556,22 +1812,13 @@ class AssetRepository(private val db: AppDatabase) {
             nodesAdded += seedDefaultPatchPanelsForBranch(targetBranchId)
         }
 
-        // Free any node still pointing to an asset that just returned to storage and isn't actively held by another node
+        // Reconcile any node still pointing to an asset that just returned to storage (preserving Pass-Through partner if present)
         if (returnedToStorageAssetIds.isNotEmpty()) {
             val postMergeNodes = db.networkNodeDao().getAllNodesByBranchOnce(targetBranchId)
             postMergeNodes.forEach { n ->
                 val linkedId = n.connectedAssetId
                 if (linkedId != null && linkedId in returnedToStorageAssetIds && linkedId !in incomingActiveAssetIds) {
-                    db.networkNodeDao().updateNode(
-                        n.copy(
-                            status = "idle",
-                            connectedAssetId = null,
-                            connectedDeviceTitle = "",
-                            ipAddress = "",
-                            secondaryIpAddress = "",
-                            locationOrUser = ""
-                        )
-                    )
+                    reconcileNetworkNode(targetBranchId, n.nodeCode)
                     nodesUpdated++
                 }
             }

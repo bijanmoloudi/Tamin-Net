@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -28,21 +29,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.ui.components.ConfirmActionDialog
+import com.example.ui.components.ModernCard
+import com.example.ui.components.ModernSegmentedControl
 import com.example.ui.theme.*
 import com.example.utils.BranchPresets
 import com.example.utils.DateUtils
 import com.example.viewmodel.AppViewModel
 import com.example.viewmodel.ScreenTab
 
-/**
- * Clean, uncluttered Application Settings screen organized into 3 logical cards:
- * 1. Appearance (Light/Dark/System mode, 5 color palettes, font scale with live preview)
- * 2. Backup, Restore & USB Sync (1-tap JSON backup/restore + direct link to USB Sync)
- * 3. Reset & Data Maintenance (protected behind explicit confirmation dialogs)
- *
- * Branch profile/directory lives separately in BranchesScreen, and Quick-Select Definitions
- * lives directly in MoreMenuScreen.
- */
 @Composable
 fun SettingsScreen(
     viewModel: AppViewModel,
@@ -52,6 +46,7 @@ fun SettingsScreen(
         viewModel.navigateTo(ScreenTab.MoreMenu)
     }
 
+    val extras = LocalThemeExtras.current
     val activeBranch by viewModel.activeBranch.collectAsStateWithLifecycle()
     val currentPalette by viewModel.themePalette.collectAsStateWithLifecycle()
     val currentDarkMode by viewModel.darkMode.collectAsStateWithLifecycle()
@@ -90,20 +85,15 @@ fun SettingsScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .testTag("settings_screen"),
-        contentPadding = PaddingValues(horizontal = if (isTablet) 24.dp else 16.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(horizontal = if (isTablet) 24.dp else 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Appearance: Display Mode, Color Palette & Font Size
+        // 1. Appearance: Dark Mode, 5 Palettes & Font Size
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
+            ModernCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -123,7 +113,7 @@ fun SettingsScreen(
                                 text = "ظاهر و نمایش برنامه",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
                         Surface(
@@ -132,7 +122,7 @@ fun SettingsScreen(
                         ) {
                             Text(
                                 text = "نسخه ${DateUtils.toPersianDigits(BuildConfig.VERSION_NAME)}",
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -140,39 +130,21 @@ fun SettingsScreen(
                         }
                     }
 
-                    // Light / Dark / System Mode
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Light / Dark / System Segmented Control
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "حالت نمایش",
+                            text = "حالت نمایش (روز / شب)",
                             style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            AppDarkMode.entries.forEach { mode ->
-                                val selected = currentDarkMode == mode
-                                val icon = when (mode) {
-                                    AppDarkMode.LIGHT -> Icons.Rounded.LightMode
-                                    AppDarkMode.DARK -> Icons.Rounded.DarkMode
-                                    AppDarkMode.SYSTEM -> Icons.Rounded.SettingsBrightness
-                                }
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = { viewModel.setDarkMode(mode) },
-                                    leadingIcon = {
-                                        Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    },
-                                    label = {
-                                        Text(mode.label, style = MaterialTheme.typography.labelMedium)
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("dark_mode_${mode.key}")
-                                )
-                            }
-                        }
+                        val modeEntries = AppDarkMode.entries
+                        ModernSegmentedControl(
+                            options = modeEntries.map { it.label },
+                            selectedIndex = modeEntries.indexOf(currentDarkMode).coerceAtLeast(0),
+                            onSelect = { idx -> viewModel.setDarkMode(modeEntries[idx]) },
+                            testTagPrefix = "dark_mode_seg"
+                        )
                     }
 
                     // 5 Color Palettes
@@ -180,6 +152,7 @@ fun SettingsScreen(
                         Text(
                             text = "تم رنگی",
                             style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Row(
@@ -194,7 +167,7 @@ fun SettingsScreen(
                                     shape = RoundedCornerShape(14.dp),
                                     color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
                                     border = BorderStroke(
-                                        width = if (selected) 2.dp else 1.dp,
+                                        width = if (selected) 2.dp else 0.75.dp,
                                         color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
                                     ),
                                     modifier = Modifier
@@ -250,34 +223,19 @@ fun SettingsScreen(
                         Text(
                             text = "اندازه فونت",
                             style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            AppFontScale.entries.forEach { scale ->
-                                val selected = currentFontScale == scale
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = { viewModel.setFontScale(scale) },
-                                    label = {
-                                        Text(
-                                            text = scale.label,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1
-                                        )
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("font_scale_${scale.key}")
-                                )
-                            }
-                        }
+                        val fontEntries = AppFontScale.entries
+                        ModernSegmentedControl(
+                            options = fontEntries.map { it.label },
+                            selectedIndex = fontEntries.indexOf(currentFontScale).coerceAtLeast(0),
+                            onSelect = { idx -> viewModel.setFontScale(fontEntries[idx]) },
+                            testTagPrefix = "font_scale_seg"
+                        )
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
@@ -292,19 +250,12 @@ fun SettingsScreen(
             }
         }
 
-        // 2. Backup, Restore & Windows USB Sync
+        // 2. Backup, Restore & Windows USB Sync (Full-width clean M3 rows, zero button text truncation!)
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
+            ModernCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -314,121 +265,84 @@ fun SettingsScreen(
                             tint = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "پشتیبان‌گیری و بازیابی اطلاعات",
+                            text = "پشتیبان‌گیری و همگام‌سازی",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
-
                     Text(
-                        text = "از همه شعبات (فایل کامل سازگار با نسخه ویندوز) یا فقط ${BranchPresets.formatBranchTitle(activeBranch?.branchName)} پشتیبان تهیه کنید، یا فایل پشتیبان تک‌شعبه‌ای و چندشعبه‌ای را با ادغام هوشمند بازیابی نمایید.",
+                        text = "تهیه فایل پشتیبان JSON سازگار با نسخه ویندوز یا بازیابی و ادغام هوشمند",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp)
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                exportFullBackupLauncher.launch("TaminNet-Backup-All.json")
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("settings_full_backup_export_btn"),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                        ) {
-                            Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("پشتیبان کامل (همه شعبات)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    SettingsActionRow(
+                        title = "پشتیبان کامل (همه شعبات)",
+                        subtitle = "خروجی JSON جامع تمام شعب و تعاریف پایه",
+                        icon = Icons.Rounded.FileDownload,
+                        tint = MaterialTheme.colorScheme.primary,
+                        bg = MaterialTheme.colorScheme.primaryContainer,
+                        testTag = "settings_full_backup_export_btn",
+                        onClick = { exportFullBackupLauncher.launch("TaminNet-Backup-All.json") }
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 70.dp, end = 16.dp),
+                        thickness = 0.75.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
+                    SettingsActionRow(
+                        title = "پشتیبان شعبه فعال (${BranchPresets.formatBranchTitle(activeBranch?.branchName)})",
+                        subtitle = "خروجی JSON اختصاصی داده‌های همین شعبه",
+                        icon = Icons.Rounded.Backup,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        bg = MaterialTheme.colorScheme.secondaryContainer,
+                        testTag = "settings_backup_export_btn",
+                        onClick = {
+                            val code = activeBranch?.branchCode?.ifBlank { "branch" } ?: "branch"
+                            exportBackupLauncher.launch("TaminNet_Backup_${code}.json")
                         }
-
-                        FilledTonalButton(
-                            onClick = {
-                                val code = activeBranch?.branchCode?.ifBlank { "branch" } ?: "branch"
-                                exportBackupLauncher.launch("TaminNet_Backup_${code}.json")
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("settings_backup_export_btn"),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Rounded.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("پشتیبان شعبه فعال", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-
-                    OutlinedButton(
-                        onClick = { importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("settings_backup_restore_btn"),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("بازیابی و ادغام هوشمند فایل پشتیبان (تک یا چندشعبه‌ای)", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { viewModel.navigateTo(ScreenTab.UsbSync) }
-                            .testTag("settings_open_usb_sync_btn")
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.Usb,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "همگام‌سازی USB با نسخه ویندوز",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "ادغام دوطرفه داده‌های گوشی و رایانه از طریق کابل USB",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        }
-                    }
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 70.dp, end = 16.dp),
+                        thickness = 0.75.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
+                    SettingsActionRow(
+                        title = "بازیابی و ادغام هوشمند پشتیبان",
+                        subtitle = "پشتیبانی از فایل‌های تک‌شعبه‌ای و چندشعبه‌ای JSON",
+                        icon = Icons.Rounded.Restore,
+                        tint = extras.success,
+                        bg = extras.successContainer,
+                        testTag = "settings_backup_restore_btn",
+                        onClick = { importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 70.dp, end = 16.dp),
+                        thickness = 0.75.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
+                    SettingsActionRow(
+                        title = "همگام‌سازی USB با نسخه ویندوز",
+                        subtitle = "ادغام دوطرفه داده‌های گوشی و رایانه با کابل USB",
+                        icon = Icons.Rounded.Usb,
+                        tint = extras.info,
+                        bg = extras.infoContainer,
+                        testTag = "settings_open_usb_sync_btn",
+                        onClick = { viewModel.navigateTo(ScreenTab.UsbSync) }
+                    )
                 }
             }
         }
 
         // 3. Reset & Data Maintenance
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.38f)),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.38f))
+            ModernCard(
+                containerColor = extras.errorContainer.copy(alpha = 0.55f),
+                borderColor = extras.error.copy(alpha = 0.35f),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -438,12 +352,12 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                        Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = extras.error)
                         Text(
                             text = "بازگردانی به پیش‌فرض و پاکسازی",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.error
+                            color = extras.error
                         )
                     }
                     OutlinedButton(
@@ -452,9 +366,9 @@ fun SettingsScreen(
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
                             .testTag("settings_reset_presets_btn"),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusWarning),
-                        border = BorderStroke(1.dp, StatusWarning.copy(alpha = 0.6f))
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = extras.warning),
+                        border = BorderStroke(1.dp, extras.warning.copy(alpha = 0.6f))
                     ) {
                         Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
@@ -470,11 +384,11 @@ fun SettingsScreen(
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
                                 .testTag("settings_clear_branch_btn"),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = extras.error),
+                            border = BorderStroke(1.dp, extras.error.copy(alpha = 0.5f))
                         ) {
-                            Text("پاکسازی شعبه فعال", style = MaterialTheme.typography.labelMedium)
+                            Text("پاکسازی شعبه", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
                         Button(
                             onClick = { showFullResetConfirm = true },
@@ -482,25 +396,25 @@ fun SettingsScreen(
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
                                 .testTag("settings_full_reset_btn"),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = StatusError)
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = extras.error,
+                                contentColor = Color.White
+                            )
                         ) {
-                            Text("بازنشانی کامل برنامه", style = MaterialTheme.typography.labelMedium)
+                            Text("بازنشانی کل", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
                 }
             }
         }
 
-        // 4. About & App Version Info Card
+        // 4. About & App Version Info Card (DB v14 | Schema v9)
         item {
-            Card(
+            ModernCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("settings_about_version_card"),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    .testTag("settings_about_version_card")
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -524,7 +438,7 @@ fun SettingsScreen(
                                 text = "درباره برنامه و نسخه",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
                         Surface(
@@ -533,7 +447,7 @@ fun SettingsScreen(
                         ) {
                             Text(
                                 text = "نسخه ${DateUtils.toPersianDigits(BuildConfig.VERSION_NAME)}",
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -548,13 +462,12 @@ fun SettingsScreen(
                     )
 
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Row(
@@ -583,7 +496,7 @@ fun SettingsScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = "دیتابیس ۱۱  |  پروتکل ۹",
+                                    text = "دیتابیس ۱۴  |  پروتکل ۹",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -628,6 +541,68 @@ fun SettingsScreen(
             isDestructive = true,
             onConfirm = { viewModel.resetEntireAppForCommercialDelivery() },
             onDismiss = { showFullResetConfirm = false }
+        )
+    }
+}
+
+@Composable
+private fun SettingsActionRow(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    tint: Color,
+    bg: Color,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 13.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(bg),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = tint,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            imageVector = Icons.Rounded.ChevronLeft,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.outlineVariant,
+            modifier = Modifier.size(20.dp)
         )
     }
 }

@@ -324,6 +324,9 @@ interface ConsumableDao {
     @Query("UPDATE consumables SET currentLocationName = :newName, updatedAt = :now WHERE branchId = :branchId AND currentLocationName = :oldName")
     suspend fun updateLocationNameForConsumables(branchId: Long, oldName: String, newName: String, now: Long = System.currentTimeMillis())
 
+    @Query("UPDATE consumables SET category = :newCategory, updatedAt = :now WHERE category = :oldCategory")
+    suspend fun updateCategoryForAll(oldCategory: String, newCategory: String, now: Long = System.currentTimeMillis())
+
     @Query("DELETE FROM consumables WHERE branchId = :branchId")
     suspend fun deleteConsumablesByBranch(branchId: Long)
 }
@@ -354,6 +357,9 @@ interface ConsumableIssueDao {
     @Delete
     suspend fun deleteIssue(issue: ConsumableIssueEntity)
 
+    @Query("UPDATE consumable_issues SET category = :newCategory WHERE category = :oldCategory")
+    suspend fun updateCategoryForAll(oldCategory: String, newCategory: String)
+
     @Query("DELETE FROM consumable_issues WHERE branchId = :branchId")
     suspend fun deleteIssuesByBranch(branchId: Long)
 }
@@ -380,6 +386,9 @@ interface ConfigOptionDao {
 
     @Update
     suspend fun updateOption(option: ConfigOptionEntity)
+
+    @Query("UPDATE config_options SET itemGroup = :newGroup WHERE category = :category AND itemGroup = :oldGroup")
+    suspend fun updateItemGroup(category: String, oldGroup: String, newGroup: String)
 
     @Delete
     suspend fun deleteOption(option: ConfigOptionEntity)

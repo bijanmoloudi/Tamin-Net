@@ -19,21 +19,35 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.ui.components.ModernRtlDialog
+import com.example.ui.components.ModernFullScreenModal
 import com.example.ui.theme.*
 import com.example.utils.BranchPresets
 import com.example.utils.DateUtils
 import com.example.viewmodel.AppViewModel
+import com.example.viewmodel.ScreenTab
+
+private data class GlobalSearchHit(
+    val id: String,
+    val badge: String,
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val tint: Color,
+    val targetTab: ScreenTab,
+    val targetQuery: String
+)
 
 /**
- * Real Instant Lookup + Live Camera Barcode/OCR Scanner Modal.
- * Supports BOTH live device camera (CameraX + ML Kit Barcode & Persian/English OCR) and USB/Bluetooth barcode readers.
+ * Global Search + Live Camera Barcode/OCR Scanner Modal.
+ * Searches across Assets, Employees, Network Nodes, Maintenance Tickets, and Serial Consumables;
+ * tapping any hit navigates directly to the destination screen with its filter auto-set to that record.
  */
 @Composable
 fun BarcodeScannerModal(
@@ -42,6 +56,10 @@ fun BarcodeScannerModal(
 ) {
     val activeBranch by viewModel.activeBranch.collectAsStateWithLifecycle()
     val allAssets by viewModel.allAssets.collectAsStateWithLifecycle()
+    val allEmployees by viewModel.allEmployees.collectAsStateWithLifecycle()
+    val allNodes by viewModel.allBranchNodes.collectAsStateWithLifecycle()
+    val allTickets by viewModel.allTickets.collectAsStateWithLifecycle()
+    val allConsumables by viewModel.allConsumables.collectAsStateWithLifecycle()
 
     var query by remember { mutableStateOf("") }
     var showCameraScanner by remember { mutableStateOf(false) }
@@ -55,91 +73,179 @@ fun BarcodeScannerModal(
     }
 
     val normalizedQuery = remember(query) { DateUtils.toEnglishDigits(query).trim() }
+    val themeExtras = LocalThemeExtras.current
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val secondaryColor = MaterialTheme.colorScheme.secondary
 
-    val matches = remember(allAssets, normalizedQuery) {
+    val globalHits = remember(allAssets, allEmployees, allNodes, allTickets, allConsumables, normalizedQuery, primaryColor, secondaryColor, themeExtras) {
         if (normalizedQuery.isEmpty()) emptyList()
-        else allAssets.filter { asset ->
-            asset.assetCode.contains(normalizedQuery, ignoreCase = true) ||
-                asset.serialNumber.contains(normalizedQuery, ignoreCase = true) ||
-                asset.ipAddress.contains(normalizedQuery, ignoreCase = true) ||
-                asset.secondaryIpAddress.contains(normalizedQuery, ignoreCase = true) ||
-                asset.networkNode.contains(normalizedQuery, ignoreCase = true) ||
-                asset.currentEmployeeName.contains(normalizedQuery, ignoreCase = true) ||
-                asset.brand.contains(normalizedQuery, ignoreCase = true) ||
-                asset.model.contains(normalizedQuery, ignoreCase = true) ||
-                asset.caseName.contains(normalizedQuery, ignoreCase = true)
+        else buildList {
+            allAssets.filter { asset ->
+                asset.assetCode.contains(normalizedQuery, ignoreCase = true) ||
+                    asset.serialNumber.contains(normalizedQuery, ignoreCase = true) ||
+                    asset.ipAddress.contains(normalizedQuery, ignoreCase = true) ||
+                    asset.secondaryIpAddress.contains(normalizedQuery, ignoreCase = true) ||
+                    asset.hostName.contains(normalizedQuery, ignoreCase = true) ||
+                    asset.networkNode.contains(normalizedQuery, ignoreCase = true) ||
+                    asset.currentEmployeeName.contains(normalizedQuery, ignoreCase = true) ||
+                    asset.brand.contains(normalizedQuery, ignoreCase = true) ||
+                    asset.model.contains(normalizedQuery, ignoreCase = true) ||
+                    asset.caseName.contains(normalizedQuery, ignoreCase = true)
+            }.take(8).forEach { asset ->
+                val title = if (asset.category == "کامپیوتر" && asset.computerType == "کیس") {
+                    "کیس ${asset.caseName.ifBlank { asset.cpuType }}".trim()
+                } else {
+                    "${asset.category} ${asset.brand} ${asset.model}".trim()
+                }
+                add(
+                    GlobalSearchHit(
+                        id = "asset_${asset.id}",
+                        badge = "تجهیز | ${asset.assetCode}",
+                        title = title,
+                        subtitle = listOfNotNull(
+                            asset.currentEmployeeName.takeIf { it.isNotBlank() },
+                            asset.currentLocationName.takeIf { it.isNotBlank() },
+                            asset.networkNode.takeIf { it.isNotBlank() }?.let { "نود $it" },
+                            asset.hostName.takeIf { it.isNotBlank() }
+                        ).joinToString(" | "),
+                        icon = Icons.Rounded.Devices,
+                        tint = primaryColor,
+                        targetTab = ScreenTab.AssetCatalog,
+                        targetQuery = asset.assetCode
+                    )
+                )
+            }
+
+            allEmployees.filter { emp ->
+                emp.fullName.contains(normalizedQuery, ignoreCase = true) ||
+                    emp.personnelNumber.contains(normalizedQuery, ignoreCase = true) ||
+                    emp.nationalCode.contains(normalizedQuery, ignoreCase = true) ||
+                    emp.extensionNumber.contains(normalizedQuery, ignoreCase = true) ||
+                    emp.defaultLocation.contains(normalizedQuery, ignoreCase = true)
+            }.take(6).forEach { emp ->
+                add(
+                    GlobalSearchHit(
+                        id = "emp_${emp.id}",
+                        badge = "پرسنل | ${emp.personnelNumber.ifBlank { emp.nationalCode }}",
+                        title = emp.fullName,
+                        subtitle = listOfNotNull(
+                            emp.defaultLocation.takeIf { it.isNotBlank() },
+                            emp.roleTitle.takeIf { it.isNotBlank() },
+                            emp.extensionNumber.takeIf { it.isNotBlank() }?.let { "داخلی $it" }
+                        ).joinToString(" | "),
+                        icon = Icons.Rounded.Person,
+                        tint = secondaryColor,
+                        targetTab = ScreenTab.Employees,
+                        targetQuery = emp.personnelNumber.ifBlank { emp.fullName }
+                    )
+                )
+            }
+
+            allNodes.filter { node ->
+                node.nodeCode.contains(normalizedQuery, ignoreCase = true) ||
+                    node.ipAddress.contains(normalizedQuery, ignoreCase = true) ||
+                    node.secondaryAssetIpAddress.contains(normalizedQuery, ignoreCase = true) ||
+                    node.hostName.contains(normalizedQuery, ignoreCase = true) ||
+                    node.connectedDeviceTitle.contains(normalizedQuery, ignoreCase = true) ||
+                    node.secondaryConnectedDeviceTitle.contains(normalizedQuery, ignoreCase = true) ||
+                    node.locationOrUser.contains(normalizedQuery, ignoreCase = true)
+            }.take(6).forEach { node ->
+                add(
+                    GlobalSearchHit(
+                        id = "node_${node.id}",
+                        badge = "نود شبکه | ${node.nodeCode}",
+                        title = node.connectedDeviceTitle.ifBlank { "پورت ${node.nodeCode} (${node.status})" },
+                        subtitle = listOfNotNull(
+                            node.locationOrUser.takeIf { it.isNotBlank() },
+                            BranchPresets.formatIpDisplay(node.ipAddress).takeIf { it.isNotBlank() },
+                            node.rackLocation.takeIf { it.isNotBlank() }
+                        ).joinToString(" | "),
+                        icon = Icons.Rounded.Lan,
+                        tint = themeExtras.info,
+                        targetTab = ScreenTab.NetworkAndNodes,
+                        targetQuery = node.nodeCode
+                    )
+                )
+            }
+
+            allTickets.filter { tk ->
+                tk.ticketNumber.contains(normalizedQuery, ignoreCase = true) ||
+                    tk.assetCode.contains(normalizedQuery, ignoreCase = true) ||
+                    tk.assetTitle.contains(normalizedQuery, ignoreCase = true) ||
+                    tk.employeeName.contains(normalizedQuery, ignoreCase = true) ||
+                    tk.issueDescription.contains(normalizedQuery, ignoreCase = true)
+            }.take(6).forEach { tk ->
+                add(
+                    GlobalSearchHit(
+                        id = "ticket_${tk.id}",
+                        badge = "تعمیر | ${tk.ticketNumber}",
+                        title = "${tk.assetTitle} (${tk.assetCode})",
+                        subtitle = "${tk.status} | ${tk.issueDescription}",
+                        icon = Icons.Rounded.Build,
+                        tint = themeExtras.warning,
+                        targetTab = ScreenTab.Maintenance,
+                        targetQuery = tk.ticketNumber
+                    )
+                )
+            }
+
+            allConsumables.filter { item ->
+                item.serialNumber.contains(normalizedQuery, ignoreCase = true) ||
+                    item.name.contains(normalizedQuery, ignoreCase = true) ||
+                    item.brand.contains(normalizedQuery, ignoreCase = true) ||
+                    item.model.contains(normalizedQuery, ignoreCase = true) ||
+                    item.currentEmployeeName.contains(normalizedQuery, ignoreCase = true)
+            }.take(6).forEach { item ->
+                add(
+                    GlobalSearchHit(
+                        id = "cons_${item.id}",
+                        badge = "مصرفی | ${item.serialNumber.ifBlank { item.category }}",
+                        title = item.name,
+                        subtitle = listOfNotNull(
+                            item.status,
+                            item.currentEmployeeName.takeIf { it.isNotBlank() }
+                        ).joinToString(" | "),
+                        icon = Icons.Rounded.Inventory2,
+                        tint = themeExtras.purple,
+                        targetTab = ScreenTab.Consumables,
+                        targetQuery = item.serialNumber.ifBlank { item.name }
+                    )
+                )
+            }
         }
     }
 
-    ModernRtlDialog(onDismissRequest = onDismiss) {
-        Card(
+    ModernFullScreenModal(
+        title = "جستجوی سراسری و اسکن دوربین",
+        subtitle = BranchPresets.formatBranchTitle(activeBranch?.branchName),
+        onDismissRequest = onDismiss
+    ) { innerPadding ->
+        Column(
             modifier = Modifier
-                .fillMaxWidth(0.95f)
-                .widthIn(max = 560.dp)
-                .heightIn(max = 640.dp),
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                .fillMaxSize()
+                .padding(innerPadding)
+                .navigationBarsPadding()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(BrandNavyPrimary)
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, tint = BrandTealContainer)
-                        Column {
-                            Text(
-                                text = "جستجوی سریع و اسکن دوربین",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Text(
-                                text = "${BranchPresets.formatBranchTitle(activeBranch?.branchName)} | اسکن با دوربین گوشی یا بارکدخوان",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = BrandTealContainer,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Rounded.Close, contentDescription = "بستن", tint = Color.White)
-                    }
-                }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Button(
-                        onClick = { showCameraScanner = true },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 50.dp)
-                            .testTag("open_camera_scanner_btn"),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = BrandTealSecondary)
-                    ) {
-                        Icon(Icons.Rounded.CameraAlt, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("اسکن کد اموال یا سریال با دوربین", fontWeight = FontWeight.Bold)
-                    }
+            Button(
+                onClick = { showCameraScanner = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 50.dp)
+                    .testTag("open_camera_scanner_btn"),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
+            ) {
+                Icon(Icons.Rounded.CameraAlt, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("اسکن کد اموال یا سریال با دوربین", fontWeight = FontWeight.Bold)
+            }
 
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        label = { Text("کد اموال، سریال، IP یا نود") },
+                        label = { Text("کد اموال، پرسنلی، نود، تیکت، سریال، IP یا Hostname") },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         trailingIcon = {
                             if (query.isNotEmpty()) {
@@ -152,10 +258,10 @@ fun BarcodeScannerModal(
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(
                             onSearch = {
-                                if (matches.size == 1) {
-                                    val found = matches.first()
+                                if (globalHits.size == 1) {
+                                    val found = globalHits.first()
                                     onDismiss()
-                                    viewModel.showAssetDetailDialog.value = found
+                                    viewModel.navigateToWithSearch(found.targetTab, found.targetQuery)
                                 }
                             }
                         ),
@@ -178,19 +284,19 @@ fun BarcodeScannerModal(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Icon(Icons.Rounded.Info, contentDescription = null, tint = BrandTealSecondary)
+                                Icon(Icons.Rounded.Info, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
                                 Text(
-                                    text = "دکمه دوربین بالا را بزنید تا بارکد یا عدد فارسی/انگلیسی پلاک اموال (مانند 6810/1234) و شماره سریال دستگاه مستقیماً خوانده شود.",
+                                    text = "با کلیک روی هر نتیجه، مستقیماً به صفحه مربوطه رفته و فیلتر روی همان رکورد تنظیم می‌شود.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
-                    } else if (matches.isEmpty()) {
+                    } else if (globalHits.isEmpty()) {
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = StatusWarning.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, StatusWarning.copy(alpha = 0.4f)),
+                            color = themeExtras.warningContainer,
+                            border = BorderStroke(1.dp, themeExtras.warning.copy(alpha = 0.4f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -198,9 +304,9 @@ fun BarcodeScannerModal(
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Icon(Icons.Rounded.SearchOff, contentDescription = null, tint = StatusWarning, modifier = Modifier.size(34.dp))
+                                Icon(Icons.Rounded.SearchOff, contentDescription = null, tint = themeExtras.warning, modifier = Modifier.size(34.dp))
                                 Text(
-                                    text = "تجهیزی با شناسه «$normalizedQuery» در این شعبه ثبت نشده است",
+                                    text = "موردی با شناسه «$normalizedQuery» در این شعبه ثبت نشده است",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -213,7 +319,7 @@ fun BarcodeScannerModal(
                                         )
                                     },
                                     shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = BrandNavyPrimary),
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(min = 48.dp)
@@ -227,22 +333,17 @@ fun BarcodeScannerModal(
                         }
                     } else {
                         Text(
-                            text = "${DateUtils.formatNumber(matches.size)} نتیجه منطبق در شعبه:",
+                            text = "${DateUtils.formatNumber(globalHits.size)} نتیجه منطبق در شعبه:",
                             style = MaterialTheme.typography.labelLarge,
-                            color = BrandTealSecondary
+                            color = MaterialTheme.colorScheme.secondary
                         )
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = 300.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                .weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(matches.take(15), key = { it.id }) { asset ->
-                                val title = if (asset.category == "کامپیوتر" && asset.computerType == "کیس") {
-                                    "کیس ${asset.caseName.ifBlank { asset.cpuType }}".trim()
-                                } else {
-                                    "${asset.category} ${asset.brand} ${asset.model}".trim()
-                                }
+                            items(globalHits, key = { it.id }) { hit ->
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
                                     color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -252,78 +353,58 @@ fun BarcodeScannerModal(
                                         .clip(RoundedCornerShape(14.dp))
                                         .clickable {
                                             onDismiss()
-                                            viewModel.showAssetDetailDialog.value = asset
+                                            viewModel.navigateToWithSearch(hit.targetTab, hit.targetQuery)
                                         }
+                                        .testTag("global_search_hit_${hit.id}")
                                 ) {
-                                    Column(
+                                    Row(
                                         modifier = Modifier.padding(12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = hit.tint.copy(alpha = 0.14f),
+                                            modifier = Modifier.size(38.dp)
                                         ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(hit.icon, contentDescription = null, tint = hit.tint, modifier = Modifier.size(20.dp))
+                                            }
+                                        }
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Text(
-                                                text = asset.assetCode,
-                                                style = MaterialTheme.typography.titleSmall,
+                                                text = hit.badge,
+                                                style = MaterialTheme.typography.labelSmall,
                                                 fontFamily = JetBrainsMonoFontFamily,
                                                 fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary
+                                                color = hit.tint,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
-                                                text = asset.status,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = BrandTealSecondary,
-                                                fontWeight = FontWeight.SemiBold
+                                                text = hit.title,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
-                                        }
-                                        Text(
-                                            text = "$title | ${asset.currentLocationName}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            FilledTonalButton(
-                                                onClick = {
-                                                    onDismiss()
-                                                    viewModel.showAssetDetailDialog.value = asset
-                                                },
-                                                shape = RoundedCornerShape(10.dp),
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                                            ) {
-                                                Text("شناسنامه", style = MaterialTheme.typography.labelSmall)
-                                            }
-                                            FilledTonalButton(
-                                                onClick = {
-                                                    onDismiss()
-                                                    viewModel.showTransferDialog.value = asset
-                                                },
-                                                shape = RoundedCornerShape(10.dp),
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                                            ) {
-                                                Text("انتقال", style = MaterialTheme.typography.labelSmall)
-                                            }
-                                            FilledTonalButton(
-                                                onClick = {
-                                                    onDismiss()
-                                                    viewModel.showAddTicketDialog.value = asset
-                                                },
-                                                shape = RoundedCornerShape(10.dp),
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                                            ) {
-                                                Text("ثبت خرابی", style = MaterialTheme.typography.labelSmall)
+                                            if (hit.subtitle.isNotBlank()) {
+                                                Text(
+                                                    text = hit.subtitle,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
                                             }
                                         }
+                                        Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                             }
                         }
                     }
-                }
-            }
         }
     }
 

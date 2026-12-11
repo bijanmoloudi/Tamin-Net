@@ -44,6 +44,7 @@ object BranchBackupHelper {
             put("itOfficerName", b.itOfficerName)
             put("subnetPrefix", b.subnetPrefix)
             put("secondarySubnetPrefix", b.secondarySubnetPrefix)
+            put("secondaryBranchCode", b.secondaryBranchCode)
             put("createdAt", b.createdAt)
         })
 
@@ -56,6 +57,7 @@ object BranchBackupHelper {
                     put("roomCode", loc.roomCode)
                     put("isStorage", loc.isStorage)
                     put("isDefault", loc.isDefault)
+                    put("locationType", loc.locationType.ifBlank { BranchPresets.inferLocationType(loc.name, loc.isStorage) })
                 })
             }
         })
@@ -96,8 +98,11 @@ object BranchBackupHelper {
                     put("powerRating", a.powerRating)
                     put("serialNumber", a.serialNumber)
                     put("networkNode", a.networkNode)
-                    put("ipAddress", a.ipAddress)
-                    put("secondaryIpAddress", a.secondaryIpAddress)
+                    val resolvedIpMode = if (BranchPresets.isDhcpMode(a.ipMode, a.ipAddress)) BranchPresets.IP_MODE_DHCP else BranchPresets.IP_MODE_STATIC
+                    put("ipMode", resolvedIpMode)
+                    put("hostName", a.hostName)
+                    put("ipAddress", BranchPresets.normalizeIpValue(a.ipAddress))
+                    put("secondaryIpAddress", if (resolvedIpMode == BranchPresets.IP_MODE_DHCP) "" else a.secondaryIpAddress)
                     put("macAddress", a.macAddress)
                     put("voipExtension", a.voipExtension)
                     put("isNetworkEnabled", a.isNetworkEnabled)
@@ -186,12 +191,16 @@ object BranchBackupHelper {
                     put("connectedAssetId", n.connectedAssetId ?: JSONObject.NULL)
                     put("connectedAssetCode", linkedCode)
                     put("connectedDeviceTitle", n.connectedDeviceTitle)
-                    put("ipAddress", n.ipAddress)
-                    put("secondaryIpAddress", n.secondaryIpAddress)
+                    put("hostName", n.hostName)
+                    put("ipAddress", BranchPresets.normalizeIpValue(n.ipAddress))
+                    put("secondaryIpAddress", if (BranchPresets.isDhcpIp(n.ipAddress)) "" else n.secondaryIpAddress)
                     put("vlan", n.vlan)
                     put("switchPort", n.switchPort)
                     put("locationOrUser", n.locationOrUser)
                     put("rackLocation", n.rackLocation)
+                    put("secondaryConnectedAssetId", n.secondaryConnectedAssetId ?: JSONObject.NULL)
+                    put("secondaryConnectedDeviceTitle", n.secondaryConnectedDeviceTitle)
+                    put("secondaryAssetIpAddress", BranchPresets.normalizeIpValue(n.secondaryAssetIpAddress))
                 })
             }
         })
@@ -264,6 +273,7 @@ object BranchBackupHelper {
             itOfficerName = bObj.optString("itOfficerName", ""),
             subnetPrefix = bObj.optString("subnetPrefix", "172.31."),
             secondarySubnetPrefix = bObj.optString("secondarySubnetPrefix", ""),
+            secondaryBranchCode = bObj.optString("secondaryBranchCode", ""),
             createdAt = if (bObj.has("createdAt") && !bObj.isNull("createdAt")) {
                 bObj.optLong("createdAt", System.currentTimeMillis())
             } else {
@@ -275,15 +285,24 @@ object BranchBackupHelper {
         val locArr = root.optJSONArray("locations") ?: JSONArray()
         for (i in 0 until locArr.length()) {
             val o = locArr.getJSONObject(i)
+            val locName = o.optString("name")
+            val isStorageVal = o.optFlexBoolean("isStorage", false)
+            val rawType = o.optString("locationType", "").trim()
+            val resolvedType = if (rawType in setOf("personnel", "technical", "storage")) {
+                rawType
+            } else {
+                BranchPresets.inferLocationType(locName, isStorageVal)
+            }
             locations.add(
                 LocationEntity(
                     branchId = 0L,
-                    name = o.optString("name"),
+                    name = locName,
                     floor = o.optString("floor", "همکف"),
                     building = o.optString("building", "ساختمان مرکزی"),
                     roomCode = o.optString("roomCode", ""),
-                    isStorage = o.optFlexBoolean("isStorage", false),
-                    isDefault = o.optFlexBoolean("isDefault", false)
+                    isStorage = isStorageVal || resolvedType == "storage",
+                    isDefault = o.optFlexBoolean("isDefault", false),
+                    locationType = resolvedType
                 )
             )
         }
@@ -317,14 +336,29 @@ object BranchBackupHelper {
         for (i in 0 until assetArr.length()) {
             val o = assetArr.getJSONObject(i)
             val parsedCode = o.optString("assetCode")
-            val parsedCategory = o.optString("category", "کامپیوتر")
-            val parsedSubType = o.optString("computerType", "")
+            val rawCategory = o.optString("category", "کامپیوتر")
+            val rawSubType = o.optString("computerType", "")
+            val (parsedCategory, parsedSubType) = BranchPresets.normalizeCategoryAndSubType(rawCategory, rawSubType)
             val parsedHasTag = if (o.has("hasAssetTag") && !o.isNull("hasAssetTag")) {
                 o.optFlexBoolean("hasAssetTag", true)
             } else {
                 !parsedCode.trim().startsWith("NT-", ignoreCase = true)
             }
-            val parsedSecondaryIp = if (BranchPresets.supportsDualIp(parsedCategory, parsedSubType)) {
+            val rawIp = BranchPresets.normalizeIpValue(o.optString("ipAddress", ""))
+            val rawIpMode = o.optString("ipMode", "").trim().uppercase()
+            val parsedIpMode = when {
+                rawIpMode == BranchPresets.IP_MODE_DHCP -> BranchPresets.IP_MODE_DHCP
+                rawIpMode == BranchPresets.IP_MODE_STATIC -> if (BranchPresets.isDhcpIp(rawIp)) BranchPresets.IP_MODE_DHCP else BranchPresets.IP_MODE_STATIC
+                BranchPresets.isDhcpIp(rawIp) -> BranchPresets.IP_MODE_DHCP
+                rawIp.isBlank() -> BranchPresets.defaultIpModeForAsset(parsedCategory, parsedSubType)
+                else -> BranchPresets.IP_MODE_STATIC
+            }
+            val parsedIp = if (parsedIpMode == BranchPresets.IP_MODE_DHCP) {
+                BranchPresets.composeDhcpIp(BranchPresets.extractPlainIpForCopy(rawIp))
+            } else {
+                rawIp
+            }
+            val parsedSecondaryIp = if (BranchPresets.supportsDualIp(parsedCategory, parsedSubType) && parsedIpMode != BranchPresets.IP_MODE_DHCP) {
                 o.optString("secondaryIpAddress", "")
             } else {
                 ""
@@ -357,7 +391,9 @@ object BranchBackupHelper {
                     powerRating = o.optString("powerRating", ""),
                     serialNumber = o.optString("serialNumber", ""),
                     networkNode = o.optString("networkNode", ""),
-                    ipAddress = o.optString("ipAddress", ""),
+                    ipMode = parsedIpMode,
+                    hostName = BranchPresets.normalizeHostName(o.optString("hostName", "")),
+                    ipAddress = parsedIp,
                     secondaryIpAddress = parsedSecondaryIp,
                     macAddress = o.optString("macAddress", ""),
                     voipExtension = o.optString("voipExtension", ""),
@@ -456,6 +492,7 @@ object BranchBackupHelper {
             if (assetCodeLink.isNotBlank()) {
                 nodeAssetCodes[nodeCode.trim().uppercase()] = assetCodeLink
             }
+            val parsedNodeIp = BranchPresets.normalizeIpValue(o.optString("ipAddress", ""))
             nodes.add(
                 NetworkNodeEntity(
                     branchId = 0L,
@@ -465,12 +502,16 @@ object BranchBackupHelper {
                     status = o.optString("status", "idle"),
                     connectedAssetId = if (o.isNull("connectedAssetId")) null else o.optLong("connectedAssetId"),
                     connectedDeviceTitle = o.optString("connectedDeviceTitle", ""),
-                    ipAddress = o.optString("ipAddress", ""),
-                    secondaryIpAddress = o.optString("secondaryIpAddress", ""),
+                    hostName = BranchPresets.normalizeHostName(o.optString("hostName", "")),
+                    ipAddress = parsedNodeIp,
+                    secondaryIpAddress = if (BranchPresets.isDhcpIp(parsedNodeIp)) "" else o.optString("secondaryIpAddress", ""),
                     vlan = o.optString("vlan", ""),
                     switchPort = o.optString("switchPort", ""),
                     locationOrUser = o.optString("locationOrUser", ""),
-                    rackLocation = o.optString("rackLocation", "رک سوئیچ‌ها")
+                    rackLocation = o.optString("rackLocation", "رک سوئیچ‌ها"),
+                    secondaryConnectedAssetId = if (o.isNull("secondaryConnectedAssetId")) null else o.optLong("secondaryConnectedAssetId"),
+                    secondaryConnectedDeviceTitle = o.optString("secondaryConnectedDeviceTitle", ""),
+                    secondaryAssetIpAddress = BranchPresets.normalizeIpValue(o.optString("secondaryAssetIpAddress", ""))
                 )
             )
         }
@@ -631,10 +672,16 @@ object BranchBackupHelper {
             val cat = o.optString("category", "")
             val valStr = o.optString("optionValue", "")
             if (cat.isNotBlank() && valStr.isNotBlank()) {
+                val rawGroup = o.optString("itemGroup", "")
+                val normalizedGroup = when {
+                    rawGroup == "تجهیزات شبکه" -> "شبکه"
+                    rawGroup.startsWith("تجهیزات شبکه | ") -> rawGroup.replaceFirst("تجهیزات شبکه | ", "شبکه | ")
+                    else -> rawGroup
+                }
                 optsList.add(
                     ConfigOptionEntity(
                         category = cat,
-                        itemGroup = o.optString("itemGroup", ""),
+                        itemGroup = normalizedGroup,
                         optionValue = valStr
                     )
                 )

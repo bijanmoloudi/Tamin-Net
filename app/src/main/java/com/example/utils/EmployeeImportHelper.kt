@@ -33,12 +33,17 @@ object EmployeeImportHelper {
             val exportDir = File(context.cacheDir, "exports")
             if (!exportDir.exists()) exportDir.mkdirs()
             val file = File(exportDir, "TaminNet_Personnel_Template.xlsx")
+            if (file.exists()) file.delete()
 
             val unitList = branchLocations
                 .map { it.trim() }
-                .filter { it.isNotBlank() }
+                .filter { it.isNotBlank() && !BranchPresets.isNonPersonnelLocation(it) }
                 .distinct()
-                .ifEmpty { BranchPresets.standardBranchLocations(0L).map { it.name } }
+                .ifEmpty {
+                    BranchPresets.standardBranchLocations(0L)
+                        .filter { !BranchPresets.isNonPersonnelLocation(it) }
+                        .map { it.name }
+                }
 
             val roleList = jobRoles
                 .map { it.trim() }
@@ -103,7 +108,7 @@ object EmployeeImportHelper {
                 sqref = "F2:F500",
                 formula1 = "Lists!\$A\$2:\$A\$${unitList.size + 1}",
                 promptTitle = "واحد سازمانی",
-                prompt = "از فهرست واحدهای شعبه انتخاب کنید یا نام واحد جدید را وارد نمایید."
+                prompt = "از فهرست واحدهای پرسنلی شعبه انتخاب کنید یا نام واحد جدید را وارد نمایید."
             )
             mainSheet.addListValidation(
                 sqref = "G2:G500",
@@ -121,7 +126,7 @@ object EmployeeImportHelper {
                 hidden = true
             )
             listsSheet.addSimpleRow(
-                values = listOf("واحدهای شعبه", "سمت‌های سازمانی"),
+                values = listOf("واحدهای پرسنلی شعبه", "سمت‌های سازمانی"),
                 styleForCol = { XlsxWorkbookBuilder.STYLE_TABLE_HEADER },
                 heightPt = 24.0
             )
@@ -151,7 +156,11 @@ object EmployeeImportHelper {
             val exportDir = File(context.cacheDir, "exports")
             if (!exportDir.exists()) exportDir.mkdirs()
             val file = File(exportDir, "TaminNet_Personnel_Template.csv")
-            val sampleUnit = branchLocations.firstOrNull { it.isNotBlank() }?.trim() ?: "وصول حق بیمه"
+            if (file.exists()) file.delete()
+            val sampleUnit = branchLocations
+                .firstOrNull { it.isNotBlank() && !BranchPresets.isNonPersonnelLocation(it) }
+                ?.trim()
+                ?: "وصول حق بیمه"
             val sampleRole = jobRoles.firstOrNull { it.isNotBlank() }?.trim() ?: "کارشناس وصول حق بیمه"
             val csvContent = buildString {
                 append("\uFEFF") // UTF-8 BOM so Microsoft Excel opens Persian characters cleanly

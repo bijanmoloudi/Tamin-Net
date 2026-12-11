@@ -29,7 +29,7 @@ import kotlinx.coroutines.sync.withLock
         ConsumableIssueEntity::class,
         ConfigOptionEntity::class
     ],
-    version = 11,
+    version = 14,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -186,6 +186,148 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // 1. Add optional manual Hostname column to assets and network_nodes
+                db.execSQL("ALTER TABLE assets ADD COLUMN hostName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE network_nodes ADD COLUMN hostName TEXT NOT NULL DEFAULT ''")
+
+                // 2. Unify job role category 'اداری و پشتیبانی' / 'اداری' -> 'اداری و دبیرخانه' safely
+                db.execSQL(
+                    """
+                    UPDATE OR IGNORE config_options
+                    SET itemGroup = 'اداری و دبیرخانه'
+                    WHERE category = 'JOB_ROLE' AND itemGroup IN ('اداری و پشتیبانی', 'اداری')
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    DELETE FROM config_options
+                    WHERE category = 'JOB_ROLE' AND itemGroup IN ('اداری و پشتیبانی', 'اداری')
+                    """.trimIndent()
+                )
+
+                // 3. Ensure default Pension unit roles exist without touching user's custom roles
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO config_options (category, itemGroup, optionValue)
+                    VALUES ('JOB_ROLE', 'مستمری ها', 'مسئول واحد مستمری')
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO config_options (category, itemGroup, optionValue)
+                    VALUES ('JOB_ROLE', 'مستمری ها', 'کارشناس مستمری')
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // 1) Assets: ipMode (hostName already added in MIGRATION_11_12)
+                db.execSQL("ALTER TABLE assets ADD COLUMN ipMode TEXT NOT NULL DEFAULT 'STATIC'")
+                db.execSQL(
+                    """
+                    UPDATE assets SET ipMode = 'DHCP'
+                    WHERE UPPER(TRIM(COALESCE(ipAddress, ''))) = 'DHCP'
+                       OR UPPER(TRIM(COALESCE(ipAddress, ''))) LIKE 'DHCP:%'
+                       OR ((category IN ('تلفن VoIP', 'تلفن') AND (computerType = '' OR computerType = 'VoIP'))
+                           AND TRIM(COALESCE(ipAddress, '')) = '')
+                    """.trimIndent()
+                )
+
+                // 2) Locations: locationType
+                db.execSQL("ALTER TABLE locations ADD COLUMN locationType TEXT NOT NULL DEFAULT 'personnel'")
+                db.execSQL("UPDATE locations SET locationType = 'storage' WHERE isStorage = 1")
+                db.execSQL(
+                    """
+                    UPDATE locations SET locationType = 'technical'
+                    WHERE isStorage = 0 AND (name LIKE '%اتاق سرور%' OR name LIKE '%اتاق برق%' OR name LIKE '%اتاق فنی%' OR name LIKE '%اتاق رک%')
+                    """.trimIndent()
+                )
+
+                // 3) NetworkNodes: VoIP Pass-Through secondary slot
+                db.execSQL("ALTER TABLE network_nodes ADD COLUMN secondaryConnectedAssetId INTEGER DEFAULT NULL")
+                db.execSQL("ALTER TABLE network_nodes ADD COLUMN secondaryConnectedDeviceTitle TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE network_nodes ADD COLUMN secondaryAssetIpAddress TEXT NOT NULL DEFAULT ''")
+
+                // 4) Migrate legacy categories & subtypes to v1.6 11-category standard
+                db.execSQL("UPDATE assets SET category = 'تلفن', computerType = 'VoIP' WHERE category = 'تلفن VoIP'")
+                db.execSQL("UPDATE assets SET category = 'تلفن', computerType = 'آنالوگ باسیم' WHERE category IN ('تلفن آنالوگ', 'تلفن آنالوگ (رومیزی)')")
+                db.execSQL("UPDATE assets SET category = 'کامپیوتر', computerType = 'لپ‌تاپ' WHERE category = 'تبلت و لپ‌تاپ' AND computerType LIKE '%لپ%'")
+                db.execSQL("UPDATE assets SET category = 'موبایل و تبلت' WHERE category = 'تبلت و لپ‌تاپ'")
+                db.execSQL("UPDATE assets SET category = 'ذخیره‌ساز' WHERE category = 'ذخیره‌سازی و درایو اکسترنال'")
+                db.execSQL("UPDATE assets SET category = 'ذخیره‌ساز', computerType = 'NAS' WHERE category = 'تجهیزات شبکه' AND (computerType LIKE '%NAS%' OR computerType LIKE '%ذخیره‌ساز%')")
+                db.execSQL("UPDATE assets SET category = 'نظارتی' WHERE category = 'صوتی، تصویری و نظارتی'")
+                db.execSQL("UPDATE assets SET category = 'یو‌پی‌اس' WHERE category IN ('UPS', 'یوپی‌اس')")
+                // 'سرور' belongs exclusively under 'کامپیوتر' (removed from 'تجهیزات شبکه')
+                db.execSQL("UPDATE assets SET category = 'کامپیوتر' WHERE category = 'تجهیزات شبکه' AND computerType = 'سرور'")
+                db.execSQL("UPDATE assets SET computerType = 'VoIP Gateway' WHERE category = 'تجهیزات شبکه' AND computerType LIKE '%Gateway%'")
+                db.execSQL("UPDATE assets SET computerType = 'KVM Switch' WHERE category = 'تجهیزات شبکه' AND computerType LIKE '%KVM%'")
+                db.execSQL("UPDATE assets SET computerType = 'لیبل و فیش‌پرینتر' WHERE category = 'چاپگر' AND computerType = 'لیبل/فیش‌پرینتر'")
+                db.execSQL("UPDATE assets SET computerType = 'پاسپورت و کارت' WHERE category = 'اسکنر' AND computerType = 'پاسپورت/کارت'")
+
+                // 5) Merge SERVER_* hardware presets into unified hardware groups
+                db.execSQL("UPDATE OR IGNORE config_options SET itemGroup = 'CPU_TYPE' WHERE category = 'HARDWARE' AND itemGroup = 'SERVER_CPU_TYPE'")
+                db.execSQL("UPDATE OR IGNORE config_options SET itemGroup = 'CPU_SERIES' WHERE category = 'HARDWARE' AND itemGroup = 'SERVER_CPU_SERIES'")
+                db.execSQL("UPDATE OR IGNORE config_options SET itemGroup = 'RAM_SIZE' WHERE category = 'HARDWARE' AND itemGroup = 'SERVER_RAM_SIZE'")
+                db.execSQL("UPDATE OR IGNORE config_options SET itemGroup = 'STORAGE' WHERE category = 'HARDWARE' AND itemGroup = 'SERVER_STORAGE'")
+                db.execSQL("UPDATE OR IGNORE config_options SET itemGroup = 'MOTHERBOARD' WHERE category = 'HARDWARE' AND itemGroup = 'SERVER_MOTHERBOARD'")
+                db.execSQL("DELETE FROM config_options WHERE category = 'HARDWARE' AND itemGroup IN ('SERVER_CPU_TYPE', 'SERVER_CPU_SERIES', 'SERVER_RAM_SIZE', 'SERVER_STORAGE', 'SERVER_MOTHERBOARD')")
+
+                // 6) Clean up deprecated network-server brand/subtype options & migrate brand groups
+                db.execSQL("DELETE FROM config_options WHERE category = 'ASSET_SUBTYPE' AND itemGroup = 'تجهیزات شبکه' AND optionValue = 'سرور'")
+                db.execSQL("DELETE FROM config_options WHERE category = 'BRAND' AND itemGroup = 'تجهیزات شبکه | سرور'")
+                db.execSQL("UPDATE OR IGNORE config_options SET itemGroup = 'تلفن | VoIP' WHERE category = 'BRAND' AND itemGroup = 'تلفن VoIP'")
+                db.execSQL("UPDATE OR IGNORE config_options SET itemGroup = 'یو‌پی‌اس' WHERE category = 'BRAND' AND itemGroup = 'UPS'")
+                db.execSQL("UPDATE OR IGNORE config_options SET itemGroup = 'تجهیزات شبکه | VoIP Gateway' WHERE category = 'BRAND' AND itemGroup = 'تجهیزات شبکه | ویپ Gateway'")
+                db.execSQL("UPDATE OR IGNORE config_options SET itemGroup = 'تجهیزات شبکه | KVM Switch' WHERE category = 'BRAND' AND itemGroup = 'تجهیزات شبکه | KVM سوییچ'")
+                db.execSQL("DELETE FROM config_options WHERE category = 'BRAND' AND itemGroup IN ('تلفن VoIP', 'UPS', 'تبلت و لپ‌تاپ', 'سایر', 'تجهیزات شبکه | ویپ Gateway', 'تجهیزات شبکه | KVM سوییچ')")
+
+                // 7) Job roles: unify 'اداری و پشتیبانی' -> 'اداری و دبیرخانه' & ensure pension roles
+                db.execSQL("UPDATE OR IGNORE config_options SET itemGroup = 'اداری و دبیرخانه' WHERE category = 'JOB_ROLE' AND itemGroup IN ('اداری و پشتیبانی', 'اداری')")
+                db.execSQL("DELETE FROM config_options WHERE category = 'JOB_ROLE' AND itemGroup IN ('اداری و پشتیبانی', 'اداری')")
+                db.execSQL("INSERT OR IGNORE INTO config_options (category, itemGroup, optionValue) VALUES ('JOB_ROLE', 'مستمری ها', 'مسئول واحد مستمری')")
+                db.execSQL("INSERT OR IGNORE INTO config_options (category, itemGroup, optionValue) VALUES ('JOB_ROLE', 'مستمری ها', 'کارشناس مستمری')")
+            }
+        }
+
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                ensureSecondaryBranchCodeColumn(db)
+                migrateNetworkEquipmentCategoryToNetwork(db)
+            }
+        }
+
+        private fun ensureSecondaryBranchCodeColumn(db: SupportSQLiteDatabase) {
+            var hasColumn = false
+            db.query("PRAGMA table_info(branches)").use { cursor ->
+                val nameIdx = cursor.getColumnIndex("name")
+                while (cursor.moveToNext()) {
+                    if (nameIdx >= 0 && cursor.getString(nameIdx) == "secondaryBranchCode") {
+                        hasColumn = true
+                        break
+                    }
+                }
+            }
+            if (!hasColumn) {
+                db.execSQL("ALTER TABLE branches ADD COLUMN secondaryBranchCode TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        private fun migrateNetworkEquipmentCategoryToNetwork(db: SupportSQLiteDatabase) {
+            db.execSQL("UPDATE assets SET category = 'شبکه' WHERE category = 'تجهیزات شبکه'")
+            db.execSQL("UPDATE OR IGNORE config_options SET itemGroup = 'شبکه' WHERE category = 'ASSET_SUBTYPE' AND itemGroup = 'تجهیزات شبکه'")
+            db.execSQL("DELETE FROM config_options WHERE category = 'ASSET_SUBTYPE' AND itemGroup = 'تجهیزات شبکه'")
+            db.execSQL("UPDATE OR IGNORE config_options SET itemGroup = 'شبکه' WHERE category = 'BRAND' AND itemGroup = 'تجهیزات شبکه'")
+            db.execSQL("DELETE FROM config_options WHERE category = 'BRAND' AND itemGroup = 'تجهیزات شبکه'")
+            db.execSQL("UPDATE OR IGNORE config_options SET itemGroup = REPLACE(itemGroup, 'تجهیزات شبکه | ', 'شبکه | ') WHERE category = 'BRAND' AND itemGroup LIKE 'تجهیزات شبکه | %'")
+            db.execSQL("DELETE FROM config_options WHERE category = 'BRAND' AND itemGroup LIKE 'تجهیزات شبکه | %'")
+            db.execSQL("UPDATE OR IGNORE config_options SET itemGroup = REPLACE(itemGroup, 'تجهیزات شبکه | ', 'شبکه | ') WHERE category = 'MODEL' AND itemGroup LIKE 'تجهیزات شبکه | %'")
+            db.execSQL("DELETE FROM config_options WHERE category = 'MODEL' AND itemGroup LIKE 'تجهیزات شبکه | %'")
+        }
+
         private fun normalizeLegacyRecords(db: SupportSQLiteDatabase) {
             // 1. Normalize global config_options itemGroup -> 'ALL' without violating UNIQUE index
             db.execSQL(
@@ -242,7 +384,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "nettamin_commercial_v4.db"
                 )
-                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
+                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .addCallback(object : Callback() {
                         override fun onOpen(db: SupportSQLiteDatabase) {
@@ -267,6 +409,13 @@ abstract class AppDatabase : RoomDatabase() {
         fun buildDefaultConfigOptions(): List<ConfigOptionEntity> {
             val options = mutableListOf<ConfigOptionEntity>()
 
+            // 0. Standard asset subtypes per category (11-category standard)
+            BranchPresets.assetCategories.forEach { cat ->
+                BranchPresets.subTypesForCategory(cat).distinct().forEach { sub ->
+                    options.add(ConfigOptionEntity(category = BranchPresets.OPT_ASSET_SUBTYPE, itemGroup = cat, optionValue = sub))
+                }
+            }
+
             // 1. Brands per asset category (excluding "Other")
             BranchPresets.assetCategories.forEach { cat ->
                 BranchPresets.brandsForCategory(cat)
@@ -277,8 +426,8 @@ abstract class AppDatabase : RoomDatabase() {
                     }
             }
 
-            // 1b. Subtype-specific brands (Server, Case, Mini PC, All-in-One, and all Network Equipment subtypes)
-            listOf("سرور", "کیس", "مینی‌کیس", "آل‌این‌وان").forEach { sub ->
+            // 1b. Subtype-specific brands (Computer, Phone, Storage, Surveillance, Network Equipment)
+            listOf("سرور", "کیس", "مینی‌کیس", "آل‌این‌وان", "لپ‌تاپ").forEach { sub ->
                 BranchPresets.brandsForCategory("کامپیوتر", sub)
                     .filter { !it.equals("Other", ignoreCase = true) }
                     .distinct()
@@ -286,13 +435,15 @@ abstract class AppDatabase : RoomDatabase() {
                         options.add(ConfigOptionEntity(category = BranchPresets.OPT_BRAND, itemGroup = "کامپیوتر | $sub", optionValue = brand))
                     }
             }
-            BranchPresets.subTypesForCategory("تجهیزات شبکه").forEach { sub ->
-                BranchPresets.brandsForCategory("تجهیزات شبکه", sub)
-                    .filter { !it.equals("Other", ignoreCase = true) }
-                    .distinct()
-                    .forEach { brand ->
-                        options.add(ConfigOptionEntity(category = BranchPresets.OPT_BRAND, itemGroup = "تجهیزات شبکه | $sub", optionValue = brand))
-                    }
+            listOf("تلفن", "ذخیره‌ساز", "نظارتی", "شبکه").forEach { cat ->
+                BranchPresets.subTypesForCategory(cat).forEach { sub ->
+                    BranchPresets.brandsForCategory(cat, sub)
+                        .filter { !it.equals("Other", ignoreCase = true) }
+                        .distinct()
+                        .forEach { brand ->
+                            options.add(ConfigOptionEntity(category = BranchPresets.OPT_BRAND, itemGroup = "$cat | $sub", optionValue = brand))
+                        }
+                }
             }
 
             // 1c. Peripheral brands for Mouse & Keyboard
@@ -320,7 +471,7 @@ abstract class AppDatabase : RoomDatabase() {
                 }
             }
 
-            // 2b. Network & Server subtype-scoped models per "$subType | $brand" (includes "سرور | HP")
+            // 2b. Network, NAS & Server subtype-scoped models per "$subType | $brand"
             BranchPresets.networkSubTypeBrandModels.forEach { (subType, brandMap) ->
                 brandMap.forEach { (brand, models) ->
                     models.distinct().forEach { model ->
@@ -346,7 +497,7 @@ abstract class AppDatabase : RoomDatabase() {
                 )
             }
 
-            // 3. Client Hardware presets
+            // 3. Unified Hardware presets (Client + Server merged, plus TV_SIZE & EXTERNAL_CAPACITY)
             BranchPresets.cpuTypes.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_CPU_TYPE, optionValue = it)) }
             BranchPresets.cpuSeriesList.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_CPU_SERIES, optionValue = it)) }
             BranchPresets.ramSizes.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_RAM_SIZE, optionValue = it)) }
@@ -354,14 +505,9 @@ abstract class AppDatabase : RoomDatabase() {
             BranchPresets.motherboardPresets.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_MOTHERBOARD, optionValue = it)) }
             BranchPresets.caseNamePresets.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_CASE_NAME, optionValue = it)) }
             BranchPresets.monitorSizes.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_MONITOR_SIZE, optionValue = it)) }
+            BranchPresets.tvSizes.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_TV_SIZE, optionValue = it)) }
+            BranchPresets.externalCapacities.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_EXTERNAL_CAPACITY, optionValue = it)) }
             BranchPresets.upsRatings.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_UPS_RATING, optionValue = it)) }
-
-            // 3b. Server Hardware presets (HP ProLiant G5 / G8)
-            BranchPresets.serverCpuTypes.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_SERVER_CPU_TYPE, optionValue = it)) }
-            BranchPresets.serverCpuSeriesList.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_SERVER_CPU_SERIES, optionValue = it)) }
-            BranchPresets.serverRamSizes.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_SERVER_RAM_SIZE, optionValue = it)) }
-            BranchPresets.serverStorageOptions.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_SERVER_STORAGE, optionValue = it)) }
-            BranchPresets.serverMotherboardPresets.forEach { options.add(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_SERVER_MOTHERBOARD, optionValue = it)) }
 
             // 4. Organizational Job Roles with official category in itemGroup
             BranchPresets.jobRoleGroups.forEach { (groupName, roles) ->
@@ -422,7 +568,17 @@ abstract class AppDatabase : RoomDatabase() {
 
         private suspend fun ensureUnifiedPresetCategoriesSeededUnlocked(db: AppDatabase) {
             runCatching {
-                normalizeLegacyRecords(db.openHelper.writableDatabase)
+                val writableDb = db.openHelper.writableDatabase
+                normalizeLegacyRecords(writableDb)
+                ensureSecondaryBranchCodeColumn(writableDb)
+                migrateNetworkEquipmentCategoryToNetwork(writableDb)
+                writableDb.apply {
+                    execSQL("DELETE FROM config_options WHERE category = 'ASSET_SUBTYPE' AND itemGroup = 'اسکنر' AND optionValue = 'پاسپورت و کارت'")
+                    execSQL("DELETE FROM config_options WHERE category = 'BRAND' AND itemGroup = 'اسکنر | پاسپورت و کارت'")
+                    execSQL("INSERT OR IGNORE INTO config_options (category, itemGroup, optionValue) VALUES ('CONSUMABLE_CAT', 'ALL', 'کارتریج')")
+                    execSQL("INSERT OR IGNORE INTO config_options (category, itemGroup, optionValue) VALUES ('CONSUMABLE_CAT', 'ALL', 'ماوس')")
+                    execSQL("INSERT OR IGNORE INTO config_options (category, itemGroup, optionValue) VALUES ('CONSUMABLE_CAT', 'ALL', 'کیبورد')")
+                }
             }
 
             val existing = db.configOptionDao().getAllOptionsOnce()

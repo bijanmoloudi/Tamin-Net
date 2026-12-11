@@ -1,13 +1,10 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -16,7 +13,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -24,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
+import com.example.ui.components.ModernCard
 import com.example.ui.theme.*
 import com.example.utils.BranchPresets
 import com.example.utils.DateUtils
@@ -35,68 +32,41 @@ fun MoreMenuScreen(
     viewModel: AppViewModel,
     isTablet: Boolean = false
 ) {
+    val extras = LocalThemeExtras.current
     val activeBranch by viewModel.activeBranch.collectAsState()
     val allBranches by viewModel.allBranches.collectAsState()
     val employees by viewModel.allEmployees.collectAsState()
     val locations by viewModel.allLocations.collectAsState()
     val consumables by viewModel.allConsumables.collectAsState()
-    val lowStock by viewModel.lowStockConsumables.collectAsState()
     val totalAssets by viewModel.totalAssetCount.collectAsState()
-
     val allOptions by viewModel.allOptions.collectAsState()
+    val darkMode by viewModel.darkMode.collectAsState()
 
-    val themeExtras = LocalThemeExtras.current
+    val isSystemDark = isSystemInDarkTheme()
+    val isDarkActive = when (darkMode) {
+        AppDarkMode.DARK -> true
+        AppDarkMode.LIGHT -> false
+        AppDarkMode.SYSTEM -> isSystemDark
+    }
+
     val primaryColor = MaterialTheme.colorScheme.primary
     val secondaryColor = MaterialTheme.colorScheme.secondary
     val primaryContainer = MaterialTheme.colorScheme.primaryContainer
     val secondaryContainer = MaterialTheme.colorScheme.secondaryContainer
 
-    val menuItems = remember(employees.size, locations.size, consumables.size, lowStock.size, totalAssets, allBranches.size, allOptions.size, primaryColor, secondaryColor) {
+    val operationsItems = remember(
+        employees.size,
+        locations.size,
+        consumables.size,
+        totalAssets,
+        primaryColor,
+        secondaryColor,
+        extras
+    ) {
         listOf(
             MoreMenuItem(
-                title = "انبارداری قطعات مصرفی",
-                subtitle = "ثبت سریال‌دار، تحویل به همکاران و تایم‌لاین گردش ماوس، کیبورد و کارتریج",
-                badge = "${DateUtils.formatNumber(consumables.size)} قلم",
-                badgeAlert = false,
-                icon = Icons.Rounded.Inventory,
-                tint = AccentPurple,
-                bg = AccentPurple.copy(alpha = 0.14f),
-                tag = "menu_consumables",
-                onClick = { viewModel.navigateTo(ScreenTab.Consumables) }
-            ),
-            MoreMenuItem(
-                title = "گزارش‌های اکسل",
-                subtitle = "خروجی اکسل راست‌چین و آماده چاپ اموال، تعمیرات، شبکه و انبار",
-                badge = "${DateUtils.formatNumber(totalAssets)} دارایی",
-                icon = Icons.Rounded.Assessment,
-                tint = StatusSuccess,
-                bg = StatusSuccess.copy(alpha = 0.14f),
-                tag = "menu_reports",
-                onClick = { viewModel.navigateTo(ScreenTab.Reports) }
-            ),
-            MoreMenuItem(
-                title = "همگام‌سازی USB با ویندوز",
-                subtitle = "انتقال و ادغام دوطرفه اطلاعات گوشی و رایانه با کابل USB",
-                badge = "کابل USB",
-                icon = Icons.Rounded.Usb,
-                tint = primaryColor,
-                bg = primaryContainer,
-                tag = "menu_usb_sync",
-                onClick = { viewModel.navigateTo(ScreenTab.UsbSync) }
-            ),
-            MoreMenuItem(
-                title = "تعاریف و انتخاب‌های سریع",
-                subtitle = "ویرایش برندها، مدل‌های هر برند، سخت‌افزار و رک‌های شبکه",
-                badge = "${DateUtils.formatNumber(allOptions.size)} مورد",
-                icon = Icons.Rounded.Tune,
-                tint = secondaryColor,
-                bg = secondaryContainer,
-                tag = "menu_presets_manager",
-                onClick = { viewModel.navigateTo(ScreenTab.PresetsManager) }
-            ),
-            MoreMenuItem(
                 title = "پرسنل و تحویل‌گیرندگان",
-                subtitle = "مدیریت همکاران شعبه، ورود گروهی اکسل و صدور صورتجلسه راست‌چین",
+                subtitle = "مدیریت همکاران، ورود گروهی اکسل و صورتجلسه",
                 badge = "${DateUtils.formatNumber(employees.size)} نفر",
                 icon = Icons.Rounded.Groups,
                 tint = primaryColor,
@@ -105,8 +75,8 @@ fun MoreMenuScreen(
                 onClick = { viewModel.navigateTo(ScreenTab.Employees) }
             ),
             MoreMenuItem(
-                title = "واحدها، اتاق‌ها و سمت‌های سازمانی",
-                subtitle = "ساختار اداری، اتاق‌ها، انبارها و مدیریت سمت‌های سازمانی شعبه",
+                title = "واحدها، اتاق‌ها و سمت‌ها",
+                subtitle = "ساختار اداری، اتاق‌ها، انبارها و سمت‌های سازمانی",
                 badge = "${DateUtils.formatNumber(locations.size)} واحد",
                 icon = Icons.Rounded.MeetingRoom,
                 tint = secondaryColor,
@@ -115,8 +85,73 @@ fun MoreMenuScreen(
                 onClick = { viewModel.navigateTo(ScreenTab.Locations) }
             ),
             MoreMenuItem(
+                title = "انبارداری قطعات مصرفی",
+                subtitle = "انبار سریال‌دار، تحویل و تایم‌لاین گردش اقلام",
+                badge = "${DateUtils.formatNumber(consumables.size)} قلم",
+                icon = Icons.Rounded.Inventory,
+                tint = extras.purple,
+                bg = extras.purpleContainer,
+                tag = "menu_consumables",
+                onClick = { viewModel.navigateTo(ScreenTab.Consumables) }
+            ),
+            MoreMenuItem(
+                title = "گزارش‌های اکسل",
+                subtitle = "خروجی اکسل راست‌چین اموال، تعمیرات، شبکه و انبار",
+                badge = "${DateUtils.formatNumber(totalAssets)} دارایی",
+                icon = Icons.Rounded.Assessment,
+                tint = extras.success,
+                bg = extras.successContainer,
+                tag = "menu_reports",
+                onClick = { viewModel.navigateTo(ScreenTab.Reports) }
+            )
+        )
+    }
+
+    val uniquePresetsCount = remember(allOptions) {
+        allOptions
+            .filter { it.category != BranchPresets.OPT_JOB_ROLE }
+            .distinctBy { opt ->
+                when (opt.category) {
+                    BranchPresets.OPT_BRAND, BranchPresets.OPT_MODEL ->
+                        "${opt.category}|${opt.optionValue.trim().lowercase()}"
+                    else ->
+                        "${opt.category}|${opt.itemGroup.trim().lowercase()}|${opt.optionValue.trim().lowercase()}"
+                }
+            }
+            .size
+    }
+
+    val systemItems = remember(
+        allBranches.size,
+        uniquePresetsCount,
+        primaryColor,
+        secondaryColor,
+        extras
+    ) {
+        listOf(
+            MoreMenuItem(
+                title = "همگام‌سازی USB با ویندوز",
+                subtitle = "انتقال و ادغام دوطرفه داده‌ها با کابل USB",
+                badge = "USB",
+                icon = Icons.Rounded.Usb,
+                tint = primaryColor,
+                bg = primaryContainer,
+                tag = "menu_usb_sync",
+                onClick = { viewModel.navigateTo(ScreenTab.UsbSync) }
+            ),
+            MoreMenuItem(
+                title = "تعاریف پایه و پیش‌فرض‌ها",
+                subtitle = "دسته‌بندی‌ها، برندها، مدل‌ها، سخت‌افزار و رک‌ها",
+                badge = "${DateUtils.formatNumber(uniquePresetsCount)} مورد",
+                icon = Icons.Rounded.Tune,
+                tint = secondaryColor,
+                bg = secondaryContainer,
+                tag = "menu_presets_manager",
+                onClick = { viewModel.navigateTo(ScreenTab.PresetsManager) }
+            ),
+            MoreMenuItem(
                 title = "مدیریت شعبات",
-                subtitle = "ویرایش مشخصات شعبه فعال، تعریف شعبه جدید و تعویض یا حذف شعبه",
+                subtitle = "ویرایش مشخصات شعبه فعال، تعریف یا تغییر شعبه",
                 badge = "${DateUtils.formatNumber(allBranches.size)} شعبه",
                 icon = Icons.Rounded.AccountBalance,
                 tint = primaryColor,
@@ -125,12 +160,12 @@ fun MoreMenuScreen(
                 onClick = { viewModel.navigateTo(ScreenTab.Branches) }
             ),
             MoreMenuItem(
-                title = "تنظیمات اپلیکیشن و پشتیبان‌گیری",
-                subtitle = "تم رنگی، حالت شب، اندازه فونت، بکاپ و بازیابی و بازنشانی",
+                title = "تنظیمات و پشتیبان‌گیری",
+                subtitle = "تم رنگی، اندازه فونت، بکاپ JSON و بازنشانی",
                 badge = "نسخه ${DateUtils.toPersianDigits(BuildConfig.VERSION_NAME)}",
                 icon = Icons.Rounded.Settings,
-                tint = StatusWarning,
-                bg = StatusWarning.copy(alpha = 0.16f),
+                tint = extras.warning,
+                bg = extras.warningContainer,
                 tag = "menu_settings",
                 onClick = { viewModel.navigateTo(ScreenTab.Settings) }
             )
@@ -142,172 +177,216 @@ fun MoreMenuScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .testTag("more_menu_screen"),
-        contentPadding = PaddingValues(horizontal = if (isTablet) 24.dp else 16.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(horizontal = if (isTablet) 24.dp else 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Active Branch Identity Card — clean top-aligned layout matching Dashboard
+        // Compact Tonal Active Branch Strip
         item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(Brush.linearGradient(themeExtras.headerGradient))
-                    .padding(20.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = activeBranch?.orgTitle ?: "سازمان تأمین اجتماعی",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = BrandTealContainer
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = activeBranch?.let { BranchPresets.formatBranchTitle(it.branchName) } ?: "شعبه فعال",
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color.White.copy(alpha = 0.14f),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { viewModel.showBranchSwitcherDialog.value = true }
-                                .testTag("more_switch_branch_btn")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.SwapHoriz,
-                                    contentDescription = "تغییر شعبه",
-                                    tint = BrandTealContainer,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "تغییر شعبه",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                    }
-
-                    val metaParts = buildList {
-                        activeBranch?.branchCode?.takeIf { it.isNotBlank() }?.let { add("کد شعبه: ${DateUtils.toPersianDigits(it)}") }
-                        activeBranch?.itOfficerName?.takeIf { it.isNotBlank() }?.let { add("مسئول IT: $it") }
-                    }
-                    if (metaParts.isNotEmpty()) {
-                        Text(
-                            text = metaParts.joinToString("  |  "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.88f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-
-        // Menu items: 2 columns on tablet, vertical cards on phone
-        if (isTablet) {
-            item {
-                val rows = menuItems.chunked(2)
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    rows.forEach { rowItems ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            rowItems.forEach { item ->
-                                MoreMenuCard(item = item, modifier = Modifier.weight(1f))
-                            }
-                            if (rowItems.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            items(menuItems.size) { index ->
-                MoreMenuCard(item = menuItems[index], modifier = Modifier.fillMaxWidth())
-            }
-        }
-
-        // App Version Footer Badge
-        item {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("more_menu_version_footer")
+            ModernCard(
+                containerColor = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(horizontal = 13.dp, vertical = 11.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Verified,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "سامانه مدیریت اموال و شبکه تأمین نت",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AccountBalance,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = activeBranch?.let { BranchPresets.formatBranchTitle(it.branchName) } ?: "شعبه فعال",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val meta = buildList {
+                                activeBranch?.branchCode?.takeIf { it.isNotBlank() }?.let { add("کد ${DateUtils.toPersianDigits(it)}") }
+                                BranchPresets.resolveItOfficerName(activeBranch?.itOfficerName, employees)
+                                    .takeIf { it.isNotBlank() }
+                                    ?.let { add(it) }
+                            }.joinToString(" | ")
+                            if (meta.isNotBlank()) {
+                                Text(
+                                    text = meta,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer
+
+                    FilledTonalButton(
+                        onClick = { viewModel.showBranchSwitcherDialog.value = true },
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .height(38.dp)
+                            .testTag("more_switch_branch_btn")
                     ) {
-                        Text(
-                            text = "نسخه ${DateUtils.toPersianDigits(BuildConfig.VERSION_NAME)}",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
+                        Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("تغییر", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
 
-        item { Spacer(modifier = Modifier.height(24.dp)) }
+        // Quick 1-Tap Dark Mode Toggle Card
+        item {
+            ModernCard(
+                onClick = {
+                    viewModel.setDarkMode(if (isDarkActive) AppDarkMode.LIGHT else AppDarkMode.DARK)
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("more_dark_mode_card")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (isDarkActive) extras.warningContainer else MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isDarkActive) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                            contentDescription = "حالت شب",
+                            tint = if (isDarkActive) extras.warning else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "حالت شب (Dark Mode)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = when (darkMode) {
+                                AppDarkMode.DARK -> "فعال | نمای تیره و کم‌مصرف"
+                                AppDarkMode.LIGHT -> "غیرفعال | نمای روشن روز"
+                                AppDarkMode.SYSTEM -> "خودکار مطابق تنظیمات سیستم"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = isDarkActive,
+                        onCheckedChange = { checked ->
+                            viewModel.setDarkMode(if (checked) AppDarkMode.DARK else AppDarkMode.LIGHT)
+                        },
+                        modifier = Modifier.testTag("more_dark_mode_switch")
+                    )
+                }
+            }
+        }
+
+        // Group 1: Operations & Management
+        item {
+            SectionGroupLabel("مدیریت و عملیات شعبه")
+        }
+        item {
+            GroupedMoreMenuCard(items = operationsItems)
+        }
+
+        // Group 2: System & Configuration
+        item {
+            SectionGroupLabel("سیستم و پیکربندی")
+        }
+        item {
+            GroupedMoreMenuCard(items = systemItems)
+        }
+
+        // Clean App Version Footer
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .testTag("more_menu_version_footer"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Verified,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "سامانه اموال و شبکه تأمین نت",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = "نسخه ${DateUtils.toPersianDigits(BuildConfig.VERSION_NAME)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(16.dp)) }
     }
+}
+
+@Composable
+private fun SectionGroupLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 6.dp)
+    )
 }
 
 private data class MoreMenuItem(
     val title: String,
     val subtitle: String,
     val badge: String,
-    val badgeAlert: Boolean = false,
     val icon: ImageVector,
     val tint: Color,
     val bg: Color,
@@ -316,46 +395,36 @@ private data class MoreMenuItem(
 )
 
 @Composable
-private fun MoreMenuCard(
-    item: MoreMenuItem,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = item.onClick)
-            .testTag(item.tag),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Box(
+private fun GroupedMoreMenuCard(items: List<MoreMenuItem>) {
+    ModernCard(modifier = Modifier.fillMaxWidth()) {
+        items.forEachIndexed { index, item ->
+            Row(
                 modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(item.bg),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .clickable(onClick = item.onClick)
+                    .padding(horizontal = 13.dp, vertical = 11.dp)
+                    .testTag(item.tag),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(11.dp)
             ) {
-                Icon(
-                    imageVector = item.icon,
-                    contentDescription = item.title,
-                    tint = item.tint,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(item.bg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = item.icon,
+                        contentDescription = item.title,
+                        tint = item.tint,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
 
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
                         text = item.title,
@@ -363,37 +432,44 @@ private fun MoreMenuCard(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (item.badgeAlert) StatusWarning.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainer
-                    ) {
-                        Text(
-                            text = item.badge,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (item.badgeAlert) StatusWarning else MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
+                    Text(
+                        text = item.subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = item.subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow
+                ) {
+                    Text(
+                        text = item.badge,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+
+                Icon(
+                    imageVector = Icons.Rounded.ChevronLeft,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.outlineVariant,
+                    modifier = Modifier.size(20.dp)
                 )
             }
-
-            Icon(
-                imageVector = Icons.Rounded.ChevronLeft,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.outline
-            )
+            if (index != items.lastIndex) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 70.dp, end = 16.dp),
+                    thickness = 0.75.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                )
+            }
         }
     }
 }

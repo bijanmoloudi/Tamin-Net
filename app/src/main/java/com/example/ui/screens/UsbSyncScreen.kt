@@ -329,7 +329,7 @@ fun UsbSyncScreen(
                             else viewModel.startUsbSyncServer()
                         },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (usbRunning) StatusError else MaterialTheme.colorScheme.primary
+                            containerColor = if (usbRunning) themeExtras.error else MaterialTheme.colorScheme.primary
                         ),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -437,9 +437,9 @@ fun UsbSyncScreen(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = if (themeExtras.isDark) Color(0xFF0E2A20) else StatusSuccessContainer
+                        containerColor = themeExtras.successContainer
                     ),
-                    border = BorderStroke(1.dp, StatusSuccess.copy(alpha = 0.4f))
+                    border = BorderStroke(1.dp, themeExtras.success.copy(alpha = 0.4f))
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -449,12 +449,12 @@ fun UsbSyncScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = StatusSuccess)
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = themeExtras.success)
                             Text(
                                 text = "گزارش آخرین همگام‌سازی | ${report.sourceDevice}",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = if (themeExtras.isDark) Color(0xFF6EE7B7) else StatusSuccess
+                                color = themeExtras.success
                             )
                         }
                         Text(

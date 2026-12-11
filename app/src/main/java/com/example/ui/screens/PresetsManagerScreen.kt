@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,7 +25,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.data.local.entities.ConfigOptionEntity
 import com.example.ui.components.ConfirmActionDialog
+import com.example.ui.components.ModernBottomSheet
 import com.example.ui.components.ModernRtlDialog
+import com.example.ui.components.ModernSearchBarRow
+import com.example.ui.components.ModernSheetActionRow
 import com.example.ui.components.RequiredFieldLabel
 import com.example.ui.theme.*
 import com.example.utils.BranchPresets
@@ -34,10 +36,12 @@ import com.example.utils.DateUtils
 import com.example.viewmodel.AppViewModel
 
 private enum class PresetsMainTab(val title: String, val tag: String) {
+    CATEGORIES("دسته‌بندی و زیرگروه", "presets_tab_categories"),
+    CONSUMABLES("کالاهای مصرفی سریال‌دار", "presets_tab_consumables"),
     BRANDS_AND_MODELS("برند و مدل تجهیزات", "presets_tab_brands_models"),
-    CONSUMABLES("کارتریج و مصرفی", "presets_tab_consumables"),
     HARDWARE_AND_RACKS("سخت‌افزار و رک‌ها", "presets_tab_hardware_racks"),
-    REPAIRS_AND_TRANSFER("تعمیرات و انتقال", "presets_tab_repairs_transfer")
+    REPAIRS_AND_TRANSFER("تعمیرات و انتقال", "presets_tab_repairs_transfer"),
+    COUNTING_UNITS("واحدهای شمارش", "presets_tab_counting_units")
 }
 
 private data class DeviceTypeSpec(
@@ -52,20 +56,22 @@ private val deviceTypeSpecs = listOf(
     DeviceTypeSpec("thin_client", "تین‌کلاینت", "کامپیوتر", "کامپیوتر"),
     DeviceTypeSpec("mini_pc", "مینی‌کیس", "کامپیوتر | مینی‌کیس", "کامپیوتر"),
     DeviceTypeSpec("aio", "آل‌این‌وان", "کامپیوتر | آل‌این‌وان", "کامپیوتر"),
+    DeviceTypeSpec("laptop", "لپ‌تاپ", "کامپیوتر | لپ‌تاپ", "کامپیوتر"),
     DeviceTypeSpec("server", "سرور", "کامپیوتر | سرور", "سرور"),
     DeviceTypeSpec("case", "کیس", "کامپیوتر | کیس", BranchPresets.HW_CASE_NAME, isCaseMode = true),
     DeviceTypeSpec("monitor", "مانیتور", "مانیتور", "مانیتور"),
     DeviceTypeSpec("printer", "چاپگر", "چاپگر", "چاپگر"),
     DeviceTypeSpec("scanner", "اسکنر", "اسکنر", "اسکنر"),
-    DeviceTypeSpec("voip", "تلفن VoIP", "تلفن VoIP", "تلفن VoIP"),
-    DeviceTypeSpec("laptop", "تبلت و لپ‌تاپ", "تبلت و لپ‌تاپ", "تبلت و لپ‌تاپ"),
     DeviceTypeSpec("fax", "فکس", "فکس", "فکس"),
-    DeviceTypeSpec("ups", "UPS", "UPS", "UPS"),
-    DeviceTypeSpec("network", "تجهیزات شبکه", "تجهیزات شبکه", "تجهیزات شبکه"),
-    DeviceTypeSpec("other", "سایر", "سایر", "سایر")
+    DeviceTypeSpec("phone", "تلفن", "تلفن", "تلفن"),
+    DeviceTypeSpec("mobile_tablet", "موبایل و تبلت", "موبایل و تبلت", "موبایل و تبلت"),
+    DeviceTypeSpec("storage", "ذخیره‌ساز", "ذخیره‌ساز", "ذخیره‌ساز"),
+    DeviceTypeSpec("surveillance", "نظارتی", "نظارتی", "نظارتی"),
+    DeviceTypeSpec("network", "شبکه", "شبکه", "شبکه"),
+    DeviceTypeSpec("ups", "یو‌پی‌اس", "یو‌پی‌اس", "یو‌پی‌اس")
 )
 
-private val networkPresetSubTypes = listOf("همه") + BranchPresets.subTypesForCategory("تجهیزات شبکه")
+private val networkPresetSubTypes = listOf("همه") + BranchPresets.subTypesForCategory("شبکه")
 
 private data class SubGroupSpec(
     val id: String,
@@ -75,27 +81,19 @@ private data class SubGroupSpec(
     val isEnglishInput: Boolean
 )
 
-private val consumableSubGroups = listOf(
-    SubGroupSpec("cartridge", "مدل کارتریج", BranchPresets.OPT_MODEL, "کارتریج", isEnglishInput = true),
-    SubGroupSpec("mouse_brand", "برند ماوس", BranchPresets.OPT_BRAND, "ماوس", isEnglishInput = true),
-    SubGroupSpec("keyboard_brand", "برند کیبورد", BranchPresets.OPT_BRAND, "کیبورد", isEnglishInput = true),
-    SubGroupSpec("consumable_cat", "دسته‌های مصرفی", BranchPresets.OPT_CONSUMABLE_CAT, "ALL", isEnglishInput = false),
-    SubGroupSpec("consumable_unit", "واحدهای شمارش", BranchPresets.OPT_CONSUMABLE_UNIT, "ALL", isEnglishInput = false)
-)
+private val baseConsumableCategoryOrder = listOf("کارتریج", "ماوس", "کیبورد")
 
+// Exact 10 unified Persian hardware & rack lists (Server presets merged into unified hardware)
 private val hardwareAndRackSubGroups = listOf(
-    SubGroupSpec("cpu", "پردازنده کاربری", BranchPresets.OPT_HARDWARE, BranchPresets.HW_CPU_TYPE, isEnglishInput = true),
-    SubGroupSpec("cpu_series", "نسل پردازنده کاربری", BranchPresets.OPT_HARDWARE, BranchPresets.HW_CPU_SERIES, isEnglishInput = true),
-    SubGroupSpec("ram", "حافظه RAM کاربری", BranchPresets.OPT_HARDWARE, BranchPresets.HW_RAM_SIZE, isEnglishInput = true),
-    SubGroupSpec("storage", "هارد / SSD کاربری", BranchPresets.OPT_HARDWARE, BranchPresets.HW_STORAGE, isEnglishInput = true),
-    SubGroupSpec("mb", "مادربورد کاربری", BranchPresets.OPT_HARDWARE, BranchPresets.HW_MOTHERBOARD, isEnglishInput = true),
-    SubGroupSpec("srv_cpu", "پردازنده سرور", BranchPresets.OPT_HARDWARE, BranchPresets.HW_SERVER_CPU_TYPE, isEnglishInput = true),
-    SubGroupSpec("srv_cpu_series", "نسل پردازنده سرور", BranchPresets.OPT_HARDWARE, BranchPresets.HW_SERVER_CPU_SERIES, isEnglishInput = true),
-    SubGroupSpec("srv_ram", "رم سرور (ECC)", BranchPresets.OPT_HARDWARE, BranchPresets.HW_SERVER_RAM_SIZE, isEnglishInput = true),
-    SubGroupSpec("srv_storage", "ذخیره‌ساز سرور", BranchPresets.OPT_HARDWARE, BranchPresets.HW_SERVER_STORAGE, isEnglishInput = true),
-    SubGroupSpec("srv_mb", "مادربورد سرور", BranchPresets.OPT_HARDWARE, BranchPresets.HW_SERVER_MOTHERBOARD, isEnglishInput = true),
+    SubGroupSpec("cpu", "پردازنده", BranchPresets.OPT_HARDWARE, BranchPresets.HW_CPU_TYPE, isEnglishInput = true),
+    SubGroupSpec("cpu_series", "نسل پردازنده", BranchPresets.OPT_HARDWARE, BranchPresets.HW_CPU_SERIES, isEnglishInput = true),
+    SubGroupSpec("ram", "حافظه رم", BranchPresets.OPT_HARDWARE, BranchPresets.HW_RAM_SIZE, isEnglishInput = true),
+    SubGroupSpec("storage", "حافظه ذخیره‌سازی", BranchPresets.OPT_HARDWARE, BranchPresets.HW_STORAGE, isEnglishInput = true),
+    SubGroupSpec("mb", "مادربورد", BranchPresets.OPT_HARDWARE, BranchPresets.HW_MOTHERBOARD, isEnglishInput = true),
     SubGroupSpec("monitor_size", "سایز نمایشگر", BranchPresets.OPT_HARDWARE, BranchPresets.HW_MONITOR_SIZE, isEnglishInput = true),
-    SubGroupSpec("ups_rating", "توان UPS", BranchPresets.OPT_HARDWARE, BranchPresets.HW_UPS_RATING, isEnglishInput = true),
+    SubGroupSpec("tv_size", "سایز تلویزیون", BranchPresets.OPT_HARDWARE, BranchPresets.HW_TV_SIZE, isEnglishInput = true),
+    SubGroupSpec("ext_capacity", "ظرفیت ذخیره‌ساز", BranchPresets.OPT_HARDWARE, BranchPresets.HW_EXTERNAL_CAPACITY, isEnglishInput = true),
+    SubGroupSpec("ups_rating", "توان یو‌پی‌اس", BranchPresets.OPT_HARDWARE, BranchPresets.HW_UPS_RATING, isEnglishInput = true),
     SubGroupSpec("racks", "رک‌های شبکه", BranchPresets.OPT_RACK, "ALL", isEnglishInput = false)
 )
 
@@ -103,6 +101,14 @@ private val repairAndTransferSubGroups = listOf(
     SubGroupSpec("repair_type", "انواع تعمیرات", BranchPresets.OPT_REPAIR_TYPE, "ALL", isEnglishInput = false),
     SubGroupSpec("repair_vendor", "مراکز تعمیرات", BranchPresets.OPT_REPAIR_VENDOR, "ALL", isEnglishInput = false),
     SubGroupSpec("transfer_reason", "علل انتقال اموال", BranchPresets.OPT_TRANSFER_REASON, "ALL", isEnglishInput = false)
+)
+
+private val countingUnitsSubGroup = SubGroupSpec(
+    id = "consumable_unit",
+    label = "واحدهای شمارش",
+    categoryKey = BranchPresets.OPT_CONSUMABLE_UNIT,
+    itemGroup = "ALL",
+    isEnglishInput = false
 )
 
 private data class AddOptionTarget(
@@ -113,6 +119,7 @@ private data class AddOptionTarget(
     val isEnglish: Boolean
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PresetsManagerScreen(
     viewModel: AppViewModel,
@@ -120,11 +127,13 @@ fun PresetsManagerScreen(
 ) {
     val allOptions by viewModel.allOptions.collectAsState()
 
-    var selectedTab by remember { mutableStateOf(PresetsMainTab.BRANDS_AND_MODELS) }
+    var selectedTab by remember { mutableStateOf(PresetsMainTab.CATEGORIES) }
+    var selectedSubTypeCategory by remember { mutableStateOf(BranchPresets.assetCategories.first()) }
     var selectedDeviceId by remember { mutableStateOf(deviceTypeSpecs.first().id) }
     var selectedNetworkSubType by remember { mutableStateOf("همه") }
     var selectedBrandName by remember { mutableStateOf("") }
-    var selectedConsumableSubId by remember { mutableStateOf(consumableSubGroups.first().id) }
+    var selectedConsumableCategory by remember { mutableStateOf("کارتریج") }
+    var newConsumableCategoryName by remember { mutableStateOf("") }
     var selectedHardwareSubId by remember { mutableStateOf(hardwareAndRackSubGroups.first().id) }
     var selectedRepairSubId by remember { mutableStateOf(repairAndTransferSubGroups.first().id) }
     var searchQuery by remember { mutableStateOf("") }
@@ -134,6 +143,56 @@ fun PresetsManagerScreen(
     var optionToDelete by remember { mutableStateOf<ConfigOptionEntity?>(null) }
     var showResetSectionConfirm by remember { mutableStateOf(false) }
     var showResetAllConfirm by remember { mutableStateOf(false) }
+    var showResetSheet by remember { mutableStateOf(false) }
+    val themeExtras = LocalThemeExtras.current
+
+    // Tab 2: Ordered consumable categories (3 protected defaults first, then custom categories)
+    val consumableCategoryOptions = remember(allOptions) {
+        val dbCats = allOptions
+            .filter { it.category == BranchPresets.OPT_CONSUMABLE_CAT && it.optionValue.isNotBlank() }
+            .distinctBy { it.optionValue.trim().lowercase() }
+        val baseList = baseConsumableCategoryOrder.map { baseName ->
+            dbCats.firstOrNull { it.optionValue.trim() == baseName }
+                ?: ConfigOptionEntity(
+                    id = 0L,
+                    category = BranchPresets.OPT_CONSUMABLE_CAT,
+                    itemGroup = "ALL",
+                    optionValue = baseName
+                )
+        }
+        val customList = dbCats.filter { !BranchPresets.isProtectedConsumableCategory(it.optionValue) }
+        baseList + customList
+    }
+
+    LaunchedEffect(consumableCategoryOptions) {
+        if (consumableCategoryOptions.none { it.optionValue.equals(selectedConsumableCategory, ignoreCase = true) }) {
+            selectedConsumableCategory = consumableCategoryOptions.firstOrNull()?.optionValue ?: "کارتریج"
+        }
+    }
+
+    val isCartridgeSelected = selectedConsumableCategory.trim() == "کارتریج"
+
+    val consumableChildOptions = remember(allOptions, selectedConsumableCategory, isCartridgeSelected, searchQuery) {
+        val q = searchQuery.trim()
+        if (isCartridgeSelected) {
+            allOptions
+                .filter { opt ->
+                    opt.category == BranchPresets.OPT_MODEL &&
+                        opt.itemGroup.equals("کارتریج", ignoreCase = true)
+                }
+                .distinctBy { it.optionValue.trim().lowercase() }
+                .filter { q.isEmpty() || it.optionValue.contains(q, ignoreCase = true) }
+        } else {
+            allOptions
+                .filter { opt ->
+                    opt.category == BranchPresets.OPT_BRAND &&
+                        opt.itemGroup.equals(selectedConsumableCategory.trim(), ignoreCase = true) &&
+                        !opt.optionValue.equals("Other", ignoreCase = true)
+                }
+                .distinctBy { it.optionValue.trim().lowercase() }
+                .filter { q.isEmpty() || it.optionValue.contains(q, ignoreCase = true) }
+        }
+    }
 
     val activeDevice = remember(selectedDeviceId) {
         deviceTypeSpecs.first { it.id == selectedDeviceId }
@@ -142,7 +201,7 @@ fun PresetsManagerScreen(
     val isNetworkWithSubType = activeDevice.id == "network" && selectedNetworkSubType != "همه"
     val effectiveBrandGroup = remember(activeDevice, selectedNetworkSubType) {
         if (activeDevice.id == "network" && selectedNetworkSubType != "همه") {
-            "تجهیزات شبکه | $selectedNetworkSubType"
+            "شبکه | $selectedNetworkSubType"
         } else {
             activeDevice.brandItemGroup
         }
@@ -156,13 +215,13 @@ fun PresetsManagerScreen(
     }
     val effectiveDeviceTitle = remember(activeDevice, selectedNetworkSubType) {
         if (activeDevice.id == "network" && selectedNetworkSubType != "همه") {
-            "تجهیزات شبکه ($selectedNetworkSubType)"
+            "شبکه ($selectedNetworkSubType)"
         } else {
             activeDevice.label
         }
     }
 
-    // Tab 1: Brands & Models for activeDevice (and active network subtype)
+    // Tab 3: Brands & Models for activeDevice (and active network subtype)
     val deviceBrandOptions = remember(allOptions, activeDevice, effectiveBrandGroup, searchQuery) {
         val q = searchQuery.trim()
         allOptions
@@ -209,13 +268,26 @@ fun PresetsManagerScreen(
         }
     }
 
-    // Tabs 2, 3, 4 active sub-group
-    val activeSimpleSubGroup: SubGroupSpec? = remember(selectedTab, selectedConsumableSubId, selectedHardwareSubId, selectedRepairSubId) {
+    // Active flat-list sub-group for Tabs 1, 4, 5, 6
+    val activeSimpleSubGroup: SubGroupSpec? = remember(
+        selectedTab,
+        selectedSubTypeCategory,
+        selectedHardwareSubId,
+        selectedRepairSubId
+    ) {
         when (selectedTab) {
+            PresetsMainTab.CATEGORIES -> SubGroupSpec(
+                id = "subtype_$selectedSubTypeCategory",
+                label = "زیرگروه‌های $selectedSubTypeCategory",
+                categoryKey = BranchPresets.OPT_ASSET_SUBTYPE,
+                itemGroup = selectedSubTypeCategory,
+                isEnglishInput = false
+            )
+            PresetsMainTab.CONSUMABLES -> null
             PresetsMainTab.BRANDS_AND_MODELS -> null
-            PresetsMainTab.CONSUMABLES -> consumableSubGroups.first { it.id == selectedConsumableSubId }
             PresetsMainTab.HARDWARE_AND_RACKS -> hardwareAndRackSubGroups.first { it.id == selectedHardwareSubId }
             PresetsMainTab.REPAIRS_AND_TRANSFER -> repairAndTransferSubGroups.first { it.id == selectedRepairSubId }
+            PresetsMainTab.COUNTING_UNITS -> countingUnitsSubGroup
         }
     }
 
@@ -238,8 +310,12 @@ fun PresetsManagerScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
-            if (selectedTab != PresetsMainTab.BRANDS_AND_MODELS && activeSimpleSubGroup != null) {
+            if (selectedTab != PresetsMainTab.BRANDS_AND_MODELS &&
+                selectedTab != PresetsMainTab.CONSUMABLES &&
+                activeSimpleSubGroup != null
+            ) {
                 ExtendedFloatingActionButton(
                     onClick = {
                         addTarget = AddOptionTarget(
@@ -255,9 +331,10 @@ fun PresetsManagerScreen(
                         )
                     },
                     icon = { Icon(Icons.Rounded.Add, contentDescription = "افزودن گزینه جدید") },
-                    text = { Text("افزودن گزینه") },
-                    containerColor = BrandNavyPrimary,
-                    contentColor = Color.White,
+                    text = { Text("افزودن گزینه", fontWeight = FontWeight.Bold) },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.testTag("fab_add_preset_option")
                 )
             }
@@ -269,49 +346,40 @@ fun PresetsManagerScreen(
                 .padding(innerPadding)
                 .testTag("presets_manager_screen")
         ) {
-            // Header & 4 Simplified Main Tabs
-            Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {
+            // Flat modern header + Search + 6 Main Tabs
+            Surface(color = MaterialTheme.colorScheme.surface) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = if (isTablet) 24.dp else 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(horizontal = if (isTablet) 24.dp else 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "تعاریف و انتخاب‌های سریع",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = "مدیریت یکپارچه برندها، مدل‌ها، کارتریج، سخت‌افزار و رک‌ها",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                    ModernSearchBarRow(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        placeholder = "جستجو در ${selectedTab.title}...",
+                        overflowContent = {
+                            FilledTonalIconButton(
+                                onClick = { showResetSheet = true },
+                                shape = RoundedCornerShape(14.dp),
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("reset_all_presets_btn")
+                            ) {
+                                Icon(
+                                    Icons.Rounded.MoreVert,
+                                    contentDescription = "ابزارهای بازنشانی تعاریف پایه",
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
-                        FilledTonalButton(
-                            onClick = { showResetAllConfirm = true },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = StatusWarningContainer,
-                                contentColor = StatusWarning
-                            ),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                            modifier = Modifier.testTag("reset_all_presets_btn")
-                        ) {
-                            Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("بازنشانی کل", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                        }
-                    }
+                    )
 
-                    // 4 Main Tabs
+                    // 6 Main Tabs
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(PresetsMainTab.entries) { tab ->
                             val isSelected = selectedTab == tab
@@ -329,8 +397,8 @@ fun PresetsManagerScreen(
                                     )
                                 },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = BrandNavyPrimary,
-                                    selectedLabelColor = Color.White
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
                                 ),
                                 modifier = Modifier.testTag(tab.tag)
                             )
@@ -339,6 +407,25 @@ fun PresetsManagerScreen(
 
                     // Sub-selectors for active tab
                     when (selectedTab) {
+                        PresetsMainTab.CATEGORIES -> {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(BranchPresets.assetCategories) { cat ->
+                                    FilterChip(
+                                        selected = selectedSubTypeCategory == cat,
+                                        onClick = { selectedSubTypeCategory = cat },
+                                        label = { Text(cat, style = MaterialTheme.typography.labelSmall) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onSecondary
+                                        ),
+                                        modifier = Modifier.testTag("preset_cat_sub_$cat")
+                                    )
+                                }
+                            }
+                        }
+
+                        PresetsMainTab.CONSUMABLES -> Unit
+
                         PresetsMainTab.BRANDS_AND_MODELS -> {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 items(deviceTypeSpecs) { spec ->
@@ -353,8 +440,8 @@ fun PresetsManagerScreen(
                                         },
                                         label = { Text(spec.label, style = MaterialTheme.typography.labelSmall) },
                                         colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = BrandTealSecondary,
-                                            selectedLabelColor = Color.White
+                                            selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onSecondary
                                         ),
                                         modifier = Modifier.testTag("preset_device_${spec.id}")
                                     )
@@ -376,28 +463,12 @@ fun PresetsManagerScreen(
                                                 )
                                             },
                                             colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = BrandNavyPrimary,
-                                                selectedLabelColor = Color.White
+                                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
                                             ),
                                             modifier = Modifier.testTag("preset_net_subtype_$netSub")
                                         )
                                     }
-                                }
-                            }
-                        }
-
-                        PresetsMainTab.CONSUMABLES -> {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(consumableSubGroups) { sub ->
-                                    FilterChip(
-                                        selected = selectedConsumableSubId == sub.id,
-                                        onClick = { selectedConsumableSubId = sub.id },
-                                        label = { Text(sub.label, style = MaterialTheme.typography.labelSmall) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = BrandTealSecondary,
-                                            selectedLabelColor = Color.White
-                                        )
-                                    )
                                 }
                             }
                         }
@@ -410,8 +481,8 @@ fun PresetsManagerScreen(
                                         onClick = { selectedHardwareSubId = sub.id },
                                         label = { Text(sub.label, style = MaterialTheme.typography.labelSmall) },
                                         colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = BrandTealSecondary,
-                                            selectedLabelColor = Color.White
+                                            selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onSecondary
                                         )
                                     )
                                 }
@@ -426,60 +497,22 @@ fun PresetsManagerScreen(
                                         onClick = { selectedRepairSubId = sub.id },
                                         label = { Text(sub.label, style = MaterialTheme.typography.labelSmall) },
                                         colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = BrandTealSecondary,
-                                            selectedLabelColor = Color.White
+                                            selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onSecondary
                                         )
                                     )
                                 }
                             }
                         }
-                    }
 
-                    // Search + Reset Current Section Row
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = {
-                                Text(
-                                    "جستجو در ${selectedTab.title}...",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                            trailingIcon = {
-                                if (searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { searchQuery = "" }) {
-                                        Icon(Icons.Rounded.Close, contentDescription = "پاک کردن")
-                                    }
-                                }
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1f)
-                        )
-
-                        OutlinedButton(
-                            onClick = { showResetSectionConfirm = true },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.heightIn(min = 52.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp)
-                        ) {
-                            Icon(Icons.Rounded.RestartAlt, contentDescription = "بازگردانی این دسته", modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("دیفالت", style = MaterialTheme.typography.labelMedium)
-                        }
+                        PresetsMainTab.COUNTING_UNITS -> Unit
                     }
                 }
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 
             // Tab Body
-            if (selectedTab == PresetsMainTab.BRANDS_AND_MODELS) {
+            if (selectedTab == PresetsMainTab.CONSUMABLES) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
@@ -490,7 +523,311 @@ fun PresetsManagerScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Section 1: Brands of selected device type (Hidden/read-only notice for PC Case mode)
+                    // Section 1: Consumable Categories list (3 protected base categories + custom categories)
+                    item {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "انواع کالاهای مصرفی (${DateUtils.formatNumber(consumableCategoryOptions.size)})",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "یک دسته را انتخاب کنید تا مدل‌ها یا برندهای آن در پایین نمایش داده شوند",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                // Quick inline "+ افزودن دسته جدید" box
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OutlinedTextField(
+                                        value = newConsumableCategoryName,
+                                        onValueChange = { newConsumableCategoryName = it },
+                                        placeholder = {
+                                            Text(
+                                                "نام دسته جدید (مثلاً کابل شبکه یا هدست)",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("new_consumable_category_input")
+                                    )
+                                    FilledTonalButton(
+                                        onClick = {
+                                            val clean = newConsumableCategoryName.trim()
+                                            if (clean.isNotBlank()) {
+                                                viewModel.addConfigOption(BranchPresets.OPT_CONSUMABLE_CAT, "ALL", clean)
+                                                selectedConsumableCategory = clean
+                                                newConsumableCategoryName = ""
+                                            }
+                                        },
+                                        enabled = newConsumableCategoryName.isNotBlank(),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 52.dp)
+                                            .testTag("add_consumable_category_btn"),
+                                        contentPadding = PaddingValues(horizontal = 12.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("افزودن دسته جدید", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    consumableCategoryOptions.forEach { catOpt ->
+                                        val catName = catOpt.optionValue.trim()
+                                        val isProtected = BranchPresets.isProtectedConsumableCategory(catName)
+                                        val isSelectedCat = selectedConsumableCategory.equals(catName, ignoreCase = true)
+                                        val isCartridgeCat = catName == "کارتریج"
+                                        val itemCount = remember(allOptions, catName, isCartridgeCat) {
+                                            if (isCartridgeCat) {
+                                                allOptions
+                                                    .filter { it.category == BranchPresets.OPT_MODEL && it.itemGroup.equals("کارتریج", ignoreCase = true) }
+                                                    .distinctBy { it.optionValue.trim().lowercase() }
+                                                    .size
+                                            } else {
+                                                allOptions
+                                                    .filter {
+                                                        it.category == BranchPresets.OPT_BRAND &&
+                                                            it.itemGroup.equals(catName, ignoreCase = true) &&
+                                                            !it.optionValue.equals("Other", ignoreCase = true)
+                                                    }
+                                                    .distinctBy { it.optionValue.trim().lowercase() }
+                                                    .size
+                                            }
+                                        }
+                                        val countLabel = if (isCartridgeCat) {
+                                            "${DateUtils.formatNumber(itemCount)} مدل"
+                                        } else {
+                                            "${DateUtils.formatNumber(itemCount)} برند"
+                                        }
+
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = if (isSelectedCat) {
+                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceContainerLow
+                                            },
+                                            border = BorderStroke(
+                                                width = if (isSelectedCat) 1.5.dp else 1.dp,
+                                                color = if (isSelectedCat) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable { selectedConsumableCategory = catName }
+                                                .testTag("consumable_cat_row_$catName")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    if (isSelectedCat) {
+                                                        Icon(
+                                                            Icons.Rounded.CheckCircle,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = catName,
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = if (isSelectedCat) FontWeight.Bold else FontWeight.SemiBold,
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                    if (isProtected) {
+                                                        Surface(
+                                                            shape = RoundedCornerShape(6.dp),
+                                                            color = MaterialTheme.colorScheme.secondaryContainer
+                                                        ) {
+                                                            Text(
+                                                                text = "استاندارد",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        color = MaterialTheme.colorScheme.surfaceVariant
+                                                    ) {
+                                                        Text(
+                                                            text = countLabel,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                        )
+                                                    }
+                                                    if (!isProtected && catOpt.id > 0L) {
+                                                        IconButton(
+                                                            onClick = { optionToEdit = catOpt to false },
+                                                            modifier = Modifier.size(36.dp)
+                                                        ) {
+                                                            Icon(
+                                                                Icons.Rounded.Edit,
+                                                                contentDescription = "ویرایش دسته",
+                                                                tint = MaterialTheme.colorScheme.primary,
+                                                                modifier = Modifier.size(18.dp)
+                                                            )
+                                                        }
+                                                        IconButton(
+                                                            onClick = { optionToDelete = catOpt },
+                                                            modifier = Modifier.size(36.dp)
+                                                        ) {
+                                                            Icon(
+                                                                Icons.Rounded.DeleteOutline,
+                                                                contentDescription = "حذف دسته",
+                                                                tint = themeExtras.error,
+                                                                modifier = Modifier.size(18.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Section 2: Models (for کارتریج) or Brands (for ماوس, کیبورد, or custom categories)
+                    item {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                val sectionTitle = if (isCartridgeSelected) {
+                                    "مدل‌های کارتریج (${DateUtils.formatNumber(consumableChildOptions.size)})"
+                                } else {
+                                    "برندهای $selectedConsumableCategory (${DateUtils.formatNumber(consumableChildOptions.size)})"
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = sectionTitle,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    FilledTonalButton(
+                                        onClick = {
+                                            if (isCartridgeSelected) {
+                                                addTarget = AddOptionTarget(
+                                                    title = "افزودن مدل کارتریج",
+                                                    helperHint = "مدل کارتریج را به انگلیسی وارد کنید (مثلاً HP 85A)",
+                                                    categoryKey = BranchPresets.OPT_MODEL,
+                                                    itemGroup = "کارتریج",
+                                                    isEnglish = true
+                                                )
+                                            } else {
+                                                addTarget = AddOptionTarget(
+                                                    title = "افزودن برند برای $selectedConsumableCategory",
+                                                    helperHint = "نام برند را به انگلیسی برای «$selectedConsumableCategory» وارد کنید",
+                                                    categoryKey = BranchPresets.OPT_BRAND,
+                                                    itemGroup = selectedConsumableCategory.trim(),
+                                                    isEnglish = true
+                                                )
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier.testTag("add_consumable_child_preset_btn")
+                                    ) {
+                                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = if (isCartridgeSelected) "افزودن مدل" else "افزودن برند",
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
+                                }
+
+                                if (consumableChildOptions.isEmpty()) {
+                                    Text(
+                                        text = if (isCartridgeSelected) {
+                                            "مدلی برای کارتریج ثبت نشده است."
+                                        } else {
+                                            "هنوز برندی برای «$selectedConsumableCategory» ثبت نشده است. با دکمه «افزودن برند» اضافه کنید."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        consumableChildOptions.forEach { childOpt ->
+                                            PresetOptionRowCard(
+                                                opt = childOpt,
+                                                onEdit = { optionToEdit = childOpt to true },
+                                                onDelete = { optionToDelete = childOpt }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (selectedTab == PresetsMainTab.BRANDS_AND_MODELS) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = if (isTablet) 24.dp else 16.dp,
+                        end = if (isTablet) 24.dp else 16.dp,
+                        top = 12.dp,
+                        bottom = 32.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     if (!activeDevice.isCaseMode) {
                         item {
                             Card(
@@ -548,79 +885,80 @@ fun PresetsManagerScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     } else {
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        deviceBrandOptions.forEach { brandOpt ->
-                                            val isSelectedBrand = !activeDevice.isCaseMode &&
-                                                selectedBrandName.equals(brandOpt.optionValue, ignoreCase = true)
-                                            Surface(
-                                                shape = RoundedCornerShape(12.dp),
-                                                color = if (isSelectedBrand) {
-                                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-                                                } else {
-                                                    MaterialTheme.colorScheme.surfaceContainerLow
-                                                },
-                                                border = BorderStroke(
-                                                    width = if (isSelectedBrand) 1.5.dp else 1.dp,
-                                                    color = if (isSelectedBrand) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                                                ),
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(12.dp))
-                                                    .clickable {
-                                                        if (!activeDevice.isCaseMode) {
-                                                            selectedBrandName = brandOpt.optionValue
-                                                        }
-                                                    }
-                                            ) {
-                                                Row(
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            deviceBrandOptions.forEach { brandOpt ->
+                                                val isSelectedBrand = !activeDevice.isCaseMode &&
+                                                    selectedBrandName.equals(brandOpt.optionValue, ignoreCase = true)
+                                                Surface(
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    color = if (isSelectedBrand) {
+                                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                                    } else {
+                                                        MaterialTheme.colorScheme.surfaceContainerLow
+                                                    },
+                                                    border = BorderStroke(
+                                                        width = if (isSelectedBrand) 1.5.dp else 1.dp,
+                                                        color = if (isSelectedBrand) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                                    ),
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .clickable {
+                                                            if (!activeDevice.isCaseMode) {
+                                                                selectedBrandName = brandOpt.optionValue
+                                                            }
+                                                        }
                                                 ) {
                                                     Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(horizontal = 12.dp, vertical = 8.dp),
                                                         verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                        modifier = Modifier.weight(1f)
+                                                        horizontalArrangement = Arrangement.SpaceBetween
                                                     ) {
-                                                        if (isSelectedBrand) {
-                                                            Icon(
-                                                                Icons.Rounded.CheckCircle,
-                                                                contentDescription = null,
-                                                                tint = MaterialTheme.colorScheme.primary,
-                                                                modifier = Modifier.size(18.dp)
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                            modifier = Modifier.weight(1f)
+                                                        ) {
+                                                            if (isSelectedBrand) {
+                                                                Icon(
+                                                                    Icons.Rounded.CheckCircle,
+                                                                    contentDescription = null,
+                                                                    tint = MaterialTheme.colorScheme.primary,
+                                                                    modifier = Modifier.size(18.dp)
+                                                                )
+                                                            }
+                                                            Text(
+                                                                text = brandOpt.optionValue,
+                                                                style = MaterialTheme.typography.titleSmall,
+                                                                fontWeight = if (isSelectedBrand) FontWeight.Bold else FontWeight.SemiBold,
+                                                                color = MaterialTheme.colorScheme.onSurface
                                                             )
                                                         }
-                                                        Text(
-                                                            text = brandOpt.optionValue,
-                                                            style = MaterialTheme.typography.titleSmall,
-                                                            fontWeight = if (isSelectedBrand) FontWeight.Bold else FontWeight.SemiBold,
-                                                            color = MaterialTheme.colorScheme.onSurface
-                                                        )
-                                                    }
-                                                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                        IconButton(
-                                                            onClick = { optionToEdit = brandOpt to true },
-                                                            modifier = Modifier.size(36.dp)
-                                                        ) {
-                                                            Icon(
-                                                                Icons.Rounded.Edit,
-                                                                contentDescription = "ویرایش برند",
-                                                                tint = MaterialTheme.colorScheme.primary,
-                                                                modifier = Modifier.size(18.dp)
-                                                            )
-                                                        }
-                                                        IconButton(
-                                                            onClick = { optionToDelete = brandOpt },
-                                                            modifier = Modifier.size(36.dp)
-                                                        ) {
-                                                            Icon(
-                                                                Icons.Rounded.DeleteOutline,
-                                                                contentDescription = "حذف برند",
-                                                                tint = StatusError,
-                                                                modifier = Modifier.size(18.dp)
-                                                            )
+                                                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                            IconButton(
+                                                                onClick = { optionToEdit = brandOpt to true },
+                                                                modifier = Modifier.size(36.dp)
+                                                            ) {
+                                                                Icon(
+                                                                    Icons.Rounded.Edit,
+                                                                    contentDescription = "ویرایش برند",
+                                                                    tint = MaterialTheme.colorScheme.primary,
+                                                                    modifier = Modifier.size(18.dp)
+                                                                )
+                                                            }
+                                                            IconButton(
+                                                                onClick = { optionToDelete = brandOpt },
+                                                                modifier = Modifier.size(36.dp)
+                                                            ) {
+                                                                Icon(
+                                                                    Icons.Rounded.DeleteOutline,
+                                                                    contentDescription = "حذف برند",
+                                                                    tint = themeExtras.error,
+                                                                    modifier = Modifier.size(18.dp)
+                                                                )
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -629,7 +967,6 @@ fun PresetsManagerScreen(
                                     }
                                 }
                             }
-                        }
                         }
                     } else {
                         item {
@@ -644,9 +981,9 @@ fun PresetsManagerScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Icon(Icons.Rounded.Info, contentDescription = null, tint = StatusInfo, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Rounded.Info, contentDescription = null, tint = themeExtras.info, modifier = Modifier.size(18.dp))
                                     Text(
-                                        text = "برای کیس‌های اسمبل‌شده، در فرم ثبت تجهیز به جای برند، «نام کیس» و «مادربورد» ثبت می‌شود. نام‌های کیس را در بخش زیر مدیریت کنید.",
+                                        text = "برای کیس‌های اسمبل‌شده، در فرم ثبت تجهیز «برند کیس» و «مادربورد» ثبت می‌شود. برندها و مدل‌های کیس را در بخش زیر مدیریت کنید.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
@@ -655,7 +992,7 @@ fun PresetsManagerScreen(
                         }
                     }
 
-                    // Section 2: Models of selected brand (or Case names when Case is active)
+                    // Models of selected brand (or Case brands)
                     item {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
@@ -668,7 +1005,7 @@ fun PresetsManagerScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 val modelsTitle = if (activeDevice.isCaseMode) {
-                                    "مدل‌ها و نام‌های کیس (${DateUtils.formatNumber(deviceModelOptions.size)})"
+                                    "برندها و مدل‌های کیس (${DateUtils.formatNumber(deviceModelOptions.size)})"
                                 } else if (selectedBrandName.isNotBlank()) {
                                     "مدل‌های برند $selectedBrandName (${DateUtils.formatNumber(deviceModelOptions.size)})"
                                 } else {
@@ -692,8 +1029,8 @@ fun PresetsManagerScreen(
                                         onClick = {
                                             if (activeDevice.isCaseMode) {
                                                 addTarget = AddOptionTarget(
-                                                    title = "افزودن نام / مدل کیس",
-                                                    helperHint = "نام مدل کیس را به انگلیسی وارد کنید (مثلاً Green Ava Plus)",
+                                                    title = "افزودن برند / مدل کیس",
+                                                    helperHint = "برند و مدل کیس را به انگلیسی وارد کنید (Green Ava Plus)",
                                                     categoryKey = BranchPresets.OPT_HARDWARE,
                                                     itemGroup = BranchPresets.HW_CASE_NAME,
                                                     isEnglish = true
@@ -747,7 +1084,7 @@ fun PresetsManagerScreen(
                     }
                 }
             } else {
-                // Tabs 2, 3, 4: Flat list for the selected sub-group
+                // Tabs 1, 2, 4, 5, 6: Flat list for the selected sub-group
                 val currentSub = activeSimpleSubGroup
                 if (simpleDisplayedOptions.isEmpty()) {
                     Box(
@@ -786,7 +1123,7 @@ fun PresetsManagerScreen(
                             start = if (isTablet) 24.dp else 16.dp,
                             end = if (isTablet) 24.dp else 16.dp,
                             top = 12.dp,
-                            bottom = 88.dp
+                            bottom = 104.dp
                         ),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -841,6 +1178,9 @@ fun PresetsManagerScreen(
                 if (opt.category == BranchPresets.OPT_BRAND && selectedBrandName.equals(opt.optionValue, ignoreCase = true)) {
                     selectedBrandName = newVal
                 }
+                if (opt.category == BranchPresets.OPT_CONSUMABLE_CAT && selectedConsumableCategory.equals(opt.optionValue, ignoreCase = true)) {
+                    selectedConsumableCategory = newVal
+                }
                 optionToEdit = null
             }
         )
@@ -849,8 +1189,8 @@ fun PresetsManagerScreen(
     // Delete Option Confirmation
     optionToDelete?.let { opt ->
         ConfirmActionDialog(
-            title = "حذف گزینه از انتخاب سریع",
-            message = "آیا از حذف «${opt.optionValue}» از لیست انتخاب‌های سریع مطمئن هستید؟",
+            title = "حذف گزینه از تعاریف پایه",
+            message = "آیا از حذف «${opt.optionValue}» از لیست تعاریف پایه مطمئن هستید؟",
             confirmText = "بله، حذف شود",
             isDestructive = true,
             onConfirm = { viewModel.deleteConfigOption(opt) },
@@ -858,12 +1198,12 @@ fun PresetsManagerScreen(
         )
     }
 
-    // Reset Current Section Confirmation (Strictly scoped to active sub-group or device type!)
+    // Reset Current Section Confirmation
     if (showResetSectionConfirm) {
-        val scopedSectionTitle = if (selectedTab == PresetsMainTab.BRANDS_AND_MODELS) {
-            effectiveDeviceTitle
-        } else {
-            activeSimpleSubGroup?.label ?: selectedTab.title
+        val scopedSectionTitle = when (selectedTab) {
+            PresetsMainTab.BRANDS_AND_MODELS -> effectiveDeviceTitle
+            PresetsMainTab.CONSUMABLES -> if (isCartridgeSelected) "مدل‌های کارتریج" else "برندهای $selectedConsumableCategory"
+            else -> activeSimpleSubGroup?.label ?: selectedTab.title
         }
         ConfirmActionDialog(
             title = "بازگردانی «$scopedSectionTitle» به پیش‌فرض",
@@ -871,33 +1211,49 @@ fun PresetsManagerScreen(
             confirmText = "بازگردانی این بخش",
             isDestructive = true,
             onConfirm = {
-                if (selectedTab == PresetsMainTab.BRANDS_AND_MODELS) {
-                    if (activeDevice.isCaseMode) {
-                        viewModel.resetPresetsToDefault(
-                            categoryFilter = BranchPresets.OPT_HARDWARE,
-                            itemGroupFilter = BranchPresets.HW_CASE_NAME
-                        )
-                    } else if (activeDevice.id == "network" && !isNetworkWithSubType) {
-                        val allNetBrandGroups = listOf("تجهیزات شبکه") +
-                            BranchPresets.subTypesForCategory("تجهیزات شبکه").map { "تجهیزات شبکه | $it" }
-                        val allNetModelPrefixes = listOf("تجهیزات شبکه") +
-                            BranchPresets.subTypesForCategory("تجهیزات شبکه")
-                        viewModel.resetDeviceTypePresetsToDefault(
-                            brandGroups = allNetBrandGroups,
-                            modelGroupPrefixes = allNetModelPrefixes
-                        )
-                    } else {
-                        viewModel.resetDeviceTypePresetsToDefault(
-                            brandGroups = listOf(effectiveBrandGroup),
-                            modelGroupPrefixes = listOf(effectiveModelPrefix)
-                        )
+                when (selectedTab) {
+                    PresetsMainTab.BRANDS_AND_MODELS -> {
+                        if (activeDevice.isCaseMode) {
+                            viewModel.resetPresetsToDefault(
+                                categoryFilter = BranchPresets.OPT_HARDWARE,
+                                itemGroupFilter = BranchPresets.HW_CASE_NAME
+                            )
+                        } else if (activeDevice.id == "network" && !isNetworkWithSubType) {
+                            val allNetBrandGroups = listOf("شبکه") +
+                                BranchPresets.subTypesForCategory("شبکه").map { "شبکه | $it" }
+                            val allNetModelPrefixes = listOf("شبکه") +
+                                BranchPresets.subTypesForCategory("شبکه")
+                            viewModel.resetDeviceTypePresetsToDefault(
+                                brandGroups = allNetBrandGroups,
+                                modelGroupPrefixes = allNetModelPrefixes
+                            )
+                        } else {
+                            viewModel.resetDeviceTypePresetsToDefault(
+                                brandGroups = listOf(effectiveBrandGroup),
+                                modelGroupPrefixes = listOf(effectiveModelPrefix)
+                            )
+                        }
                     }
-                } else {
-                    activeSimpleSubGroup?.let { sub ->
-                        viewModel.resetPresetsToDefault(
-                            categoryFilter = sub.categoryKey,
-                            itemGroupFilter = sub.itemGroup
-                        )
+                    PresetsMainTab.CONSUMABLES -> {
+                        if (isCartridgeSelected) {
+                            viewModel.resetPresetsToDefault(
+                                categoryFilter = BranchPresets.OPT_MODEL,
+                                itemGroupFilter = "کارتریج"
+                            )
+                        } else {
+                            viewModel.resetPresetsToDefault(
+                                categoryFilter = BranchPresets.OPT_BRAND,
+                                itemGroupFilter = selectedConsumableCategory.trim()
+                            )
+                        }
+                    }
+                    else -> {
+                        activeSimpleSubGroup?.let { sub ->
+                            viewModel.resetPresetsToDefault(
+                                categoryFilter = sub.categoryKey,
+                                itemGroupFilter = sub.itemGroup
+                            )
+                        }
                     }
                 }
             },
@@ -905,11 +1261,48 @@ fun PresetsManagerScreen(
         )
     }
 
+    // Reset Options BottomSheet
+    if (showResetSheet) {
+        val scopedSectionTitle = when (selectedTab) {
+            PresetsMainTab.BRANDS_AND_MODELS -> effectiveDeviceTitle
+            PresetsMainTab.CONSUMABLES -> if (isCartridgeSelected) "مدل‌های کارتریج" else "برندهای $selectedConsumableCategory"
+            else -> activeSimpleSubGroup?.label ?: selectedTab.title
+        }
+        ModernBottomSheet(
+            title = "ابزارهای بازنشانی تعاریف پایه",
+            subtitle = "بازگردانی این دسته یا کل تعاریف به مقادیر استاندارد",
+            onDismissRequest = { showResetSheet = false }
+        ) {
+            ModernSheetActionRow(
+                icon = Icons.Rounded.RestartAlt,
+                label = "بازگردانی بخش «$scopedSectionTitle» به پیش‌فرض",
+                subtitle = "فقط گزینه‌های همین بخش بازگردانی می‌شوند",
+                tint = themeExtras.warning,
+                onClick = {
+                    showResetSheet = false
+                    showResetSectionConfirm = true
+                }
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            ModernSheetActionRow(
+                icon = Icons.Rounded.DeleteOutline,
+                label = "بازنشانی کامل همه تعاریف پایه",
+                subtitle = "بازگشت تمامی دسته‌ها، برندها و مدل‌ها به مقادیر استاندارد",
+                tint = themeExtras.error,
+                isDestructive = true,
+                onClick = {
+                    showResetSheet = false
+                    showResetAllConfirm = true
+                }
+            )
+        }
+    }
+
     // Reset ALL Presets Confirmation
     if (showResetAllConfirm) {
         ConfirmActionDialog(
-            title = "هشدار بازنشانی کلی تعاریف",
-            message = "تمامی برندها، مدل‌ها، سخت‌افزارها، سمت‌های سازمانی، رک‌ها و گزینه‌های انتخاب سریع شخصی‌سازی‌شده پاک و به مقادیر استاندارد اولیه برمی‌گردند. به اموال و پرسنل ثبت‌شده آسیبی نمی‌رسد. آیا مطمئن هستید؟",
+            title = "هشدار بازنشانی کلی تعاریف پایه",
+            message = "تمامی دسته‌بندی‌ها، برندها، مدل‌ها، سخت‌افزارها، سمت‌های سازمانی، رک‌ها و گزینه‌های شخصی‌سازی‌شده پاک و به مقادیر استاندارد اولیه برمی‌گردند. به اموال و پرسنل ثبت‌شده آسیبی نمی‌رسد. آیا مطمئن هستید؟",
             confirmText = "بله، بازنشانی کامل",
             isDestructive = true,
             onConfirm = { viewModel.resetPresetsToDefault(null) },
@@ -924,11 +1317,12 @@ private fun PresetOptionRowCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val themeExtras = LocalThemeExtras.current
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))
     ) {
         Row(
             modifier = Modifier
@@ -963,7 +1357,7 @@ private fun PresetOptionRowCard(
                     Icon(
                         Icons.Rounded.DeleteOutline,
                         contentDescription = "حذف گزینه",
-                        tint = StatusError,
+                        tint = themeExtras.error,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -1012,7 +1406,11 @@ fun PresetOptionInputDialog(
                         OutlinedTextField(
                             value = value,
                             onValueChange = { value = it },
-                            label = { RequiredFieldLabel("عنوان انگلیسی") },
+                            label = {
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                    RequiredFieldLabel("عنوان انگلیسی")
+                                }
+                            },
                             textStyle = TextStyle(textAlign = TextAlign.Left),
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
@@ -1055,7 +1453,7 @@ fun PresetOptionInputDialog(
                             .heightIn(min = 48.dp)
                             .testTag("save_preset_option_btn"),
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = BrandNavyPrimary)
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                     ) {
                         Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))

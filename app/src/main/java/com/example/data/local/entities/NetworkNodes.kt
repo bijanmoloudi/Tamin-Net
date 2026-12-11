@@ -27,10 +27,14 @@ data class NetworkNodes(
     val status: String = "idle",
     val connectedAssetId: Long? = null,
     val connectedDeviceTitle: String = "",
+    val hostName: String = "",
     val ipAddress: String = "",
     val secondaryIpAddress: String = "",
     val vlan: String = "",
     val switchPort: String = "",
     val locationOrUser: String = "",
-    val rackLocation: String = "رک سوئیچ‌ها"
+    val rackLocation: String = "رک سوئیچ‌ها",
+    val secondaryConnectedAssetId: Long? = null,
+    val secondaryConnectedDeviceTitle: String = "",
+    val secondaryAssetIpAddress: String = ""
 )

@@ -9,6 +9,8 @@ import com.example.data.local.AppDatabase
 import com.example.data.local.entities.*
 import com.example.data.repository.AssetRepository
 import com.example.data.repository.DuplicateRecordException
+import com.example.data.repository.NetworkBindingValidationException
+import com.example.data.repository.ProtectedPresetException
 import android.os.Build
 import com.example.ui.theme.AppDarkMode
 import com.example.ui.theme.AppFontScale
@@ -39,7 +41,7 @@ sealed class ScreenTab(val route: String, val title: String) {
     data object Locations : ScreenTab("locations", "واحدها و اتاق‌ها")
     data object Consumables : ScreenTab("consumables", "انبارداری قطعات مصرفی")
     data object Reports : ScreenTab("reports", "گزارش‌ها")
-    data object PresetsManager : ScreenTab("presets_manager", "تعاریف و انتخاب‌های سریع")
+    data object PresetsManager : ScreenTab("presets_manager", "تعاریف پایه")
     data object UsbSync : ScreenTab("usb_sync", "همگام‌سازی USB ویندوز")
     data object Branches : ScreenTab("branches", "مدیریت شعب")
     data object Settings : ScreenTab("settings", "تنظیمات اپلیکیشن")
@@ -64,39 +66,60 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val db = AppDatabase.getDatabase(application)
     val repository = AssetRepository(db)
 
-    private val prefs = application.getSharedPreferences("nettamin_prefs", Context.MODE_PRIVATE)
+    companion object {
+        const val PREFS_NAME = "nettamin_prefs"
+        const val KEY_THEME_MODE = "app_theme_mode"
+        const val KEY_COLOR_THEME = "app_color_theme"
+        const val KEY_FONT_SCALE = "app_font_scale"
+    }
+
+    private val prefs = application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     // ==================== APP APPEARANCE SETTINGS (THEME, DARK MODE, FONT SCALE) ====================
     private val _themePalette = MutableStateFlow(
-        AppThemePalette.fromKey(prefs.getString("app_theme_palette", AppThemePalette.TAMIN_BLUE.key))
+        AppThemePalette.fromKey(
+            prefs.getString(KEY_COLOR_THEME, null)
+                ?: prefs.getString("app_theme_palette", AppThemePalette.TAMIN_BLUE.key)
+        )
     )
     val themePalette: StateFlow<AppThemePalette> = _themePalette.asStateFlow()
 
     private val _darkMode = MutableStateFlow(
-        AppDarkMode.fromKey(prefs.getString("app_dark_mode", AppDarkMode.LIGHT.key))
+        AppDarkMode.fromKey(
+            prefs.getString(KEY_THEME_MODE, null)
+                ?: prefs.getString("app_dark_mode", AppDarkMode.LIGHT.key)
+        )
     )
     val darkMode: StateFlow<AppDarkMode> = _darkMode.asStateFlow()
 
     private val _fontScale = MutableStateFlow(
-        AppFontScale.fromKey(prefs.getString("app_font_scale", AppFontScale.STANDARD.key))
+        AppFontScale.fromKey(prefs.getString(KEY_FONT_SCALE, AppFontScale.STANDARD.key))
     )
     val fontScale: StateFlow<AppFontScale> = _fontScale.asStateFlow()
 
     fun setThemePalette(palette: AppThemePalette) {
         _themePalette.value = palette
-        prefs.edit().putString("app_theme_palette", palette.key).apply()
+        prefs.edit()
+            .putString(KEY_COLOR_THEME, palette.key)
+            .putString("app_theme_palette", palette.key)
+            .commit()
         showToast("تم رنگی «${palette.label}» فعال شد.")
     }
 
     fun setDarkMode(mode: AppDarkMode) {
         _darkMode.value = mode
-        prefs.edit().putString("app_dark_mode", mode.key).apply()
+        prefs.edit()
+            .putString(KEY_THEME_MODE, mode.key)
+            .putString("app_dark_mode", mode.key)
+            .commit()
         showToast("حالت نمایش به «${mode.label}» تغییر یافت.")
     }
 
     fun setFontScale(scale: AppFontScale) {
         _fontScale.value = scale
-        prefs.edit().putString("app_font_scale", scale.key).apply()
+        prefs.edit()
+            .putString(KEY_FONT_SCALE, scale.key)
+            .commit()
         showToast("اندازه فونت به «${scale.label}» تغییر یافت.")
     }
 
@@ -186,6 +209,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         itOfficerName: String,
         subnetPrefix: String,
         secondarySubnetPrefix: String = "",
+        secondaryBranchCode: String = "",
         seedStandardLocations: Boolean,
         seedDefaultPatchPanel: Boolean = true,
         onCreated: ((Long) -> Unit)? = null
@@ -199,7 +223,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     city = city.trim(),
                     itOfficerName = itOfficerName.trim(),
                     subnetPrefix = subnetPrefix.trim().ifBlank { "172.31." },
-                    secondarySubnetPrefix = secondarySubnetPrefix.trim()
+                    secondarySubnetPrefix = secondarySubnetPrefix.trim(),
+                    secondaryBranchCode = secondaryBranchCode.trim()
                 ),
                 seedStandardLocations = seedStandardLocations,
                 seedDefaultPatchPanels = seedDefaultPatchPanel
@@ -218,7 +243,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         orgTitle: String,
         itOfficerName: String,
         subnetPrefix: String,
-        secondarySubnetPrefix: String = activeBranch.value?.secondarySubnetPrefix.orEmpty()
+        secondarySubnetPrefix: String = activeBranch.value?.secondarySubnetPrefix.orEmpty(),
+        secondaryBranchCode: String = activeBranch.value?.secondaryBranchCode.orEmpty()
     ) {
         val current = activeBranch.value ?: return
         viewModelScope.launch {
@@ -231,7 +257,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     orgTitle = orgTitle.trim().ifBlank { "سازمان تأمین اجتماعی" },
                     itOfficerName = itOfficerName.trim(),
                     subnetPrefix = subnetPrefix.trim(),
-                    secondarySubnetPrefix = secondarySubnetPrefix.trim()
+                    secondarySubnetPrefix = secondarySubnetPrefix.trim(),
+                    secondaryBranchCode = secondaryBranchCode.trim()
                 )
             )
             showToast("مشخصات ${BranchPresets.formatBranchTitle(branchName)} ذخیره شد.")
@@ -296,6 +323,42 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         .flatMapLatest { b -> if (b == null) flowOf(emptyList()) else repository.getRecentTransferLogs(b.id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    // ==================== CROSS-SCREEN GLOBAL SEARCH ROUTING ====================
+    private val _networkSearchQuery = MutableStateFlow("")
+    val networkSearchQuery: StateFlow<String> = _networkSearchQuery.asStateFlow()
+    fun setNetworkSearchQuery(query: String) { _networkSearchQuery.value = query }
+
+    private val _employeeSearchQuery = MutableStateFlow("")
+    val employeeSearchQuery: StateFlow<String> = _employeeSearchQuery.asStateFlow()
+    fun setEmployeeSearchQuery(query: String) { _employeeSearchQuery.value = query }
+
+    private val _maintenanceSearchQuery = MutableStateFlow("")
+    val maintenanceSearchQuery: StateFlow<String> = _maintenanceSearchQuery.asStateFlow()
+    fun setMaintenanceSearchQuery(query: String) { _maintenanceSearchQuery.value = query }
+
+    private val _consumableSearchQuery = MutableStateFlow("")
+    val consumableSearchQuery: StateFlow<String> = _consumableSearchQuery.asStateFlow()
+    fun setConsumableSearchQuery(query: String) { _consumableSearchQuery.value = query }
+
+    fun navigateToWithSearch(tab: ScreenTab, query: String) {
+        val clean = query.trim()
+        when (tab) {
+            ScreenTab.AssetCatalog -> {
+                _selectedCategoryFilter.value = "همه"
+                _selectedStatusFilter.value = "همه"
+                _selectedLocationFilter.value = "همه"
+                _selectedTagFilter.value = "همه"
+                _searchQuery.value = clean
+            }
+            ScreenTab.NetworkAndNodes -> _networkSearchQuery.value = clean
+            ScreenTab.Employees -> _employeeSearchQuery.value = clean
+            ScreenTab.Maintenance -> _maintenanceSearchQuery.value = clean
+            ScreenTab.Consumables -> _consumableSearchQuery.value = clean
+            else -> {}
+        }
+        _currentTab.value = tab
+    }
+
     // ==================== ASSET FILTER & SORT ====================
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -333,7 +396,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     asset.serialNumber.contains(q, ignoreCase = true) ||
                     asset.currentLocationName.contains(q, ignoreCase = true) ||
                     asset.networkNode.contains(q, ignoreCase = true) ||
+                    asset.hostName.contains(q, ignoreCase = true) ||
                     asset.ipAddress.contains(q, ignoreCase = true) ||
+                    BranchPresets.formatIpDisplay(asset.ipAddress).contains(q, ignoreCase = true) ||
                     asset.secondaryIpAddress.contains(q, ignoreCase = true) ||
                     asset.voipExtension.contains(q, ignoreCase = true) ||
                     asset.motherboard.contains(q, ignoreCase = true) ||
@@ -433,7 +498,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val assetById = assets.associateBy { it.id }
 
         assets.forEach { asset ->
-            listOf(asset.ipAddress.trim(), asset.secondaryIpAddress.trim())
+            listOf(
+                BranchPresets.extractPlainIpForCopy(asset.ipAddress).trim(),
+                asset.secondaryIpAddress.trim()
+            )
                 .filter { it.isNotBlank() && it != "---" }
                 .distinct()
                 .forEach { ip -> entries.add(ip to asset.assetCode) }
@@ -442,13 +510,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         nodes.forEach { node ->
             val linkedAsset = node.connectedAssetId?.let { assetById[it] }
             val linkedIps = if (linkedAsset != null) {
-                setOf(linkedAsset.ipAddress.trim(), linkedAsset.secondaryIpAddress.trim())
+                setOf(
+                    BranchPresets.extractPlainIpForCopy(linkedAsset.ipAddress).trim(),
+                    linkedAsset.secondaryIpAddress.trim()
+                )
                     .filter { it.isNotBlank() && it != "---" }
                     .toSet()
             } else emptySet()
 
             listOf(node.ipAddress.trim(), node.secondaryIpAddress.trim())
-                .filter { it.isNotBlank() && it != "---" }
+                .filter { it.isNotBlank() && it != "---" && !BranchPresets.isDhcpIp(it) }
                 .distinct()
                 .forEach { ip ->
                     if (linkedAsset == null || ip !in linkedIps) {
@@ -553,6 +624,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     status = "idle",
                     connectedAssetId = null,
                     connectedDeviceTitle = "",
+                    hostName = "",
                     ipAddress = "",
                     secondaryIpAddress = "",
                     locationOrUser = ""
@@ -560,7 +632,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 node.copy(status = nextStatus)
             }
-            repository.updateNode(updated)
+            repository.updateNode(updated, voipAssetId = null, syncVoipPassThrough = (nextStatus == "idle"))
             _selectedNode.value = updated
             showToast("وضعیت نود ${node.nodeCode} به‌روزرسانی شد.")
         }
@@ -576,29 +648,45 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         switchPort: String,
         userLoc: String,
         rackLocation: String,
-        explicitStatus: String? = null
+        explicitStatus: String? = null,
+        voipAssetId: Long? = null,
+        hostName: String = "",
+        syncVoipPassThrough: Boolean = false
     ) {
         viewModelScope.launch {
-            val isOccupied = device.isNotBlank() || connectedAssetId != null || ip.isNotBlank() || secondaryIp.isNotBlank()
-            val resolvedStatus = when {
-                explicitStatus in listOf("active", "idle", "reserved", "faulty") -> explicitStatus!!
-                isOccupied -> "active"
-                else -> "idle"
+            try {
+                val normalizedIp = BranchPresets.normalizeIpValue(ip)
+                val normalizedSecondary = if (BranchPresets.isDhcpIp(normalizedIp)) "" else secondaryIp.trim()
+                val normalizedHostName = BranchPresets.normalizeHostName(hostName)
+                val isOccupied = device.isNotBlank() || connectedAssetId != null || normalizedIp.isNotBlank() || normalizedSecondary.isNotBlank() || normalizedHostName.isNotBlank()
+                val resolvedStatus = when {
+                    explicitStatus in listOf("active", "idle", "reserved", "faulty") -> explicitStatus!!
+                    isOccupied -> "active"
+                    else -> "idle"
+                }
+                val updated = node.copy(
+                    connectedAssetId = if (resolvedStatus == "idle") null else connectedAssetId,
+                    connectedDeviceTitle = if (resolvedStatus == "idle") "" else device.trim(),
+                    hostName = if (resolvedStatus == "idle") "" else normalizedHostName,
+                    ipAddress = if (resolvedStatus == "idle") "" else normalizedIp,
+                    secondaryIpAddress = if (resolvedStatus == "idle") "" else normalizedSecondary,
+                    vlan = vlan.trim(),
+                    switchPort = switchPort.trim(),
+                    locationOrUser = if (resolvedStatus == "idle") "" else userLoc.trim(),
+                    rackLocation = rackLocation.trim(),
+                    status = resolvedStatus
+                )
+                repository.updateNode(
+                    node = updated,
+                    voipAssetId = if (resolvedStatus == "idle") null else voipAssetId,
+                    syncVoipPassThrough = syncVoipPassThrough
+                )
+                _selectedNode.value = updated
+                showEditNodeDialog.value = null
+                showToast("مشخصات نود ${node.nodeCode} ذخیره شد.")
+            } catch (e: NetworkBindingValidationException) {
+                showToast(e.message ?: "برای اتصال به نود شبکه، انتخاب همکار تحویل‌گیرنده الزامی است.")
             }
-            val updated = node.copy(
-                connectedAssetId = connectedAssetId,
-                connectedDeviceTitle = device.trim(),
-                ipAddress = ip.trim(),
-                secondaryIpAddress = secondaryIp.trim(),
-                vlan = vlan.trim(),
-                switchPort = switchPort.trim(),
-                locationOrUser = userLoc.trim(),
-                rackLocation = rackLocation.trim(),
-                status = resolvedStatus
-            )
-            repository.updateNode(updated)
-            _selectedNode.value = updated
-            showToast("مشخصات نود ${node.nodeCode} ذخیره شد.")
         }
     }
 
@@ -608,12 +696,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 status = "idle",
                 connectedAssetId = null,
                 connectedDeviceTitle = "",
+                hostName = "",
                 ipAddress = "",
                 secondaryIpAddress = "",
                 switchPort = "",
                 locationOrUser = ""
             )
-            repository.updateNode(updated)
+            repository.updateNode(updated, voipAssetId = null, syncVoipPassThrough = true)
             _selectedNode.value = updated
             showToast("پورت ${node.nodeCode} آزادسازی شد.")
         }
@@ -804,19 +893,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val initialCode = prefilledCode.ifBlank {
             if (branchDigits.isNotEmpty()) "$branchDigits/" else ""
         }
-        val defaultNetworkEnabled = category in listOf(
-            "کامپیوتر",
-            "چاپگر",
-            "تلفن VoIP",
-            "تجهیزات شبکه",
-            "تبلت و لپ‌تاپ"
-        )
+        val (normCat, defaultSub) = BranchPresets.normalizeCategoryAndSubType(category, "")
+        val resolvedSub = defaultSub.ifBlank {
+            if (normCat == "تلفن") "VoIP" else ""
+        }
+        val defaultNetworkEnabled = BranchPresets.isNetworkDefaultCategory(normCat, resolvedSub)
+        val defaultIpMode = BranchPresets.defaultIpModeForAsset(normCat, resolvedSub)
         return AssetEntity(
             branchId = branch?.id ?: 0L,
             assetCode = initialCode,
-            category = category,
+            category = normCat,
+            computerType = resolvedSub,
             brand = "",
             model = "",
+            ipMode = defaultIpMode,
             isNetworkEnabled = defaultNetworkEnabled,
             status = "موجود در انبار",
             currentLocationName = defaultLoc
@@ -832,7 +922,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val savedAsset = repository.getAssetById(savedId)
                 // Auto-learn newly typed or camera-scanned brand, model & hardware specs into quick-select presets
                 val isPcCase = asset.category == "کامپیوتر" && asset.computerType == "کیس"
-                val isServer = (asset.category == "کامپیوتر" || asset.category == "تجهیزات شبکه") && asset.computerType == "سرور"
                 if (!isPcCase) {
                     repository.ensureBrandAndModelSaved(asset.category, asset.brand, asset.model, subType = asset.computerType)
                 } else {
@@ -841,8 +930,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 if (asset.motherboard.isNotBlank()) {
-                    val mbGroup = if (isServer) BranchPresets.HW_SERVER_MOTHERBOARD else BranchPresets.HW_MOTHERBOARD
-                    repository.insertOption(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = mbGroup, optionValue = asset.motherboard))
+                    repository.insertOption(ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_MOTHERBOARD, optionValue = asset.motherboard))
                 }
                 showAddEditAssetDialog.value = null
                 val displayCode = savedAsset?.assetCode ?: asset.assetCode
@@ -856,6 +944,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 showToast(toast)
             } catch (e: DuplicateRecordException) {
                 showToast(e.message ?: "کد اموال وارد شده تکراری است.")
+            } catch (e: NetworkBindingValidationException) {
+                showToast(e.message ?: "برای اتصال به نود شبکه، انتخاب همکار تحویل‌گیرنده الزامی است.")
             }
         }
     }
@@ -995,7 +1085,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val file = withContext(Dispatchers.IO) {
                 val branchUnits = if (branchId != null) {
-                    repository.getLocationsByBranchOnce(branchId).map { it.name }
+                    repository.getLocationsByBranchOnce(branchId)
+                        .filter { !BranchPresets.isNonPersonnelLocation(it) }
+                        .map { it.name }
                 } else {
                     emptyList()
                 }
@@ -1022,7 +1114,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val file = withContext(Dispatchers.IO) {
                 val branchUnits = if (branchId != null) {
-                    repository.getLocationsByBranchOnce(branchId).map { it.name }
+                    repository.getLocationsByBranchOnce(branchId)
+                        .filter { !BranchPresets.isNonPersonnelLocation(it) }
+                        .map { it.name }
                 } else {
                     emptyList()
                 }
@@ -1093,19 +1187,39 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateConfigOption(option: ConfigOptionEntity, newValue: String, newGroup: String = option.itemGroup) {
+        if (option.category == BranchPresets.OPT_CONSUMABLE_CAT &&
+            BranchPresets.isProtectedConsumableCategory(option.optionValue)
+        ) {
+            showToast("دسته پیش‌فرض قابل ویرایش یا حذف نیست")
+            return
+        }
         viewModelScope.launch {
-            repository.updateOption(
-                option.copy(optionValue = newValue, itemGroup = newGroup),
-                previousValue = option.optionValue
-            )
-            showToast("گزینه به «${newValue.trim()}» ویرایش شد.")
+            try {
+                repository.updateOption(
+                    option.copy(optionValue = newValue, itemGroup = newGroup),
+                    previousValue = option.optionValue
+                )
+                showToast("گزینه به «${newValue.trim()}» ویرایش شد.")
+            } catch (e: ProtectedPresetException) {
+                showToast(e.message ?: "دسته پیش‌فرض قابل ویرایش یا حذف نیست")
+            }
         }
     }
 
     fun deleteConfigOption(option: ConfigOptionEntity) {
+        if (option.category == BranchPresets.OPT_CONSUMABLE_CAT &&
+            BranchPresets.isProtectedConsumableCategory(option.optionValue)
+        ) {
+            showToast("دسته پیش‌فرض قابل ویرایش یا حذف نیست")
+            return
+        }
         viewModelScope.launch {
-            repository.deleteOption(option)
-            showToast("گزینه «${option.optionValue}» حذف شد.")
+            try {
+                repository.deleteOption(option)
+                showToast("گزینه «${option.optionValue}» حذف شد.")
+            } catch (e: ProtectedPresetException) {
+                showToast(e.message ?: "دسته پیش‌فرض قابل ویرایش یا حذف نیست")
+            }
         }
     }
 
@@ -1234,9 +1348,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun exportAllAssetsToExcel() {
         val branch = activeBranch.value
         val assets = allAssets.value
+        val employees = allEmployees.value
         viewModelScope.launch {
             val file = withContext(Dispatchers.IO) {
-                ExcelExportHelper.exportAssetsToExcel(getApplication(), branch, assets)
+                ExcelExportHelper.exportAssetsToExcel(getApplication(), branch, assets, employees = employees)
             }
             if (file != null) {
                 ExcelExportHelper.shareExportedFile(getApplication(), file, "فهرست اموال ${BranchPresets.formatBranchTitle(branch?.branchName)}")
@@ -1248,9 +1363,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun exportAssetsSubsetToExcel(subset: List<AssetEntity>, title: String) {
         val branch = activeBranch.value
+        val employees = allEmployees.value
         viewModelScope.launch {
             val file = withContext(Dispatchers.IO) {
-                ExcelExportHelper.exportAssetsToExcel(getApplication(), branch, subset, title)
+                ExcelExportHelper.exportAssetsToExcel(getApplication(), branch, subset, title, employees = employees)
             }
             if (file != null) {
                 ExcelExportHelper.shareExportedFile(getApplication(), file, "$title - ${BranchPresets.formatBranchTitle(branch?.branchName)}")
@@ -1305,9 +1421,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun exportMaintenanceLog() {
+    fun exportMaintenanceLog(subset: List<MaintenanceTicketEntity>? = null) {
         val branch = activeBranch.value
-        val tickets = allTickets.value
+        val tickets = subset ?: allTickets.value
         viewModelScope.launch {
             val file = withContext(Dispatchers.IO) {
                 ExcelExportHelper.exportMaintenanceLogToExcel(getApplication(), branch, tickets)
@@ -1320,12 +1436,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun exportNetworkMap() {
+    fun exportNetworkMap(subset: List<NetworkNodeEntity>? = null) {
         val branch = activeBranch.value
-        val nodes = allBranchNodes.value
+        val nodes = subset ?: allBranchNodes.value
+        val assets = allAssets.value
+        val employees = allEmployees.value
         viewModelScope.launch {
             val file = withContext(Dispatchers.IO) {
-                ExcelExportHelper.exportNetworkNodesToExcel(getApplication(), branch, nodes)
+                ExcelExportHelper.exportNetworkNodesToExcel(getApplication(), branch, nodes, assets = assets, employees = employees)
             }
             if (file != null) {
                 ExcelExportHelper.shareExportedFile(getApplication(), file, "نقشه شبکه ${BranchPresets.formatBranchTitle(branch?.branchName)}")
@@ -1335,9 +1453,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun exportConsumablesReport() {
+    fun exportConsumablesReport(subset: List<ConsumableEntity>? = null) {
         val branch = activeBranch.value
-        val items = allConsumables.value
+        val items = subset ?: allConsumables.value
         val issues = allConsumableIssues.value
         viewModelScope.launch {
             val file = withContext(Dispatchers.IO) {
@@ -1352,6 +1470,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 ExcelExportHelper.shareExportedFile(getApplication(), file, "گزارش قطعات مصرفی ${BranchPresets.formatBranchTitle(branch?.branchName)}")
             } else {
                 showToast("خطا در ایجاد گزارش قطعات مصرفی")
+            }
+        }
+    }
+
+    fun exportEmployeesList(subset: List<EmployeeEntity>? = null) {
+        val branch = activeBranch.value
+        val employees = subset ?: allEmployees.value
+        val assets = allAssets.value
+        viewModelScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                ExcelExportHelper.exportEmployeesListToExcel(
+                    context = getApplication(),
+                    branch = branch,
+                    employees = employees,
+                    assets = assets
+                )
+            }
+            if (file != null) {
+                ExcelExportHelper.shareExportedFile(getApplication(), file, "فهرست پرسنل ${BranchPresets.formatBranchTitle(branch?.branchName)}")
+            } else {
+                showToast("خطا در ایجاد گزارش پرسنل")
             }
         }
     }
@@ -1665,7 +1804,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             repository.resetEntireApp()
             setActiveBranchId(null)
             _currentTab.value = ScreenTab.Dashboard
-            showToast("سامانه به حالت خام تجاری بازنشانی شد.")
+            showToast("سامانه به حالت اولیه بازنشانی شد.")
         }
     }
 }

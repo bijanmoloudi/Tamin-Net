@@ -29,8 +29,8 @@ data class Assets(
     val branchId: Long = 0,
     val assetCode: String,
     val hasAssetTag: Boolean = true,
-    val category: String,                  // کامپیوتر، مانیتور، چاپگر، اسکنر، تلفن VoIP، UPS، تجهیزات شبکه، تبلت و لپ‌تاپ، پوز / نوبت‌دهی، سایر
-    val computerType: String = "",         // کیس، مینی‌کیس، آل‌این‌وان، تین‌کلاینت، لیزری تک‌کاره، چندکاره، سوزنی...
+    val category: String,                  // کامپیوتر، مانیتور، چاپگر، اسکنر، فکس، تلفن، موبایل و تبلت، ذخیره‌ساز، نظارتی، شبکه، یو‌پی‌اس
+    val computerType: String = "",         // کیس، مینی‌کیس، آل‌این‌وان، تین‌کلاینت، لپ‌تاپ، سرور، VoIP، آنالوگ باسیم...
     val brand: String,
     val model: String = "",
     val screenSize: String = "",
@@ -39,10 +39,12 @@ data class Assets(
     val ramSize: String = "",
     val storageDetails: String = "",
     val motherboard: String = "",          // مادربورد (مخصوص کیس)
-    val caseName: String = "",             // نام کیس (مخصوص کیس)
-    val powerRating: String = "",          // توان UPS (1KVA, 2KVA, ...)
+    val caseName: String = "",             // برند کیس (مخصوص کیس)
+    val powerRating: String = "",          // توان یو‌پی‌اس (1KVA, 2KVA, ...)
     val serialNumber: String = "",
     val networkNode: String = "",
+    val ipMode: String = "STATIC",         // "STATIC" یا "DHCP"
+    val hostName: String = "",             // نام سیستم در شبکه / دامنه (مثلاً WS-2980285873)
     val ipAddress: String = "",
     val secondaryIpAddress: String = "",
     val macAddress: String = "",

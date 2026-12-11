@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.view.WindowCompat
 
 /**
- * Curated enterprise color themes with both Light and Dark mode support.
+ * Curated modern enterprise color themes with first-class Light and Dark mode support.
  */
 enum class AppThemePalette(
     val key: String,
@@ -27,52 +27,70 @@ enum class AppThemePalette(
     val previewSecondary: Color,
     val headerStart: Color,
     val headerMid: Color,
-    val headerEnd: Color
+    val headerEnd: Color,
+    val darkHeroStart: Color,
+    val darkHeroMid: Color,
+    val darkHeroEnd: Color
 ) {
     TAMIN_BLUE(
         key = "tamin_blue",
-        label = "آبی تأمین",
-        previewPrimary = Color(0xFF053D70),
-        previewSecondary = Color(0xFF008B9E),
-        headerStart = Color(0xFF053D70),
-        headerMid = Color(0xFF0B4F8A),
-        headerEnd = Color(0xFF022647)
+        label = "آبی مدرن",
+        previewPrimary = Color(0xFF1A4B84),
+        previewSecondary = Color(0xFF0891B2),
+        headerStart = Color(0xFF1E293B),
+        headerMid = Color(0xFF23395B),
+        headerEnd = Color(0xFF16324F),
+        darkHeroStart = Color(0xFF151E30),
+        darkHeroMid = Color(0xFF1A2942),
+        darkHeroEnd = Color(0xFF112438)
     ),
     EMERALD_GREEN(
         key = "emerald_green",
         label = "سبز زمردی",
-        previewPrimary = Color(0xFF065F46),
+        previewPrimary = Color(0xFF047857),
         previewSecondary = Color(0xFF0D9488),
-        headerStart = Color(0xFF065F46),
-        headerMid = Color(0xFF047857),
-        headerEnd = Color(0xFF022C22)
+        headerStart = Color(0xFF0F2F28),
+        headerMid = Color(0xFF134E4A),
+        headerEnd = Color(0xFF0B3B32),
+        darkHeroStart = Color(0xFF0D231D),
+        darkHeroMid = Color(0xFF12352C),
+        darkHeroEnd = Color(0xFF0B2B26)
     ),
     ROYAL_INDIGO(
         key = "royal_indigo",
         label = "نیلی مدرن",
-        previewPrimary = Color(0xFF312E81),
+        previewPrimary = Color(0xFF4338CA),
         previewSecondary = Color(0xFF6366F1),
-        headerStart = Color(0xFF312E81),
-        headerMid = Color(0xFF4338CA),
-        headerEnd = Color(0xFF1E1B4B)
+        headerStart = Color(0xFF1E1B4B),
+        headerMid = Color(0xFF312E81),
+        headerEnd = Color(0xFF252262),
+        darkHeroStart = Color(0xFF171836),
+        darkHeroMid = Color(0xFF20224D),
+        darkHeroEnd = Color(0xFF151633)
     ),
     WARM_AMBER(
         key = "warm_amber",
         label = "کهربایی گرم",
-        previewPrimary = Color(0xFF92400E),
+        previewPrimary = Color(0xFFB45309),
         previewSecondary = Color(0xFFD97706),
-        headerStart = Color(0xFF78350F),
-        headerMid = Color(0xFFB45309),
-        headerEnd = Color(0xFF451A03)
+        headerStart = Color(0xFF3B1F11),
+        headerMid = Color(0xFF5C2D14),
+        headerEnd = Color(0xFF2F190E),
+        darkHeroStart = Color(0xFF2B180E),
+        darkHeroMid = Color(0xFF3D2212),
+        darkHeroEnd = Color(0xFF24140C)
     ),
     GRAPHITE_SLATE(
         key = "graphite_slate",
         label = "گرافیتی رسمی",
         previewPrimary = Color(0xFF1E293B),
         previewSecondary = Color(0xFF0284C7),
-        headerStart = Color(0xFF1E293B),
-        headerMid = Color(0xFF334155),
-        headerEnd = Color(0xFF0F172A)
+        headerStart = Color(0xFF17202E),
+        headerMid = Color(0xFF243145),
+        headerEnd = Color(0xFF111C2B),
+        darkHeroStart = Color(0xFF131B28),
+        darkHeroMid = Color(0xFF1C273A),
+        darkHeroEnd = Color(0xFF0F1826)
     );
 
     companion object {
@@ -82,8 +100,8 @@ enum class AppThemePalette(
 }
 
 enum class AppDarkMode(val key: String, val label: String) {
-    LIGHT("light", "روز"),
-    DARK("dark", "شب"),
+    LIGHT("light", "روشن"),
+    DARK("dark", "تاریک"),
     SYSTEM("system", "سیستم");
 
     companion object {
@@ -96,7 +114,17 @@ data class ThemeBrandExtras(
     val palette: AppThemePalette = AppThemePalette.TAMIN_BLUE,
     val isDark: Boolean = false,
     val headerGradient: List<Color> = listOf(BrandNavyPrimary, BrandNavyContainer, BrandNavyDark),
-    val cardBorder: Color = CardBorderStroke
+    val cardBorder: Color = CardBorderStroke,
+    val success: Color = StatusSuccess,
+    val successContainer: Color = StatusSuccessContainer,
+    val warning: Color = StatusWarning,
+    val warningContainer: Color = StatusWarningContainer,
+    val error: Color = StatusError,
+    val errorContainer: Color = StatusErrorContainer,
+    val info: Color = StatusInfo,
+    val infoContainer: Color = StatusInfoContainer,
+    val purple: Color = AccentPurple,
+    val purpleContainer: Color = AccentPurpleContainer
 )
 
 val LocalThemeExtras = staticCompositionLocalOf { ThemeBrandExtras() }
@@ -106,11 +134,11 @@ private fun buildLightColorScheme(palette: AppThemePalette): ColorScheme {
         AppThemePalette.TAMIN_BLUE -> lightColorScheme(
             primary = BrandNavyPrimary,
             onPrimary = Color.White,
-            primaryContainer = Color(0xFFD8EAFA),
-            onPrimaryContainer = Color(0xFF022647),
+            primaryContainer = Color(0xFFDCECFB),
+            onPrimaryContainer = Color(0xFF042A4D),
             secondary = BrandTealSecondary,
             onSecondary = Color.White,
-            secondaryContainer = Color(0xFFCFFAFE),
+            secondaryContainer = Color(0xFFD2F5F9),
             onSecondaryContainer = BrandTealOnContainer,
             background = LightBackground,
             onBackground = LightOnBackground,
@@ -140,19 +168,19 @@ private fun buildLightColorScheme(palette: AppThemePalette): ColorScheme {
             onSecondary = Color.White,
             secondaryContainer = Color(0xFFCCFBF1),
             onSecondaryContainer = Color(0xFF115E59),
-            background = Color(0xFFF2FBF7),
-            onBackground = Color(0xFF07231A),
+            background = Color(0xFFF3F9F6),
+            onBackground = Color(0xFF08221A),
             surface = Color.White,
-            onSurface = Color(0xFF07231A),
-            surfaceVariant = Color(0xFFDDF3EA),
-            onSurfaceVariant = Color(0xFF3E5E52),
+            onSurface = Color(0xFF08221A),
+            surfaceVariant = Color(0xFFE0F0E9),
+            onSurfaceVariant = Color(0xFF425E53),
             surfaceContainerLowest = Color.White,
-            surfaceContainerLow = Color(0xFFF6FCF9),
-            surfaceContainer = Color(0xFFEAF7F1),
-            surfaceContainerHigh = Color(0xFFD8EDE4),
-            surfaceContainerHighest = Color(0xFFC1E0D3),
-            outline = Color(0xFF6E9385),
-            outlineVariant = Color(0xFFD0E6DC),
+            surfaceContainerLow = Color(0xFFF7FBF9),
+            surfaceContainer = Color(0xFFECF5F0),
+            surfaceContainerHigh = Color(0xFFDFECE6),
+            surfaceContainerHighest = Color(0xFFCCE0D7),
+            outline = Color(0xFF729587),
+            outlineVariant = Color(0xFFD8E8E1),
             error = StatusError,
             onError = Color.White,
             errorContainer = StatusErrorContainer,
@@ -160,7 +188,7 @@ private fun buildLightColorScheme(palette: AppThemePalette): ColorScheme {
         )
 
         AppThemePalette.ROYAL_INDIGO -> lightColorScheme(
-            primary = Color(0xFF312E81),
+            primary = Color(0xFF3730A3),
             onPrimary = Color.White,
             primaryContainer = Color(0xFFE0E7FF),
             onPrimaryContainer = Color(0xFF1E1B4B),
@@ -168,19 +196,19 @@ private fun buildLightColorScheme(palette: AppThemePalette): ColorScheme {
             onSecondary = Color.White,
             secondaryContainer = Color(0xFFEDE9FE),
             onSecondaryContainer = Color(0xFF3730A3),
-            background = Color(0xFFF5F6FC),
-            onBackground = Color(0xFF13132E),
+            background = Color(0xFFF5F6FB),
+            onBackground = Color(0xFF14142E),
             surface = Color.White,
-            onSurface = Color(0xFF13132E),
-            surfaceVariant = Color(0xFFE2E5F5),
-            onSurfaceVariant = Color(0xFF4B4E70),
+            onSurface = Color(0xFF14142E),
+            surfaceVariant = Color(0xFFE5E8F5),
+            onSurfaceVariant = Color(0xFF4E5273),
             surfaceContainerLowest = Color.White,
             surfaceContainerLow = Color(0xFFF8F9FD),
-            surfaceContainer = Color(0xFFEDEFF9),
-            surfaceContainerHigh = Color(0xFFE0E4F4),
-            surfaceContainerHighest = Color(0xFFCED4EC),
-            outline = Color(0xFF7D82A8),
-            outlineVariant = Color(0xFFD8DDF0),
+            surfaceContainer = Color(0xFFEEEFF9),
+            surfaceContainerHigh = Color(0xFFE2E5F3),
+            surfaceContainerHighest = Color(0xFFD2D7EC),
+            outline = Color(0xFF8186AA),
+            outlineVariant = Color(0xFFDDE1F2),
             error = StatusError,
             onError = Color.White,
             errorContainer = StatusErrorContainer,
@@ -188,7 +216,7 @@ private fun buildLightColorScheme(palette: AppThemePalette): ColorScheme {
         )
 
         AppThemePalette.WARM_AMBER -> lightColorScheme(
-            primary = Color(0xFF92400E),
+            primary = Color(0xFF9A3412),
             onPrimary = Color.White,
             primaryContainer = Color(0xFFFEF3C7),
             onPrimaryContainer = Color(0xFF451A03),
@@ -196,19 +224,19 @@ private fun buildLightColorScheme(palette: AppThemePalette): ColorScheme {
             onSecondary = Color.White,
             secondaryContainer = Color(0xFFFFEDD5),
             onSecondaryContainer = Color(0xFF7C2D12),
-            background = Color(0xFFFDF9F3),
+            background = Color(0xFFFAF7F2),
             onBackground = Color(0xFF23160A),
             surface = Color.White,
             onSurface = Color(0xFF23160A),
-            surfaceVariant = Color(0xFFF2E8DC),
-            onSurfaceVariant = Color(0xFF66513E),
+            surfaceVariant = Color(0xFFF1E8DC),
+            onSurfaceVariant = Color(0xFF665240),
             surfaceContainerLowest = Color.White,
-            surfaceContainerLow = Color(0xFFFDFBF7),
-            surfaceContainer = Color(0xFFF7F0E6),
-            surfaceContainerHigh = Color(0xFFEDE2D3),
-            surfaceContainerHighest = Color(0xFFE0D0BC),
-            outline = Color(0xFF9C846E),
-            outlineVariant = Color(0xFFE8DAC8),
+            surfaceContainerLow = Color(0xFFFDFBF8),
+            surfaceContainer = Color(0xFFF6EFE6),
+            surfaceContainerHigh = Color(0xFFEDE3D6),
+            surfaceContainerHighest = Color(0xFFE0D2C0),
+            outline = Color(0xFF9E8772),
+            outlineVariant = Color(0xFFE9DDD0),
             error = StatusError,
             onError = Color.White,
             errorContainer = StatusErrorContainer,
@@ -224,7 +252,7 @@ private fun buildLightColorScheme(palette: AppThemePalette): ColorScheme {
             onSecondary = Color.White,
             secondaryContainer = Color(0xFFE0F2FE),
             onSecondaryContainer = Color(0xFF075985),
-            background = Color(0xFFF4F6F8),
+            background = Color(0xFFF4F6F9),
             onBackground = Color(0xFF0F172A),
             surface = Color.White,
             onSurface = Color(0xFF0F172A),
@@ -233,10 +261,10 @@ private fun buildLightColorScheme(palette: AppThemePalette): ColorScheme {
             surfaceContainerLowest = Color.White,
             surfaceContainerLow = Color(0xFFF8FAFC),
             surfaceContainer = Color(0xFFF1F5F9),
-            surfaceContainerHigh = Color(0xFFE2E8F0),
-            surfaceContainerHighest = Color(0xFFCBD5E1),
+            surfaceContainerHigh = Color(0xFFE5ECF3),
+            surfaceContainerHighest = Color(0xFFD2DCE8),
             outline = Color(0xFF64748B),
-            outlineVariant = Color(0xFFCBD5E1),
+            outlineVariant = Color(0xFFDDE5EE),
             error = StatusError,
             onError = Color.White,
             errorContainer = StatusErrorContainer,
@@ -246,43 +274,32 @@ private fun buildLightColorScheme(palette: AppThemePalette): ColorScheme {
 }
 
 private fun buildDarkColorScheme(palette: AppThemePalette): ColorScheme {
-    val baseBg = Color(0xFF0B131E)
-    val baseSurface = Color(0xFF121D2B)
-    val baseLow = Color(0xFF162333)
-    val baseContainer = Color(0xFF1B2B3E)
-    val baseHigh = Color(0xFF23364D)
-    val baseHighest = Color(0xFF2C425C)
-    val onDark = Color(0xFFE5EEF7)
-    val onDarkVariant = Color(0xFFA7BBD0)
-    val outlineDark = Color(0xFF536980)
-    val outlineVarDark = Color(0xFF2A3D52)
-
     return when (palette) {
         AppThemePalette.TAMIN_BLUE -> darkColorScheme(
-            primary = Color(0xFF7CC4FF),
-            onPrimary = Color(0xFF002B4D),
-            primaryContainer = Color(0xFF0B4F8A),
-            onPrimaryContainer = Color(0xFFD6ECFF),
-            secondary = Color(0xFF5CE1EE),
-            onSecondary = Color(0xFF00363D),
-            secondaryContainer = Color(0xFF005B67),
-            onSecondaryContainer = Color(0xFFA7F3F7),
-            background = baseBg,
-            onBackground = onDark,
-            surface = baseSurface,
-            onSurface = onDark,
-            surfaceVariant = Color(0xFF223347),
-            onSurfaceVariant = onDarkVariant,
-            surfaceContainerLowest = Color(0xFF080F17),
-            surfaceContainerLow = baseLow,
-            surfaceContainer = baseContainer,
-            surfaceContainerHigh = baseHigh,
-            surfaceContainerHighest = baseHighest,
-            outline = outlineDark,
-            outlineVariant = outlineVarDark,
-            error = Color(0xFFFFB4AB),
-            onError = Color(0xFF690005),
-            errorContainer = Color(0xFF7F1D1D),
+            primary = DarkPrimary,
+            onPrimary = DarkOnPrimary,
+            primaryContainer = DarkPrimaryContainer,
+            onPrimaryContainer = DarkOnPrimaryContainer,
+            secondary = DarkSecondary,
+            onSecondary = DarkOnSecondary,
+            secondaryContainer = DarkSecondaryContainer,
+            onSecondaryContainer = DarkOnSecondaryContainer,
+            background = DarkBackground,
+            onBackground = DarkOnBackground,
+            surface = DarkSurface,
+            onSurface = DarkOnSurface,
+            surfaceVariant = DarkSurfaceVariant,
+            onSurfaceVariant = DarkOnSurfaceVariant,
+            surfaceContainerLowest = DarkSurfaceContainerLowest,
+            surfaceContainerLow = DarkSurfaceContainerLow,
+            surfaceContainer = DarkSurfaceContainer,
+            surfaceContainerHigh = DarkSurfaceContainerHigh,
+            surfaceContainerHighest = DarkSurfaceContainerHighest,
+            outline = DarkOutline,
+            outlineVariant = DarkOutlineVariant,
+            error = DarkStatusError,
+            onError = Color(0xFF49060B),
+            errorContainer = DarkStatusErrorContainer,
             onErrorContainer = Color(0xFFFFDAD6)
         )
 
@@ -295,22 +312,22 @@ private fun buildDarkColorScheme(palette: AppThemePalette): ColorScheme {
             onSecondary = Color(0xFF042F2E),
             secondaryContainer = Color(0xFF115E59),
             onSecondaryContainer = Color(0xFFCCFBF1),
-            background = Color(0xFF091512),
+            background = Color(0xFF091411),
             onBackground = Color(0xFFE2F5EE),
-            surface = Color(0xFF0F201B),
+            surface = Color(0xFF101F1B),
             onSurface = Color(0xFFE2F5EE),
-            surfaceVariant = Color(0xFF1E362E),
-            onSurfaceVariant = Color(0xFFA3C7BA),
-            surfaceContainerLowest = Color(0xFF060F0D),
-            surfaceContainerLow = Color(0xFF132620),
-            surfaceContainer = Color(0xFF183028),
-            surfaceContainerHigh = Color(0xFF203D33),
-            surfaceContainerHighest = Color(0xFF294B40),
-            outline = Color(0xFF4F7467),
-            outlineVariant = Color(0xFF254238),
-            error = Color(0xFFFFB4AB),
-            onError = Color(0xFF690005),
-            errorContainer = Color(0xFF7F1D1D),
+            surfaceVariant = Color(0xFF1D332C),
+            onSurfaceVariant = Color(0xFFA0C5B8),
+            surfaceContainerLowest = Color(0xFF060E0C),
+            surfaceContainerLow = Color(0xFF132520),
+            surfaceContainer = Color(0xFF182F28),
+            surfaceContainerHigh = Color(0xFF203B33),
+            surfaceContainerHighest = Color(0xFF2A4A40),
+            outline = Color(0xFF52776A),
+            outlineVariant = Color(0xFF233E35),
+            error = DarkStatusError,
+            onError = Color(0xFF49060B),
+            errorContainer = DarkStatusErrorContainer,
             onErrorContainer = Color(0xFFFFDAD6)
         )
 
@@ -323,22 +340,22 @@ private fun buildDarkColorScheme(palette: AppThemePalette): ColorScheme {
             onSecondary = Color(0xFF2E1065),
             secondaryContainer = Color(0xFF4C1D95),
             onSecondaryContainer = Color(0xFFEDE9FE),
-            background = Color(0xFF0E0E1D),
+            background = Color(0xFF0D0E1B),
             onBackground = Color(0xFFE8E9FA),
-            surface = Color(0xFF15162B),
+            surface = Color(0xFF141628),
             onSurface = Color(0xFFE8E9FA),
-            surfaceVariant = Color(0xFF252745),
-            onSurfaceVariant = Color(0xFFB3B6DB),
-            surfaceContainerLowest = Color(0xFF0A0A15),
-            surfaceContainerLow = Color(0xFF1A1B33),
-            surfaceContainer = Color(0xFF20223E),
-            surfaceContainerHigh = Color(0xFF292B4D),
-            surfaceContainerHighest = Color(0xFF33365E),
-            outline = Color(0xFF5F638E),
-            outlineVariant = Color(0xFF2F3257),
-            error = Color(0xFFFFB4AB),
-            onError = Color(0xFF690005),
-            errorContainer = Color(0xFF7F1D1D),
+            surfaceVariant = Color(0xFF242742),
+            onSurfaceVariant = Color(0xFFB0B4DA),
+            surfaceContainerLowest = Color(0xFF090A14),
+            surfaceContainerLow = Color(0xFF181A30),
+            surfaceContainer = Color(0xFF1F213B),
+            surfaceContainerHigh = Color(0xFF282A4A),
+            surfaceContainerHighest = Color(0xFF32355B),
+            outline = Color(0xFF616590),
+            outlineVariant = Color(0xFF2B2E52),
+            error = DarkStatusError,
+            onError = Color(0xFF49060B),
+            errorContainer = DarkStatusErrorContainer,
             onErrorContainer = Color(0xFFFFDAD6)
         )
 
@@ -351,22 +368,22 @@ private fun buildDarkColorScheme(palette: AppThemePalette): ColorScheme {
             onSecondary = Color(0xFF431407),
             secondaryContainer = Color(0xFF9A3412),
             onSecondaryContainer = Color(0xFFFFEDD5),
-            background = Color(0xFF16110C),
+            background = Color(0xFF14100C),
             onBackground = Color(0xFFF5ECE3),
-            surface = Color(0xFF1F1811),
+            surface = Color(0xFF1D1711),
             onSurface = Color(0xFFF5ECE3),
-            surfaceVariant = Color(0xFF362A1F),
-            onSurfaceVariant = Color(0xFFCBB8A4),
-            surfaceContainerLowest = Color(0xFF100C08),
-            surfaceContainerLow = Color(0xFF261D15),
-            surfaceContainer = Color(0xFF2F241A),
-            surfaceContainerHigh = Color(0xFF3A2D21),
-            surfaceContainerHighest = Color(0xFF473729),
-            outline = Color(0xFF7A6552),
-            outlineVariant = Color(0xFF423426),
-            error = Color(0xFFFFB4AB),
-            onError = Color(0xFF690005),
-            errorContainer = Color(0xFF7F1D1D),
+            surfaceVariant = Color(0xFF33281E),
+            onSurfaceVariant = Color(0xFFC8B4A0),
+            surfaceContainerLowest = Color(0xFF0E0B08),
+            surfaceContainerLow = Color(0xFF231C14),
+            surfaceContainer = Color(0xFF2B2219),
+            surfaceContainerHigh = Color(0xFF362B20),
+            surfaceContainerHighest = Color(0xFF433528),
+            outline = Color(0xFF7A6653),
+            outlineVariant = Color(0xFF3E3124),
+            error = DarkStatusError,
+            onError = Color(0xFF49060B),
+            errorContainer = DarkStatusErrorContainer,
             onErrorContainer = Color(0xFFFFDAD6)
         )
 
@@ -379,22 +396,22 @@ private fun buildDarkColorScheme(palette: AppThemePalette): ColorScheme {
             onSecondary = Color(0xFF082F49),
             secondaryContainer = Color(0xFF075985),
             onSecondaryContainer = Color(0xFFE0F2FE),
-            background = Color(0xFF0B111A),
+            background = Color(0xFF0A1018),
             onBackground = Color(0xFFE2E8F0),
-            surface = Color(0xFF131B26),
+            surface = Color(0xFF121A25),
             onSurface = Color(0xFFE2E8F0),
-            surfaceVariant = Color(0xFF243040),
+            surfaceVariant = Color(0xFF232F3F),
             onSurfaceVariant = Color(0xFF94A3B8),
-            surfaceContainerLowest = Color(0xFF080D14),
-            surfaceContainerLow = Color(0xFF17202E),
-            surfaceContainer = Color(0xFF1E293B),
-            surfaceContainerHigh = Color(0xFF273449),
-            surfaceContainerHighest = Color(0xFF334155),
+            surfaceContainerLowest = Color(0xFF070B11),
+            surfaceContainerLow = Color(0xFF161F2C),
+            surfaceContainer = Color(0xFF1C2737),
+            surfaceContainerHigh = Color(0xFF253347),
+            surfaceContainerHighest = Color(0xFF314259),
             outline = Color(0xFF64748B),
-            outlineVariant = Color(0xFF2E3B4E),
-            error = Color(0xFFFFB4AB),
-            onError = Color(0xFF690005),
-            errorContainer = Color(0xFF7F1D1D),
+            outlineVariant = Color(0xFF2A384B),
+            error = DarkStatusError,
+            onError = Color(0xFF49060B),
+            errorContainer = DarkStatusErrorContainer,
             onErrorContainer = Color(0xFFFFDAD6)
         )
     }
@@ -417,8 +434,22 @@ fun MyApplicationTheme(
     val extras = ThemeBrandExtras(
         palette = palette,
         isDark = isDark,
-        headerGradient = listOf(palette.headerStart, palette.headerMid, palette.headerEnd),
-        cardBorder = colorScheme.outlineVariant
+        headerGradient = if (isDark) {
+            listOf(palette.darkHeroStart, palette.darkHeroMid, palette.darkHeroEnd)
+        } else {
+            listOf(palette.headerStart, palette.headerMid, palette.headerEnd)
+        },
+        cardBorder = colorScheme.outlineVariant,
+        success = if (isDark) DarkStatusSuccess else StatusSuccess,
+        successContainer = if (isDark) DarkStatusSuccessContainer else StatusSuccessContainer,
+        warning = if (isDark) DarkStatusWarning else StatusWarning,
+        warningContainer = if (isDark) DarkStatusWarningContainer else StatusWarningContainer,
+        error = if (isDark) DarkStatusError else StatusError,
+        errorContainer = if (isDark) DarkStatusErrorContainer else StatusErrorContainer,
+        info = if (isDark) DarkStatusInfo else StatusInfo,
+        infoContainer = if (isDark) DarkStatusInfoContainer else StatusInfoContainer,
+        purple = if (isDark) DarkAccentPurple else AccentPurple,
+        purpleContainer = if (isDark) DarkAccentPurpleContainer else AccentPurpleContainer
     )
 
     val view = LocalView.current
@@ -426,9 +457,13 @@ fun MyApplicationTheme(
         SideEffect {
             val window = (view.context as? Activity)?.window
             if (window != null) {
-                window.statusBarColor = palette.headerStart.toArgb()
-                WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = false
-                WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !isDark
+                @Suppress("DEPRECATION")
+                window.statusBarColor = Color.Transparent.toArgb()
+                @Suppress("DEPRECATION")
+                window.navigationBarColor = Color.Transparent.toArgb()
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = !isDark
+                controller.isAppearanceLightNavigationBars = !isDark
             }
         }
     }

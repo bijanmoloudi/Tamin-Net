@@ -1,5 +1,6 @@
 package com.example
 
+import android.app.Application
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -7,7 +8,9 @@ import com.example.data.local.AppDatabase
 import com.example.data.local.entities.*
 import com.example.data.repository.AssetRepository
 import com.example.data.repository.BranchBackupPayload
+import com.example.data.repository.ProtectedPresetException
 import com.example.ui.dialogs.CameraCodeParser
+import com.example.viewmodel.AppViewModel
 import com.example.ui.dialogs.CameraScanTarget
 import com.example.ui.theme.AppDarkMode
 import com.example.ui.theme.AppFontScale
@@ -33,7 +36,7 @@ import java.io.File
 import java.util.zip.ZipFile
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [36])
 class ExampleRobolectricTest {
 
     private lateinit var context: Context
@@ -159,7 +162,8 @@ class ExampleRobolectricTest {
             seedDefaultPatchPanels = true
         )
 
-        val assetId = repository.saveAsset(
+        // Initial unassigned storage registration creates 0 transfer logs (desktop parity)
+        val warehouseAssetId = repository.saveAsset(
             AssetEntity(
                 branchId = branchId,
                 assetCode = "SSA-3030-PC-001",
@@ -167,31 +171,12 @@ class ExampleRobolectricTest {
                 brand = "HP",
                 model = "ProDesk",
                 status = "موجود در انبار",
-                currentLocationName = "فناوری اطلاعات",
-                networkNode = "A03",
-                ipAddress = "172.31.3.25",
-                isNetworkEnabled = true
+                currentLocationName = "انبار فناوری اطلاعات"
             )
         )
+        assertEquals(0, repository.getLogsForAsset(branchId, warehouseAssetId).first().size)
 
-        // Initial unassigned storage registration creates 0 transfer logs (desktop parity) and activates node A03
-        assertEquals(0, repository.getLogsForAsset(branchId, assetId).first().size)
-        val nodeA03 = repository.getAllNodesByBranch(branchId).first().find { it.nodeCode == "A03" }
-        assertNotNull(nodeA03)
-        assertEquals("active", nodeA03?.status)
-        assertEquals("172.31.3.25", nodeA03?.ipAddress)
-
-        // Editing the asset moves it from A03 to A05 without creating spurious transfer logs
-        val existing = repository.getAssetById(assetId)!!
-        repository.saveAsset(existing.copy(ramSize = "16 GB", networkNode = "A05", ipAddress = "172.31.3.30"))
-
-        assertEquals(0, repository.getLogsForAsset(branchId, assetId).first().size)
-        val nodesAfter = repository.getAllNodesByBranch(branchId).first()
-        assertEquals("idle", nodesAfter.find { it.nodeCode == "A03" }?.status)
-        assertEquals("active", nodesAfter.find { it.nodeCode == "A05" }?.status)
-        assertEquals("172.31.3.30", nodesAfter.find { it.nodeCode == "A05" }?.ipAddress)
-
-        // Registering an asset already assigned to an employee creates exactly 1 initial transfer log
+        // Registering an assigned asset on node A03 creates exactly 1 initial transfer log and activates node A03
         val assignedAssetId = repository.saveAsset(
             AssetEntity(
                 branchId = branchId,
@@ -201,10 +186,27 @@ class ExampleRobolectricTest {
                 model = "ProDesk",
                 status = "فعال - تحویل",
                 currentEmployeeName = "علی رضایی",
-                currentLocationName = "فناوری اطلاعات"
+                currentLocationName = "فناوری اطلاعات",
+                networkNode = "A03",
+                ipAddress = "172.31.3.25",
+                isNetworkEnabled = true
             )
         )
         assertEquals(1, repository.getLogsForAsset(branchId, assignedAssetId).first().size)
+        val nodeA03 = repository.getAllNodesByBranch(branchId).first().find { it.nodeCode == "A03" }
+        assertNotNull(nodeA03)
+        assertEquals("active", nodeA03?.status)
+        assertEquals("172.31.3.25", nodeA03?.ipAddress)
+
+        // Editing the asset moves it from A03 to A05 without creating duplicate transfer logs
+        val existing = repository.getAssetById(assignedAssetId)!!
+        repository.saveAsset(existing.copy(ramSize = "16 GB", networkNode = "A05", ipAddress = "172.31.3.30"))
+
+        assertEquals(1, repository.getLogsForAsset(branchId, assignedAssetId).first().size)
+        val nodesAfter = repository.getAllNodesByBranch(branchId).first()
+        assertEquals("idle", nodesAfter.find { it.nodeCode == "A03" }?.status)
+        assertEquals("active", nodesAfter.find { it.nodeCode == "A05" }?.status)
+        assertEquals("172.31.3.30", nodesAfter.find { it.nodeCode == "A05" }?.ipAddress)
     }
 
     @Test
@@ -418,8 +420,9 @@ class ExampleRobolectricTest {
         assertTrue(sheetXml.contains("""fitToWidth="1""""))
         assertTrue(sheetXml.contains("شعبه ۸ رشت"))
         assertTrue(sheetXml.contains("8080/1001"))
+        assertTrue(stylesXml.contains("B Titr"))
         assertTrue(stylesXml.contains("B Nazanin"))
-        assertTrue(stylesXml.contains("Tahoma"))
+        assertTrue(stylesXml.contains("Calibri"))
         assertTrue(workbookXml.contains("_xlnm.Print_Titles"))
     }
 
@@ -458,6 +461,7 @@ class ExampleRobolectricTest {
                 ipAddress = "172.31.9.7",
                 isNetworkEnabled = true,
                 status = "فعال - تحویل",
+                currentEmployeeName = "واحد مستمری‌ها",
                 currentLocationName = "مستمری‌ها"
             )
         )
@@ -1004,7 +1008,8 @@ class ExampleRobolectricTest {
         assertTrue(sheetXml.contains("""rightToLeft="1""""))
         assertTrue(sheetXml.contains("""paperSize="9""""))
         assertTrue(sheetXml.contains("حسین احمدی"))
-        assertTrue(sheetXml.contains("کارتریج HP 59A"))
+        assertTrue(sheetXml.contains("کارتریج "))
+        assertTrue(sheetXml.contains("HP 59A"))
         assertTrue(sheetXml.contains("6810/5511"))
         assertTrue(sheetXml.contains("تأیید و امضای ریاست / معاونت شعبه"))
         assertTrue(stylesXml.contains("B Nazanin"))
@@ -1054,17 +1059,19 @@ class ExampleRobolectricTest {
         assertFalse(locNames.contains("امور فنی مستمری‌ها"))
         assertFalse(locNames.contains("اجرائیات و مطالبات"))
 
-        // Exact 20 organizational job roles (desktop parity)
-        assertEquals(20, BranchPresets.commonJobRoles.size)
+        // Exact 22 organizational job roles (desktop parity including pension roles)
+        assertEquals(22, BranchPresets.commonJobRoles.size)
         assertTrue(BranchPresets.commonJobRoles.contains("رئیس شعبه"))
         assertTrue(BranchPresets.commonJobRoles.contains("معاون شعبه"))
         assertTrue(BranchPresets.commonJobRoles.contains("مسئول مطالبات"))
         assertTrue(BranchPresets.commonJobRoles.contains("مسئول تعهدات بیمه‌ای"))
         assertTrue(BranchPresets.commonJobRoles.contains("مسئول واحد بازرسی"))
         assertTrue(BranchPresets.commonJobRoles.contains("کارشناس بازرسی"))
+        assertTrue(BranchPresets.commonJobRoles.contains("مسئول واحد مستمری"))
+        assertTrue(BranchPresets.commonJobRoles.contains("کارشناس مستمری"))
 
-        // Consumables default strictly Mouse, Keyboard, Cartridge
-        assertEquals(listOf("ماوس", "کیبورد", "کارتریج"), BranchPresets.consumableCategories)
+        // Consumables default strictly Cartridge, Mouse, Keyboard (Patch 2 order)
+        assertEquals(listOf("کارتریج", "ماوس", "کیبورد"), BranchPresets.consumableCategories)
     }
 
     @Test
@@ -1173,15 +1180,17 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `network equipment includes Server, Modem, NAS, VoIP Gateway, KVM Switch with brands and models and excludes AP and Fiber`() {
+    fun `network equipment includes Switch, Router, Modem, VoIP Gateway, KVM Switch, Rack while Server is under Computer and NAS under Storage`() {
         val netSubTypes = BranchPresets.subTypesForCategory("تجهیزات شبکه")
-        assertTrue(netSubTypes.containsAll(listOf("سرور", "مودم", "ذخیره‌ساز NAS", "ویپ Gateway", "KVM سوییچ")))
+        assertEquals(listOf("سوئیچ", "روتر", "مودم", "VoIP Gateway", "KVM Switch", "رک"), netSubTypes)
+        assertFalse(netSubTypes.contains("سرور"))
         assertFalse(netSubTypes.contains("اکسس‌پوینت"))
         assertFalse(netSubTypes.contains("مبدل فیبر"))
 
-        // Server brands & models (v1.6 exact presets)
-        assertEquals(listOf("HP"), BranchPresets.brandsForCategory("تجهیزات شبکه", "سرور"))
-        assertEquals(listOf("ProLiant G5", "ProLiant G8"), BranchPresets.modelsForBrand("تجهیزات شبکه", "HP", "سرور"))
+        // Server belongs exclusively under کامپیوتر (v1.6 exact presets)
+        assertTrue(BranchPresets.subTypesForCategory("کامپیوتر").contains("سرور"))
+        assertEquals(listOf("HP"), BranchPresets.brandsForCategory("کامپیوتر", "سرور"))
+        assertEquals(listOf("ProLiant G5", "ProLiant G8"), BranchPresets.modelsForBrand("کامپیوتر", "HP", "سرور"))
 
         // Modem brands & subtype-scoped models
         assertTrue(BranchPresets.brandsForCategory("تجهیزات شبکه", "مودم").containsAll(listOf("D-Link", "TP-Link", "Huawei")))
@@ -1189,30 +1198,31 @@ class ExampleRobolectricTest {
         assertTrue(dlinkModems.contains("DSL-2740U"))
         assertFalse(dlinkModems.contains("DGS-1210-28"))
 
-        // NAS brands & models
-        assertTrue(BranchPresets.brandsForCategory("تجهیزات شبکه", "ذخیره‌ساز NAS").containsAll(listOf("QNAP", "Synology")))
-        assertTrue(BranchPresets.modelsForBrand("تجهیزات شبکه", "QNAP", "ذخیره‌ساز NAS").contains("TS-464"))
+        // NAS belongs under ذخیره‌ساز
+        assertTrue(BranchPresets.subTypesForCategory("ذخیره‌ساز").contains("NAS"))
+        assertTrue(BranchPresets.brandsForCategory("ذخیره‌ساز", "NAS").containsAll(listOf("QNAP", "Synology")))
+        assertTrue(BranchPresets.modelsForBrand("ذخیره‌ساز", "QNAP", "NAS").contains("TS-464"))
 
         // VoIP Gateway brands & models
-        assertTrue(BranchPresets.brandsForCategory("تجهیزات شبکه", "ویپ Gateway").containsAll(listOf("Grandstream", "NewRock", "Dinstar", "Yeastar")))
-        assertTrue(BranchPresets.modelsForBrand("تجهیزات شبکه", "Grandstream", "ویپ Gateway").contains("GXW4104 4-FXO"))
+        assertTrue(BranchPresets.brandsForCategory("تجهیزات شبکه", "VoIP Gateway").containsAll(listOf("Grandstream", "NewRock", "Dinstar", "Yeastar")))
+        assertTrue(BranchPresets.modelsForBrand("تجهیزات شبکه", "Grandstream", "VoIP Gateway").contains("GXW4104 4-FXO"))
 
         // KVM Switch brands & subtype-scoped models
-        assertTrue(BranchPresets.brandsForCategory("تجهیزات شبکه", "KVM سوییچ").containsAll(listOf("ATEN", "D-Link")))
-        assertTrue(BranchPresets.modelsForBrand("تجهیزات شبکه", "ATEN", "KVM سوییچ").contains("CS1308 8-Port"))
-        assertTrue(BranchPresets.modelsForBrand("تجهیزات شبکه", "D-Link", "KVM سوییچ").contains("KVM-440 8-Port"))
+        assertTrue(BranchPresets.brandsForCategory("تجهیزات شبکه", "KVM Switch").containsAll(listOf("ATEN", "D-Link")))
+        assertTrue(BranchPresets.modelsForBrand("تجهیزات شبکه", "ATEN", "KVM Switch").contains("CS1308 8-Port"))
+        assertTrue(BranchPresets.modelsForBrand("تجهیزات شبکه", "D-Link", "KVM Switch").contains("KVM-440 8-Port"))
     }
 
     @Test
     fun `merged branch supports dual static Windows IP on a single network node without affecting non-Windows devices`() = runBlocking {
-        // 1. Verify Windows/compute eligibility rule
+        // 1. Verify Windows/compute eligibility rule (v1.6 11-category standard)
         assertTrue(BranchPresets.supportsDualIp("کامپیوتر", "کیس"))
         assertTrue(BranchPresets.supportsDualIp("کامپیوتر", "مینی‌کیس"))
         assertTrue(BranchPresets.supportsDualIp("کامپیوتر", "آل‌این‌وان"))
-        assertTrue(BranchPresets.supportsDualIp("تبلت و لپ‌تاپ", "لپ‌تاپ"))
-        assertTrue(BranchPresets.supportsDualIp("تجهیزات شبکه", "سرور"))
+        assertTrue(BranchPresets.supportsDualIp("کامپیوتر", "لپ‌تاپ"))
+        assertTrue(BranchPresets.supportsDualIp("کامپیوتر", "سرور"))
         assertFalse(BranchPresets.supportsDualIp("چاپگر", "لیزری تک‌کاره"))
-        assertFalse(BranchPresets.supportsDualIp("تلفن VoIP", ""))
+        assertFalse(BranchPresets.supportsDualIp("تلفن", "VoIP"))
         assertFalse(BranchPresets.supportsDualIp("تجهیزات شبکه", "سوئیچ"))
         assertFalse(BranchPresets.supportsDualIp("تجهیزات شبکه", "مودم"))
         assertFalse(BranchPresets.supportsDualIp("مانیتور", ""))
@@ -1809,6 +1819,7 @@ class ExampleRobolectricTest {
                 ipAddress = "172.31.11.72",
                 secondaryIpAddress = "172.31.14.72",
                 status = "فعال - تحویل",
+                currentEmployeeName = "واحد درآمد",
                 currentLocationName = "درآمد"
             )
         )
@@ -2247,8 +2258,8 @@ class ExampleRobolectricTest {
         assertEquals("فعال - تحویل", restoredAsset.status)
         assertEquals(0, repository.getRepairAssetCount(branchId).first())
 
-        // 4. Presets parity (v1.6): 9 populated jobRoleGroups across 13 jobRoleCategories, 13 cartridge models, Univo thin-client models, CSV template
-        assertEquals(9, BranchPresets.jobRoleGroups.size)
+        // 4. Presets parity (v1.6): 10 populated jobRoleGroups across 13 jobRoleCategories, 13 cartridge models, Univo thin-client models, CSV template
+        assertEquals(10, BranchPresets.jobRoleGroups.size)
         assertEquals(13, BranchPresets.jobRoleCategories.size)
         assertEquals(13, BranchPresets.defaultCartridgeModels.size)
         assertTrue(BranchPresets.modelsForBrand("کامپیوتر", "Univo").containsAll(listOf("U3160", "UR1H610", "UR1K3500S")))
@@ -2275,19 +2286,18 @@ class ExampleRobolectricTest {
         assertEquals("172.31.11", BranchPresets.formatIpPrefixDisplay("172.31.11."))
         assertEquals("172.31", BranchPresets.formatIpPrefixDisplay("172.31."))
 
-        // 3. Exact 10 asset categories order + Fax does not support dual IP
+        // 3. Exact 11 asset categories order + Fax does not support dual IP
         assertEquals(
-            listOf("کامپیوتر", "مانیتور", "چاپگر", "اسکنر", "تلفن VoIP", "تبلت و لپ‌تاپ", "فکس", "UPS", "تجهیزات شبکه", "سایر"),
+            listOf("کامپیوتر", "مانیتور", "چاپگر", "اسکنر", "فکس", "تلفن", "موبایل و تبلت", "ذخیره‌ساز", "نظارتی", "شبکه", "یو‌پی‌اس"),
             BranchPresets.assetCategories
         )
         assertFalse(BranchPresets.supportsDualIp("فکس"))
         assertFalse(BranchPresets.supportsDualIp("چاپگر"))
-        assertFalse(BranchPresets.supportsDualIp("تلفن VoIP"))
+        assertFalse(BranchPresets.supportsDualIp("تلفن", "VoIP"))
         assertTrue(BranchPresets.supportsDualIp("کامپیوتر", "تین‌کلاینت"))
         assertTrue(BranchPresets.supportsDualIp("کامپیوتر", "سرور"))
-        assertTrue(BranchPresets.supportsDualIp("تجهیزات شبکه", "سرور"))
 
-        // 4. Server vs Client separation & exact v1.6 presets
+        // 4. Unified hardware & exact v1.6 presets (no HW_SERVER_* split, server strictly under کامپیوتر)
         assertEquals(listOf("HP"), BranchPresets.brandsForCategory("کامپیوتر", "سرور"))
         assertEquals(listOf("ProLiant G5", "ProLiant G8"), BranchPresets.modelsForBrand("کامپیوتر", "سرور", "سرور").ifEmpty {
             BranchPresets.modelsForBrand("کامپیوتر", "HP", "سرور")
@@ -2297,16 +2307,15 @@ class ExampleRobolectricTest {
         assertEquals(listOf("HP", "G&B", "Gplus"), BranchPresets.brandsForCategory("چاپگر"))
         assertEquals(listOf("Samsung", "LG", "MSI", "Univo"), BranchPresets.brandsForCategory("مانیتور"))
         assertEquals(listOf("Kodak", "Avision"), BranchPresets.brandsForCategory("اسکنر"))
-        assertEquals(listOf("Yealink", "Fanvil"), BranchPresets.brandsForCategory("تلفن VoIP"))
+        assertEquals(listOf("Yealink", "Fanvil"), BranchPresets.brandsForCategory("تلفن", "VoIP"))
         assertEquals(listOf("Canon"), BranchPresets.brandsForCategory("فکس"))
         assertEquals(listOf("MF4870dn"), BranchPresets.modelsForBrand("فکس", "Canon"))
-        assertEquals(13, BranchPresets.cpuTypes.size)
-        assertEquals(14, BranchPresets.motherboardPresets.size)
-        assertEquals(9, BranchPresets.serverCpuTypes.size)
-        assertEquals(3, BranchPresets.serverCpuSeriesList.size)
-        assertEquals(5, BranchPresets.serverRamSizes.size)
-        assertEquals(8, BranchPresets.serverStorageOptions.size)
-        assertEquals(3, BranchPresets.serverMotherboardPresets.size)
+        assertTrue(BranchPresets.cpuTypes.contains("Intel Xeon E5-2650"))
+        assertTrue(BranchPresets.cpuTypes.contains("Intel Core i5-7400"))
+        assertTrue(BranchPresets.ramSizes.contains("32 GB ECC"))
+        assertTrue(BranchPresets.motherboardPresets.contains("HP ProLiant G8 System Board"))
+        assertTrue(BranchPresets.tvSizes.contains("43\""))
+        assertTrue(BranchPresets.externalCapacities.contains("1TB"))
 
         // 5. Cartridge auto-compatibility mapping (including Canon 728 -> Canon MF4870dn)
         assertEquals(13, BranchPresets.defaultCartridgeModels.size)
@@ -2342,7 +2351,7 @@ class ExampleRobolectricTest {
         val optsAfterMig = db.configOptionDao().getAllOptionsOnce()
         assertTrue(optsAfterMig.none { it.category == BranchPresets.OPT_RACK && it.optionValue == "رک سرور" })
         assertTrue(optsAfterMig.any { it.category == BranchPresets.OPT_MODEL && it.itemGroup == "سرور | HP" && it.optionValue == "ProLiant G8" })
-        assertTrue(optsAfterMig.any { it.category == BranchPresets.OPT_HARDWARE && it.itemGroup == BranchPresets.HW_SERVER_RAM_SIZE && it.optionValue == "32 GB ECC" })
+        assertTrue(optsAfterMig.any { it.category == BranchPresets.OPT_HARDWARE && it.itemGroup == BranchPresets.HW_RAM_SIZE && it.optionValue == "32 GB ECC" })
 
         // If "رک سرور" IS used by a NetworkNode, migration must keep it intact!
         val branchId = repository.createBranch(
@@ -2403,7 +2412,7 @@ class ExampleRobolectricTest {
         assertTrue(syncJson.contains("AA:BB:CC:DD:EE:FF"))
         assertTrue(syncJson.contains("172.31.14.10"))
         assertTrue(syncJson.contains("حراست و نگهبانی"))
-        assertTrue(syncJson.contains("SERVER_RAM_SIZE"))
+        assertTrue(syncJson.contains("RAM_SIZE"))
 
         // Import/merge full USB sync package into a clean second DB and verify everything survives unchanged
         val db2 = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
@@ -2422,7 +2431,7 @@ class ExampleRobolectricTest {
             val syncedRole = syncedOpts.firstOrNull { it.category == BranchPresets.OPT_JOB_ROLE && it.optionValue == "مسئول شیفت حراست" }
             assertNotNull(syncedRole)
             assertEquals("حراست و نگهبانی", syncedRole!!.itemGroup)
-            assertTrue(syncedOpts.any { it.category == BranchPresets.OPT_HARDWARE && it.itemGroup == BranchPresets.HW_SERVER_CPU_TYPE })
+            assertTrue(syncedOpts.any { it.category == BranchPresets.OPT_HARDWARE && it.itemGroup == BranchPresets.HW_CPU_TYPE })
         } finally {
             db2.close()
         }
@@ -2693,25 +2702,22 @@ class ExampleRobolectricTest {
 
     @Test
     fun `v1_6 latest desktop parity - hw presets backfill, 8-col dropdown template, normalized USB branch merge, job role and computer subType`() = runBlocking {
-        // 1. Hardware presets, server-only separation, Avision AV332U, and jobRoleGroups update
+        // 1. Unified hardware presets (client + server merged), Avision AV332U, and jobRoleGroups update
         assertTrue(BranchPresets.cpuTypes.contains("Intel Core i5-7400"))
+        assertTrue(BranchPresets.cpuTypes.contains("Intel Xeon E5-2650"))
         assertTrue(BranchPresets.cpuSeriesList.contains("Gen 7"))
-        assertTrue(BranchPresets.motherboardPresets.containsAll(listOf("ASUS PRIME B760M-A", "ASUS PRIME Z270-A")))
-        assertTrue(BranchPresets.serverCpuTypes.contains("Intel Xeon E5-2650"))
-        assertFalse(BranchPresets.cpuTypes.contains("Intel Xeon E5-2650"))
-        assertTrue(BranchPresets.serverMotherboardPresets.contains("Intel 440BX Desktop Reference Platform"))
-        assertFalse(BranchPresets.motherboardPresets.contains("Intel 440BX Desktop Reference Platform"))
+        assertTrue(BranchPresets.motherboardPresets.containsAll(listOf("ASUS PRIME B760M-A", "ASUS PRIME Z270-A", "Intel 440BX Desktop Reference Platform")))
         assertTrue(BranchPresets.modelsForBrand("اسکنر", "Avision").contains("AV332U"))
         val jobRoleMap = BranchPresets.jobRoleGroups.toMap()
         assertTrue(jobRoleMap["وصول حق بیمه"].orEmpty().contains("مسئول مطالبات"))
         assertFalse(jobRoleMap["اجرائیات"].orEmpty().contains("مسئول مطالبات"))
 
-        // 2. One-time HW/Scanner backfill + defensive cleanup of server items wrongly placed under client groups
+        // 2. One-time HW/Scanner backfill merges any legacy SERVER_* items into unified HW_* groups
         db.configOptionDao().insertOption(
-            ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_CPU_TYPE, optionValue = "Intel Xeon E5-2650")
+            ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = "SERVER_CPU_TYPE", optionValue = "Intel Xeon E5-2650")
         )
         db.configOptionDao().insertOption(
-            ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = BranchPresets.HW_MOTHERBOARD, optionValue = "Intel 440BX Desktop Reference Platform")
+            ConfigOptionEntity(category = BranchPresets.OPT_HARDWARE, itemGroup = "SERVER_MOTHERBOARD", optionValue = "Intel 440BX Desktop Reference Platform")
         )
         var backfillFlag = false
         repository.applyPresetsV16HwScannerBackfillIfNeeded(
@@ -2721,10 +2727,9 @@ class ExampleRobolectricTest {
         assertTrue(backfillFlag)
 
         val allOptions = db.configOptionDao().getAllOptionsOnce()
-        assertFalse(allOptions.any { it.category == BranchPresets.OPT_HARDWARE && it.itemGroup == BranchPresets.HW_CPU_TYPE && it.optionValue == "Intel Xeon E5-2650" })
-        assertFalse(allOptions.any { it.category == BranchPresets.OPT_HARDWARE && it.itemGroup == BranchPresets.HW_MOTHERBOARD && it.optionValue == "Intel 440BX Desktop Reference Platform" })
-        assertTrue(allOptions.any { it.category == BranchPresets.OPT_HARDWARE && it.itemGroup == BranchPresets.HW_SERVER_CPU_TYPE && it.optionValue == "Intel Xeon E5-2650" })
-        assertTrue(allOptions.any { it.category == BranchPresets.OPT_HARDWARE && it.itemGroup == BranchPresets.HW_SERVER_MOTHERBOARD && it.optionValue == "Intel 440BX Desktop Reference Platform" })
+        assertFalse(allOptions.any { it.category == BranchPresets.OPT_HARDWARE && it.itemGroup.startsWith("SERVER_") })
+        assertTrue(allOptions.any { it.category == BranchPresets.OPT_HARDWARE && it.itemGroup == BranchPresets.HW_CPU_TYPE && it.optionValue == "Intel Xeon E5-2650" })
+        assertTrue(allOptions.any { it.category == BranchPresets.OPT_HARDWARE && it.itemGroup == BranchPresets.HW_MOTHERBOARD && it.optionValue == "Intel 440BX Desktop Reference Platform" })
         assertTrue(allOptions.any { it.category == BranchPresets.OPT_HARDWARE && it.itemGroup == BranchPresets.HW_CPU_TYPE && it.optionValue == "Intel Core i5-7400" })
         assertTrue(allOptions.any { it.category == BranchPresets.OPT_HARDWARE && it.itemGroup == BranchPresets.HW_CPU_SERIES && it.optionValue == "Gen 7" })
         assertTrue(allOptions.any { it.category == BranchPresets.OPT_HARDWARE && it.itemGroup == BranchPresets.HW_MOTHERBOARD && it.optionValue == "ASUS PRIME B760M-A" })
@@ -2834,4 +2839,614 @@ class ExampleRobolectricTest {
         assertEquals(1, mergeStats.employeesAdded)
         assertTrue(db.employeeDao().getEmployeesByBranchOnce(existingBranchId).any { it.fullName == "حسن محمدی" })
     }
+
+    @Test
+    fun `v1_6 voip pass-through, dhcp mode, hostname, mandatory recipient, smart voip ext, non-personnel units, and pension roles`() = runBlocking {
+        // 1. Version & Default Theme lock
+        assertEquals("1.6", BuildConfig.VERSION_NAME)
+        assertEquals(16, BuildConfig.VERSION_CODE)
+        assertEquals(com.example.ui.theme.AppThemePalette.TAMIN_BLUE, com.example.ui.theme.AppThemePalette.fromKey(null))
+
+        // 2. DHCP & Hostname helpers
+        assertTrue(BranchPresets.isDhcpIp("DHCP"))
+        assertTrue(BranchPresets.isDhcpIp("DHCP:172.31.11.55"))
+        assertFalse(BranchPresets.isDhcpIp("172.31.11.55"))
+        assertEquals("DHCP", BranchPresets.formatIpDisplay("DHCP"))
+        assertEquals("DHCP · 172.31.11.55", BranchPresets.formatIpDisplay("DHCP:172.31.11.55"))
+        assertEquals("172.31.11.55", BranchPresets.extractPlainIpForCopy("DHCP:172.31.11.55"))
+        assertEquals("", BranchPresets.extractPlainIpForCopy("DHCP"))
+        assertEquals("DHCP:172.31.11.55", BranchPresets.composeDhcpIp("172.31.11.55"))
+        assertEquals("DHCP", BranchPresets.composeDhcpIp(""))
+        assertEquals("172.31.11.55", BranchPresets.normalizeIpValue("172.31.11.55"))
+        assertEquals("WS-4430123456", BranchPresets.normalizeHostName("  ws-4430123456  "))
+        assertTrue(BranchPresets.supportsHostName("کامپیوتر", "کیس"))
+        assertTrue(BranchPresets.supportsHostName("کامپیوتر", "لپ‌تاپ"))
+        assertTrue(BranchPresets.supportsHostName("کامپیوتر", "سرور"))
+        assertFalse(BranchPresets.supportsHostName("تلفن", "VoIP"))
+        assertFalse(BranchPresets.supportsHostName("چاپگر", ""))
+
+        // 3. Pension job roles & unified "اداری و دبیرخانه"
+        val jobMap = BranchPresets.jobRoleGroups.toMap()
+        assertEquals(10, BranchPresets.jobRoleGroups.size)
+        assertTrue(jobMap["مستمری ها"].orEmpty().containsAll(listOf("مسئول واحد مستمری", "کارشناس مستمری")))
+        assertTrue(jobMap.containsKey("اداری و دبیرخانه"))
+        assertFalse(jobMap.containsKey("اداری و پشتیبانی"))
+        assertEquals("اداری و دبیرخانه", BranchPresets.resolveJobRoleCategory("اداری و پشتیبانی", "کارشناس اداری"))
+
+        // 4. Non-personnel location detection & Employee Excel template filtering
+        assertTrue(BranchPresets.isNonPersonnelLocation("اتاق سرور"))
+        assertTrue(BranchPresets.isNonPersonnelLocation("اتاق برق"))
+        assertTrue(BranchPresets.isNonPersonnelLocation("انبار فناوری اطلاعات"))
+        assertFalse(BranchPresets.isNonPersonnelLocation("فناوری اطلاعات"))
+        assertFalse(BranchPresets.isNonPersonnelLocation("مستمری‌ها"))
+
+        val templateFile = EmployeeImportHelper.generateEmployeeTemplateFile(
+            context = context,
+            branchLocations = listOf("فناوری اطلاعات", "مستمری‌ها", "اتاق سرور", "انبار فناوری اطلاعات", "اتاق برق"),
+            jobRoles = listOf("مسئول واحد مستمری", "کارشناس مستمری")
+        )
+        assertNotNull(templateFile)
+        ZipFile(templateFile!!).use { zip ->
+            val sheet2Xml = zip.getInputStream(zip.getEntry("xl/worksheets/sheet2.xml")).bufferedReader().readText()
+            assertTrue(sheet2Xml.contains("فناوری اطلاعات"))
+            assertTrue(sheet2Xml.contains("مستمری‌ها"))
+            assertFalse(sheet2Xml.contains("اتاق سرور"))
+            assertFalse(sheet2Xml.contains("انبار فناوری اطلاعات"))
+            assertFalse(sheet2Xml.contains("اتاق برق"))
+        }
+
+        // 5. Mandatory recipient rule for network node binding
+        val branchId = repository.createBranch(
+            BranchEntity(branchCode = "6820", branchName = "شعبه میبد", province = "یزد"),
+            seedDefaultPatchPanels = true
+        )
+        var warehouseRejected = false
+        try {
+            repository.saveAsset(
+                AssetEntity(
+                    branchId = branchId,
+                    assetCode = "6820/1001",
+                    category = "کامپیوتر",
+                    brand = "HP",
+                    model = "ProDesk",
+                    status = "موجود در انبار",
+                    currentLocationName = "انبار فناوری اطلاعات",
+                    networkNode = "A01",
+                    ipAddress = "172.31.11.20",
+                    isNetworkEnabled = true
+                )
+            )
+        } catch (_: com.example.data.repository.NetworkBindingValidationException) {
+            warehouseRejected = true
+        }
+        assertTrue("Warehouse asset must not bind to a network node", warehouseRejected)
+
+        var missingRecipientRejected = false
+        try {
+            repository.saveAsset(
+                AssetEntity(
+                    branchId = branchId,
+                    assetCode = "6820/1002",
+                    category = "کامپیوتر",
+                    brand = "HP",
+                    model = "ProDesk",
+                    status = "فعال - تحویل",
+                    currentEmployeeName = "",
+                    currentLocationName = "فناوری اطلاعات",
+                    networkNode = "A01",
+                    ipAddress = "172.31.11.21",
+                    isNetworkEnabled = true
+                )
+            )
+        } catch (_: com.example.data.repository.NetworkBindingValidationException) {
+            missingRecipientRejected = true
+        }
+        assertTrue("Asset without recipient must not bind to a network node", missingRecipientRejected)
+
+        // 6. Smart VoIP Extension (prefers Employee profile extension over asset.voipExtension)
+        val empId = repository.saveEmployee(
+            EmployeeEntity(
+                branchId = branchId,
+                fullName = "حسین کریمی",
+                personnelNumber = "5001",
+                defaultLocation = "مستمری‌ها",
+                roleTitle = "کارشناس مستمری",
+                extensionNumber = "312"
+            )
+        )
+        val employee = db.employeeDao().getEmployeesByBranchOnce(branchId).first { it.id == empId }
+
+        // 7. Voice + Data Pass-Through coexistence on single node A01 with DHCP & Hostname
+        val pcId = repository.saveAsset(
+            AssetEntity(
+                branchId = branchId,
+                assetCode = "6820/2001",
+                category = "کامپیوتر",
+                computerType = "کیس",
+                brand = "Green",
+                model = "Ava Plus",
+                caseName = "Green Ava Plus",
+                hostName = "ws-4431112222",
+                networkNode = "A01",
+                ipAddress = "DHCP:172.31.11.44",
+                isNetworkEnabled = true,
+                status = "فعال - تحویل",
+                currentEmployeeId = empId,
+                currentEmployeeName = employee.fullName,
+                currentLocationName = "مستمری‌ها"
+            )
+        )
+        val voipId = repository.saveAsset(
+            AssetEntity(
+                branchId = branchId,
+                assetCode = "6820/2002",
+                category = "تلفن VoIP",
+                brand = "Yealink",
+                model = "T27G",
+                voipExtension = "999",
+                networkNode = "A01",
+                ipAddress = "DHCP",
+                isNetworkEnabled = true,
+                status = "فعال - تحویل",
+                currentEmployeeId = empId,
+                currentEmployeeName = employee.fullName,
+                currentLocationName = "مستمری‌ها"
+            )
+        )
+
+        val savedPc = db.assetDao().getAssetById(pcId)!!
+        val savedVoip = db.assetDao().getAssetById(voipId)!!
+        assertEquals("WS-4431112222", savedPc.hostName)
+        assertEquals("A01", savedPc.networkNode)
+        assertEquals("A01", savedVoip.networkNode)
+        assertEquals("312", BranchPresets.resolveEffectiveVoipExtension(savedVoip, listOf(employee)))
+
+        val sharedNode = db.networkNodeDao().getNodeByCode(branchId, "A01")!!
+        assertEquals("active", sharedNode.status)
+        assertEquals(pcId, sharedNode.connectedAssetId)
+        assertEquals("WS-4431112222", sharedNode.hostName)
+        assertEquals("DHCP:172.31.11.44", sharedNode.ipAddress)
+
+        // Removing VoIP keeps PC active on A01
+        repository.deleteAsset(savedVoip)
+        val afterVoipDelete = db.networkNodeDao().getNodeByCode(branchId, "A01")!!
+        assertEquals("active", afterVoipDelete.status)
+        assertEquals(pcId, afterVoipDelete.connectedAssetId)
+
+        // Re-add VoIP on A01, then remove PC -> VoIP is promoted to primary on A01
+        val voip2Id = repository.saveAsset(
+            AssetEntity(
+                branchId = branchId,
+                assetCode = "6820/2003",
+                category = "تلفن VoIP",
+                brand = "Yealink",
+                model = "T31P",
+                networkNode = "A01",
+                ipAddress = "172.31.11.88",
+                isNetworkEnabled = true,
+                status = "فعال - تحویل",
+                currentEmployeeId = empId,
+                currentEmployeeName = employee.fullName,
+                currentLocationName = "مستمری‌ها"
+            )
+        )
+        repository.deleteAsset(db.assetDao().getAssetById(pcId)!!)
+        val afterPcDelete = db.networkNodeDao().getNodeByCode(branchId, "A01")!!
+        assertEquals("active", afterPcDelete.status)
+        assertEquals(voip2Id, afterPcDelete.connectedAssetId)
+        assertEquals("172.31.11.88", afterPcDelete.ipAddress)
+        assertEquals("", afterPcDelete.hostName)
+
+        // Network printer remains exclusive on A01 and detaches existing VoIP
+        val printerId = repository.saveAsset(
+            AssetEntity(
+                branchId = branchId,
+                assetCode = "6820/2004",
+                category = "چاپگر",
+                computerType = "لیزری شبکه",
+                brand = "HP",
+                model = "LaserJet Pro M404dn",
+                networkNode = "A01",
+                ipAddress = "172.31.11.90",
+                isNetworkEnabled = true,
+                status = "فعال - تحویل",
+                currentEmployeeName = "واحد مستمری‌ها",
+                currentLocationName = "مستمری‌ها"
+            )
+        )
+        val detachedVoip = db.assetDao().getAssetById(voip2Id)!!
+        assertEquals("", detachedVoip.networkNode)
+        val printerNode = db.networkNodeDao().getNodeByCode(branchId, "A01")!!
+        assertEquals(printerId, printerNode.connectedAssetId)
+
+        // 8. Backup JSON round-trip preserves hostName & DHCP IP while keeping schemaVersion = 9
+        val pc3Id = repository.saveAsset(
+            AssetEntity(
+                branchId = branchId,
+                assetCode = "6820/2005",
+                category = "کامپیوتر",
+                computerType = "کیس",
+                brand = "Green",
+                model = "Ava Plus",
+                hostName = "WS-682010",
+                networkNode = "A02",
+                ipAddress = "DHCP:172.31.11.95",
+                isNetworkEnabled = true,
+                status = "فعال - تحویل",
+                currentEmployeeId = empId,
+                currentEmployeeName = employee.fullName,
+                currentLocationName = "مستمری‌ها"
+            )
+        )
+        val snapshot = repository.getBranchSnapshot(branchId)!!
+        val exportedJson = BranchBackupHelper.toJsonString(snapshot)
+        assertTrue(exportedJson.contains("\"schemaVersion\": 9"))
+        assertTrue(exportedJson.contains("WS-682010"))
+        assertTrue(exportedJson.contains("DHCP:172.31.11.95"))
+        val parsedPayload = BranchBackupHelper.fromJsonString(exportedJson)
+        val parsedPc = parsedPayload.assets.first { it.assetCode == "6820/2005" }
+        assertEquals("WS-682010", parsedPc.hostName)
+        assertEquals("DHCP:172.31.11.95", parsedPc.ipAddress)
+        val parsedNodeA02 = parsedPayload.nodes.first { it.nodeCode == "A02" }
+        assertEquals("WS-682010", parsedNodeA02.hostName)
+
+        // 9. Excel export includes "برند کیس", "نام سیستم (Hostname)", and formatted DHCP IP
+        val assetsXlsx = ExcelExportHelper.exportAssetsToExcel(
+            context = context,
+            branch = db.branchDao().getBranchById(branchId)!!,
+            assets = listOf(db.assetDao().getAssetById(pc3Id)!!),
+            employees = listOf(employee)
+        )
+        assertNotNull(assetsXlsx)
+        ZipFile(assetsXlsx!!).use { zip ->
+            val sheetXml = zip.getInputStream(zip.getEntry("xl/worksheets/sheet1.xml")).bufferedReader().readText()
+            assertTrue(sheetXml.contains("برند / برند کیس"))
+            assertTrue(sheetXml.contains("نام سیستم ("))
+            assertTrue(sheetXml.contains("Hostname"))
+            assertTrue(sheetXml.contains("WS-682010"))
+            assertTrue(sheetXml.contains("DHCP · 172.31.11.95"))
+        }
+    }
+
+    @Test
+    fun `v1_6 unified desktop parity - 11 categories, dynamic IT officer, Pass-Through secondary slot, and bilingual RichText auto-height Excel`() = runBlocking {
+        // 1. Legacy category & subtype normalization to exact 11-category standard
+        assertEquals("تلفن" to "VoIP", BranchPresets.normalizeCategoryAndSubType("تلفن VoIP", ""))
+        assertEquals("کامپیوتر" to "سرور", BranchPresets.normalizeCategoryAndSubType("تجهیزات شبکه", "سرور"))
+        assertEquals("کامپیوتر" to "لپ‌تاپ", BranchPresets.normalizeCategoryAndSubType("تبلت و لپ‌تاپ", "لپ‌تاپ"))
+        assertEquals("موبایل و تبلت" to "تبلت", BranchPresets.normalizeCategoryAndSubType("تبلت و لپ‌تاپ", ""))
+        assertEquals("ذخیره‌ساز" to "NAS", BranchPresets.normalizeCategoryAndSubType("تجهیزات شبکه", "NAS"))
+        assertEquals("یو‌پی‌اس" to "", BranchPresets.normalizeCategoryAndSubType("UPS", ""))
+        assertEquals("نظارتی" to "دوربین مداربسته", BranchPresets.normalizeCategoryAndSubType("صوتی، تصویری و نظارتی", "دوربین مداربسته"))
+        assertFalse(BranchPresets.subTypesForCategory("تجهیزات شبکه").contains("سرور"))
+        assertTrue(BranchPresets.subTypesForCategory("کامپیوتر").contains("سرور"))
+        assertEquals(BranchPresets.IP_MODE_DHCP, BranchPresets.defaultIpModeForAsset("تلفن", "VoIP"))
+        assertEquals(BranchPresets.IP_MODE_STATIC, BranchPresets.defaultIpModeForAsset("کامپیوتر", "کیس"))
+        assertTrue(BranchPresets.isNetworkDefaultCategory("ذخیره‌ساز", "NAS"))
+        assertTrue(BranchPresets.isNetworkDefaultCategory("نظارتی", "NVR"))
+
+        // 2. Dynamic IT officer resolution when branch.itOfficerName is blank
+        val empList = listOf(
+            EmployeeEntity(id = 1L, branchId = 1L, fullName = "مهدی راد", personnelNumber = "1001", defaultLocation = "وصول حق بیمه", roleTitle = "کارشناس درآمد"),
+            EmployeeEntity(id = 2L, branchId = 1L, fullName = "مهندس بیژن مولودی", personnelNumber = "1002", defaultLocation = "فناوری اطلاعات", roleTitle = "مسئول واحد فناوری اطلاعات")
+        )
+        assertEquals("مهندس بیژن مولودی", BranchPresets.resolveItOfficerName("", empList))
+        assertEquals("مهندس کریمی", BranchPresets.resolveItOfficerName("مهندس کریمی", empList))
+
+        // 3. LocationType inference & VoIP Pass-Through secondary slot persistence + JSON schema v9 round-trip
+        assertEquals("storage", BranchPresets.inferLocationType("انبار فناوری اطلاعات", isStorage = true))
+        assertEquals("technical", BranchPresets.inferLocationType("اتاق سرور", isStorage = false))
+        assertEquals("personnel", BranchPresets.inferLocationType("مستمری ها", isStorage = false))
+
+        val branchId = repository.createBranch(
+            BranchEntity(branchCode = "6830", branchName = "شعبه اشکذر", itOfficerName = ""),
+            seedStandardLocations = true,
+            seedDefaultPatchPanels = true
+        )
+        val empId = repository.saveEmployee(
+            EmployeeEntity(
+                branchId = branchId,
+                fullName = "مهندس بیژن مولودی",
+                personnelNumber = "365290",
+                nationalCode = "4430011223",
+                phoneNumber = "09131510000",
+                defaultLocation = "فناوری اطلاعات",
+                roleTitle = "مسئول واحد فناوری اطلاعات",
+                extensionNumber = "104"
+            )
+        )
+        val pcId = repository.saveAsset(
+            AssetEntity(
+                branchId = branchId,
+                assetCode = "6830/1001",
+                category = "کامپیوتر",
+                computerType = "کیس",
+                brand = "",
+                caseName = "Green Ava Plus",
+                motherboard = "ASUS PRIME H610M-K",
+                cpuType = "Intel Core i5-12400",
+                ramSize = "16 GB DDR4",
+                storageDetails = "512GB NVMe SSD + 1TB HDD",
+                hostName = "WS-4430011223",
+                ipMode = BranchPresets.IP_MODE_STATIC,
+                ipAddress = "172.31.11.30",
+                networkNode = "A04",
+                isNetworkEnabled = true,
+                status = "فعال - تحویل",
+                currentEmployeeId = empId,
+                currentEmployeeName = "مهندس بیژن مولودی",
+                currentLocationName = "فناوری اطلاعات"
+            )
+        )
+        val voipId = repository.saveAsset(
+            AssetEntity(
+                branchId = branchId,
+                assetCode = "6830/1002",
+                category = "تلفن",
+                computerType = "VoIP",
+                brand = "Yealink",
+                model = "T31P",
+                ipMode = BranchPresets.IP_MODE_DHCP,
+                ipAddress = "DHCP",
+                networkNode = "A04",
+                isNetworkEnabled = true,
+                status = "فعال - تحویل",
+                currentEmployeeId = empId,
+                currentEmployeeName = "مهندس بیژن مولودی",
+                currentLocationName = "فناوری اطلاعات"
+            )
+        )
+        val passNode = db.networkNodeDao().getNodeByCode(branchId, "A04")!!
+        assertEquals(pcId, passNode.connectedAssetId)
+        assertEquals(voipId, passNode.secondaryConnectedAssetId)
+        assertTrue(passNode.secondaryConnectedDeviceTitle.contains("Yealink"))
+        assertEquals("DHCP", passNode.secondaryAssetIpAddress)
+
+        // Schema v9 backup preserves ipMode, locationType, and secondary Pass-Through fields
+        val snap = repository.getBranchSnapshot(branchId)!!
+        val json = BranchBackupHelper.toJsonString(snap)
+        val restored = BranchBackupHelper.fromJsonString(json)
+        assertEquals(BranchPresets.IP_MODE_DHCP, restored.assets.first { it.assetCode == "6830/1002" }.ipMode)
+        assertEquals(voipId, restored.nodes.first { it.nodeCode == "A04" }.secondaryConnectedAssetId)
+        assertTrue(restored.locations.any { it.name == "اتاق سرور" && it.locationType == "technical" })
+
+        // 4. Bilingual RichText Excel engine (B Titr / B Nazanin / Calibri, <r><rPr>, auto row height, print setup, employees export)
+        val branch = db.branchDao().getBranchById(branchId)!!
+        val assets = db.assetDao().getAssetsByBranchOnce(branchId)
+        val employees = db.employeeDao().getEmployeesByBranchOnce(branchId)
+
+        val assetsExcel = ExcelExportHelper.exportAssetsToExcel(context, branch, assets, employees = employees)
+        assertNotNull(assetsExcel)
+        ZipFile(assetsExcel!!).use { zip ->
+            val stylesXml = zip.getInputStream(zip.getEntry("xl/styles.xml")).bufferedReader().readText()
+            val sheetXml = zip.getInputStream(zip.getEntry("xl/worksheets/sheet1.xml")).bufferedReader().readText()
+            val workbookXml = zip.getInputStream(zip.getEntry("xl/workbook.xml")).bufferedReader().readText()
+
+            // Real fonts with proper Arabic charset only on Persian fonts
+            assertTrue(stylesXml.contains("""<name val="B Titr"/><family val="2"/><charset val="178"/>"""))
+            assertTrue(stylesXml.contains("""<name val="B Nazanin"/><family val="2"/><charset val="178"/>"""))
+            assertTrue(stylesXml.contains("""<name val="Calibri"/><family val="2"/></font>"""))
+
+            // Mixed Persian + English Inline RichText runs (<r><rPr>...<rFont val="Calibri"/>)
+            assertTrue(sheetXml.contains("<r><rPr>"))
+            assertTrue(sheetXml.contains("""<rFont val="Calibri"/>"""))
+            assertTrue(sheetXml.contains("""<rFont val="B Nazanin"/><family val="2"/><charset val="178"/>"""))
+            assertTrue(sheetXml.contains("""<rFont val="B Titr"/><family val="2"/><charset val="178"/>"""))
+
+            // Resolved IT officer appears automatically even though branch.itOfficerName was blank
+            assertTrue(sheetXml.contains("مهندس بیژن مولودی"))
+
+            // Auto row height: row 5 (PC with multi-line hardware specs) expands well above single-line 27pt
+            val row5HeightMatch = Regex("""<row r="5" ht="([0-9.]+)" customHeight="1">""").find(sheetXml)
+            assertNotNull(row5HeightMatch)
+            val row5Height = row5HeightMatch!!.groupValues[1].toDouble()
+            assertTrue("Expected multi-line specs row height >= 45pt, was $row5Height", row5Height >= 45.0)
+
+            // Print-ready A4 setup
+            assertTrue(sheetXml.contains("""fitToWidth="1" fitToHeight="0""""))
+            assertTrue(sheetXml.contains("""horizontalCentered="1""""))
+            assertTrue(sheetXml.contains("""left="0.35" right="0.35" top="0.55" bottom="0.55""""))
+            assertTrue(workbookXml.contains("_xlnm.Print_Titles"))
+        }
+
+        // Filtered employees list export
+        val employeesExcel = ExcelExportHelper.exportEmployeesListToExcel(context, branch, employees, assets)
+        assertNotNull(employeesExcel)
+        ZipFile(employeesExcel!!).use { zip ->
+            val sheetXml = zip.getInputStream(zip.getEntry("xl/worksheets/sheet1.xml")).bufferedReader().readText()
+            assertTrue(sheetXml.contains("فهرست پرسنل و همکاران شعبه"))
+            assertTrue(sheetXml.contains("مهندس بیژن مولودی"))
+            assertTrue(sheetXml.contains("365290"))
+            assertTrue(sheetXml.contains("6830/1001"))
+        }
+    }
+
+    @Test
+    fun `v1_6 patch 2 - protected consumables, cascade rename, cleaned subtypes, and persistent appearance settings`() = runBlocking {
+        // 1. Subtype cleanup: monitor, scanner, fax
+        assertEquals(listOf("تخت", "خمیده"), BranchPresets.subTypesForCategory("مانیتور"))
+        assertEquals(listOf("فیدردار پرسرعت", "تخت", "اسکنر اثر انگشت"), BranchPresets.subTypesForCategory("اسکنر"))
+        assertFalse(BranchPresets.subTypesForCategory("اسکنر").contains("پاسپورت و کارت"))
+        assertEquals(listOf("لیزری", "حرارتی", "جوهرافشان"), BranchPresets.subTypesForCategory("فکس"))
+
+        // 2. Protected consumable categories helper
+        assertTrue(BranchPresets.isProtectedConsumableCategory("کارتریج"))
+        assertTrue(BranchPresets.isProtectedConsumableCategory("ماوس"))
+        assertTrue(BranchPresets.isProtectedConsumableCategory("کیبورد"))
+        assertFalse(BranchPresets.isProtectedConsumableCategory("پچ‌کورد"))
+
+        // 3. DB cleanup removes stale 'پاسپورت و کارت' & guarantees 3 protected CONSUMABLE_CAT rows
+        val sqliteDb = db.openHelper.writableDatabase
+        sqliteDb.execSQL("INSERT OR IGNORE INTO config_options (category, itemGroup, optionValue) VALUES ('ASSET_SUBTYPE', 'اسکنر', 'پاسپورت و کارت')")
+        sqliteDb.execSQL("INSERT OR IGNORE INTO config_options (category, itemGroup, optionValue) VALUES ('BRAND', 'اسکنر | پاسپورت و کارت', 'Plustek')")
+        AppDatabase.ensureUnifiedPresetCategoriesSeeded(db)
+
+        val optionsAfterCleanup = db.configOptionDao().getAllOptionsOnce()
+        assertFalse(optionsAfterCleanup.any { it.category == BranchPresets.OPT_ASSET_SUBTYPE && it.itemGroup == "اسکنر" && it.optionValue == "پاسپورت و کارت" })
+        assertFalse(optionsAfterCleanup.any { it.category == BranchPresets.OPT_BRAND && it.itemGroup == "اسکنر | پاسپورت و کارت" })
+        val consumableCatValues = optionsAfterCleanup.filter { it.category == BranchPresets.OPT_CONSUMABLE_CAT }.map { it.optionValue }
+        assertTrue(consumableCatValues.containsAll(listOf("کارتریج", "ماوس", "کیبورد")))
+
+        // 4. Protected consumable categories cannot be edited or deleted in AssetRepository
+        val cartridgeOpt = optionsAfterCleanup.first { it.category == BranchPresets.OPT_CONSUMABLE_CAT && it.optionValue == "کارتریج" }
+        try {
+            repository.updateOption(cartridgeOpt.copy(optionValue = "کارتریج جدید"))
+            fail("Expected ProtectedPresetException when renaming protected consumable category")
+        } catch (e: ProtectedPresetException) {
+            assertEquals("دسته پیش‌فرض قابل ویرایش یا حذف نیست", e.message)
+        }
+        try {
+            repository.deleteOption(cartridgeOpt)
+            fail("Expected ProtectedPresetException when deleting protected consumable category")
+        } catch (e: ProtectedPresetException) {
+            assertEquals("دسته پیش‌فرض قابل ویرایش یا حذف نیست", e.message)
+        }
+
+        // 5. Custom consumable category rename cascades to OPT_BRAND itemGroup, consumables.category, and consumable_issues.category
+        val branchId = repository.createBranch(BranchEntity(branchCode = "6840", branchName = "شعبه بافق"))
+        repository.insertOption(ConfigOptionEntity(category = BranchPresets.OPT_CONSUMABLE_CAT, itemGroup = "ALL", optionValue = "کابل شبکه"))
+        repository.insertOption(ConfigOptionEntity(category = BranchPresets.OPT_BRAND, itemGroup = "کابل شبکه", optionValue = "Nexans"))
+        val consId = repository.saveConsumable(
+            ConsumableEntity(branchId = branchId, name = "پچ‌کورد ۳ متری", category = "کابل شبکه", quantity = 5, minThreshold = 2)
+        )
+        val cons = repository.getConsumablesByBranch(branchId).first().first { it.id == consId }
+        repository.issueConsumable(
+            consumable = cons,
+            issue = ConsumableIssueEntity(
+                branchId = branchId,
+                consumableId = cons.id,
+                consumableName = cons.name,
+                category = "کابل شبکه",
+                unit = "عدد",
+                quantity = 1,
+                employeeName = "علی کریمی",
+                locationName = "فناوری اطلاعات"
+            )
+        )
+        val customCatOpt = db.configOptionDao().getAllOptionsOnce()
+            .first { it.category == BranchPresets.OPT_CONSUMABLE_CAT && it.optionValue == "کابل شبکه" }
+        repository.updateOption(customCatOpt.copy(optionValue = "پچ‌کورد"))
+
+        val updatedOptions = db.configOptionDao().getAllOptionsOnce()
+        assertTrue(updatedOptions.any { it.category == BranchPresets.OPT_BRAND && it.itemGroup == "پچ‌کورد" && it.optionValue == "Nexans" })
+        assertFalse(updatedOptions.any { it.category == BranchPresets.OPT_BRAND && it.itemGroup == "کابل شبکه" })
+        assertEquals("پچ‌کورد", repository.getConsumablesByBranch(branchId).first().first { it.id == consId }.category)
+        assertEquals("پچ‌کورد", repository.getConsumableIssuesByBranch(branchId).first().first().category)
+
+        // 6. Appearance settings persist reliably in SharedPreferences across fresh AppViewModel instances
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val prefs = app.getSharedPreferences(AppViewModel.PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+
+        val vm1 = AppViewModel(app)
+        vm1.setDarkMode(AppDarkMode.DARK)
+        vm1.setThemePalette(AppThemePalette.EMERALD_GREEN)
+        vm1.setFontScale(AppFontScale.LARGE)
+
+        assertEquals(AppDarkMode.DARK.key, prefs.getString(AppViewModel.KEY_THEME_MODE, null))
+        assertEquals(AppThemePalette.EMERALD_GREEN.key, prefs.getString(AppViewModel.KEY_COLOR_THEME, null))
+        assertEquals(AppFontScale.LARGE.key, prefs.getString(AppViewModel.KEY_FONT_SCALE, null))
+
+        val vm2 = AppViewModel(app)
+        assertEquals(AppDarkMode.DARK, vm2.darkMode.value)
+        assertEquals(AppThemePalette.EMERALD_GREEN, vm2.themePalette.value)
+        assertEquals(AppFontScale.LARGE, vm2.fontScale.value)
+    }
+
+    @Test
+    fun `v1_6 Patch 3 - secondaryBranchCode backup merge, LTR bidi isolation, and network category rename migration`() = runBlocking {
+        // 1. Version & category rename rules
+        assertTrue(BranchPresets.assetCategories.contains("شبکه"))
+        assertFalse(BranchPresets.assetCategories.contains("تجهیزات شبکه"))
+        assertEquals("شبکه", BranchPresets.normalizeCategoryKey("تجهیزات شبکه"))
+        assertEquals("شبکه" to "سوئیچ", BranchPresets.normalizeCategoryAndSubType("تجهیزات شبکه", "سوئیچ"))
+        assertTrue(BranchPresets.isNetworkDefaultCategory("شبکه", "سوئیچ"))
+
+        // 2. LTR Bidi isolation prevents 20" scrambling in RTL titles and spec summaries
+        assertEquals("\u206620\"\u2069", BranchPresets.isolateLtr("20\""))
+        assertEquals("", BranchPresets.isolateLtr("   "))
+        val monitorAsset = AssetEntity(
+            branchId = 1L,
+            assetCode = "6810/0189",
+            category = "مانیتور",
+            computerType = "تخت",
+            brand = "Samsung",
+            model = "S20H315B Plus",
+            screenSize = "20\"",
+            status = "فعال - تحویل"
+        )
+        val displayTitle = BranchPresets.buildAssetDisplayTitle(monitorAsset)
+        assertTrue(displayTitle.contains("\u2066Samsung S20H315B Plus\u2069"))
+        assertTrue(displayTitle.contains("\u206620\"\u2069"))
+
+        val specSummary = BranchPresets.buildAssetSpecSummary(monitorAsset)
+        assertTrue(specSummary.contains("\u206620\"\u2069"))
+
+        // 3. secondaryBranchCode persists in Room, round-trips in JSON schema v9, and merges cleanly
+        val branchId = repository.createBranch(
+            BranchEntity(
+                branchCode = "6810",
+                branchName = "شعبه اردکان",
+                province = "یزد",
+                subnetPrefix = "172.31.11.",
+                secondaryBranchCode = "6811",
+                secondarySubnetPrefix = "172.31.14."
+            ),
+            seedStandardLocations = false,
+            seedDefaultPatchPanels = false
+        )
+        val storedBranch = db.branchDao().getBranchById(branchId)!!
+        assertEquals("6811", storedBranch.secondaryBranchCode)
+        assertEquals("172.31.14.", storedBranch.secondarySubnetPrefix)
+
+        val snap = repository.getBranchSnapshot(branchId)!!
+        assertEquals(9, BranchBackupHelper.toBranchJsonObject(snap).getInt("schemaVersion"))
+        val json = BranchBackupHelper.toJsonString(snap)
+        assertTrue(json.contains("\"secondaryBranchCode\""))
+        assertTrue(json.contains("\"6811\""))
+        val parsed = BranchBackupHelper.fromJsonString(json)
+        assertEquals("6811", parsed.branch.secondaryBranchCode)
+
+        // Legacy SyncPackage containing "تجهیزات شبکه" configOptions normalizes to "شبکه" on import
+        val legacySyncJson = """
+            {
+              "packageType": "TAMINNET_SYNC_PACKAGE",
+              "schemaVersion": 9,
+              "platform": "windows",
+              "deviceName": "Desktop",
+              "branches": [],
+              "configOptions": [
+                {"category": "BRAND", "itemGroup": "تجهیزات شبکه | سوئیچ", "optionValue": "MikroTikLegacy"},
+                {"category": "ASSET_SUBTYPE", "itemGroup": "تجهیزات شبکه", "optionValue": "سوئیچ"}
+              ]
+            }
+        """.trimIndent()
+        val parsedSync = BranchBackupHelper.fromSyncPackageJson(legacySyncJson)
+        assertTrue(parsedSync.configOptions.any { it.itemGroup == "شبکه | سوئیچ" && it.optionValue == "MikroTikLegacy" })
+        assertTrue(parsedSync.configOptions.any { it.itemGroup == "شبکه" && it.optionValue == "سوئیچ" })
+        assertFalse(parsedSync.configOptions.any { it.itemGroup.startsWith("تجهیزات شبکه") })
+
+        // 4. SQL migration moves legacy 'تجهیزات شبکه' rows in assets & config_options to 'شبکه'
+        val sqlDb = db.openHelper.writableDatabase
+        sqlDb.execSQL(
+            """
+            INSERT INTO assets (branchId, assetCode, hasAssetTag, category, computerType, brand, model, screenSize, cpuType, cpuSeries, ramSize, storageDetails, motherboard, caseName, powerRating, serialNumber, networkNode, ipMode, hostName, ipAddress, secondaryIpAddress, macAddress, voipExtension, isNetworkEnabled, status, currentEmployeeId, currentEmployeeName, currentLocationName, assignedDate, lastMaintenanceDate, updatedAt, notes)
+            VALUES ($branchId, '6810/9991', 1, 'تجهیزات شبکه', 'سوئیچ', 'Cisco', '2960', '', '', '', '', '', '', '', '', '', '', 'STATIC', '', '', '', '', '', 1, 'موجود در انبار', NULL, '', 'اتاق سرور', 0, NULL, 0, '')
+            """.trimIndent()
+        )
+        sqlDb.execSQL(
+            "INSERT OR IGNORE INTO config_options (category, itemGroup, optionValue) VALUES ('BRAND', 'تجهیزات شبکه | سوئیچ', 'LegacyNetBrand')"
+        )
+        AppDatabase.ensureUnifiedPresetCategoriesSeeded(db)
+
+        val migratedAssets = db.assetDao().getAssetsByBranchOnce(branchId)
+        val migratedSwitch = migratedAssets.first { it.assetCode == "6810/9991" }
+        assertEquals("شبکه", migratedSwitch.category)
+
+        val allOptsAfter = db.configOptionDao().getAllOptionsOnce()
+        assertTrue(allOptsAfter.any { it.category == "BRAND" && it.itemGroup == "شبکه | سوئیچ" && it.optionValue == "LegacyNetBrand" })
+        assertFalse(allOptsAfter.any { it.itemGroup == "تجهیزات شبکه" || it.itemGroup.startsWith("تجهیزات شبکه | ") })
+    }
 }
+
+

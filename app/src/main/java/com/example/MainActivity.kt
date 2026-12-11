@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.components.AppHeader
 import com.example.ui.components.BottomNavBar
+import com.example.ui.components.FullScreenModalHost
 import com.example.ui.components.SideNavRail
 import com.example.ui.dialogs.*
 import com.example.ui.screens.*
@@ -127,8 +128,26 @@ fun NetTaminApp(viewModel: AppViewModel) {
         }
     }
 
-    // Adaptive Layout using BoxWithConstraints (Phone: BottomNavBar | Tablet >= 700.dp: SideNavRail)
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    val darkModeSetting by viewModel.darkMode.collectAsStateWithLifecycle()
+    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val isDarkActive = when (darkModeSetting) {
+        com.example.ui.theme.AppDarkMode.DARK -> true
+        com.example.ui.theme.AppDarkMode.LIGHT -> false
+        com.example.ui.theme.AppDarkMode.SYSTEM -> systemDark
+    }
+    val onToggleDarkMode: () -> Unit = {
+        viewModel.setDarkMode(
+            if (isDarkActive) com.example.ui.theme.AppDarkMode.LIGHT
+            else com.example.ui.theme.AppDarkMode.DARK
+        )
+    }
+
+    // Root container: FullScreenModalHost covers Scaffold cleanly with native Activity insets,
+    // while SnackbarHost floats on top so feedback toasts remain visible over full-screen modals.
+    Box(modifier = Modifier.fillMaxSize()) {
+        FullScreenModalHost {
+            // Adaptive Layout using BoxWithConstraints (Phone: BottomNavBar | Tablet >= 700.dp: SideNavRail)
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isTablet = maxWidth >= 700.dp
 
         val mainContent: @Composable (Modifier) -> Unit = { contentModifier ->
@@ -164,12 +183,15 @@ fun NetTaminApp(viewModel: AppViewModel) {
                     onTabSelected = { viewModel.navigateTo(it) }
                 )
                 Scaffold(
+                    containerColor = MaterialTheme.colorScheme.background,
                     topBar = {
                         AppHeader(
                             currentTab = currentTab,
                             branchName = activeBranch?.branchName ?: "",
                             branchCode = activeBranch?.branchCode ?: "",
                             alertCount = totalAlertCount,
+                            isDarkMode = isDarkActive,
+                            onToggleDarkMode = onToggleDarkMode,
                             onBackClick = if (isSubScreen) {
                                 { viewModel.navigateTo(ScreenTab.MoreMenu) }
                             } else null,
@@ -178,7 +200,6 @@ fun NetTaminApp(viewModel: AppViewModel) {
                             onNotificationClick = { viewModel.showSystemStatusDialog.value = true }
                         )
                     },
-                    snackbarHost = { SnackbarHost(snackbarHostState) },
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     modifier = Modifier.weight(1f)
                 ) { innerPadding ->
@@ -191,12 +212,15 @@ fun NetTaminApp(viewModel: AppViewModel) {
             }
         } else {
             Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
                 topBar = {
                     AppHeader(
                         currentTab = currentTab,
                         branchName = activeBranch?.branchName ?: "",
                         branchCode = activeBranch?.branchCode ?: "",
                         alertCount = totalAlertCount,
+                        isDarkMode = isDarkActive,
+                        onToggleDarkMode = onToggleDarkMode,
                         onBackClick = if (isSubScreen) {
                             { viewModel.navigateTo(ScreenTab.MoreMenu) }
                         } else null,
@@ -212,7 +236,6 @@ fun NetTaminApp(viewModel: AppViewModel) {
                         onTabSelected = { viewModel.navigateTo(it) }
                     )
                 },
-                snackbarHost = { SnackbarHost(snackbarHostState) },
                 contentWindowInsets = WindowInsets(0, 0, 0, 0)
             ) { innerPadding ->
                 mainContent(
@@ -315,6 +338,17 @@ fun NetTaminApp(viewModel: AppViewModel) {
         BranchSwitcherDialog(
             viewModel = viewModel,
             onDismiss = { viewModel.showBranchSwitcherDialog.value = false }
+        )
+    }
+        }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(bottom = 16.dp)
         )
     }
 }
